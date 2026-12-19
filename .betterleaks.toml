@@ -1,0 +1,7 @@
+# Test manifests hold fixed hashes.
+filter = '''
+matchesAny(attributes["path"], [`^testdata/cases/`])
+'''
+
+[extend]
+useDefault = true

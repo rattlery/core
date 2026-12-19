@@ -1,0 +1,11 @@
+name: Spec question
+description: The accept spec is unclear or wrong.
+labels: [spec]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: Which part of the spec, and what is unclear.
+    validations:
+      required: true
