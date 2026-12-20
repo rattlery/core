@@ -2,6 +2,7 @@ package archive
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"syscall"
@@ -10,6 +11,7 @@ import (
 
 const (
 	flagNoReplace = 1
+	atFDCWD       = -100
 	renameatAMD64 = 316
 	renameatARM64 = 276
 )
@@ -39,15 +41,15 @@ func renameNoReplace(oldPath, newPath string) error {
 
 	src, err := syscall.BytePtrFromString(oldPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("rename source: %w", err)
 	}
 
 	dst, err := syscall.BytePtrFromString(newPath)
 	if err != nil {
-		return err
+		return fmt.Errorf("rename target: %w", err)
 	}
 
-	cwd := -100
+	cwd := atFDCWD
 
 	//nolint:gosec // renameat2 with RENAME_NOREPLACE has no wrapper in the standard library
 	_, _, errno := syscall.Syscall6(call, uintptr(cwd), uintptr(unsafe.Pointer(src)),

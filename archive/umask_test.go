@@ -24,6 +24,7 @@ func modeAt(t *testing.T, path string) os.FileMode {
 	return info.Mode().Perm()
 }
 
+//nolint:paralleltest // umask is process-wide
 func TestExtractIgnoresUmask(t *testing.T) {
 	files := newTree()
 	files.add("a/x", fileNode("one", fileBits))
