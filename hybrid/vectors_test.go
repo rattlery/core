@@ -33,10 +33,10 @@ func contexts() []string {
 	return []string{
 		"rattlery.dev/statement/v1",
 		"rattlery.dev/checkpoint/v1",
-		"rattlery.dev/index/v1",
-		"rattlery.dev/cosign/v1",
+		"rattlery.dev/cosignature/v1",
 		"rattlery.dev/tuf/v1",
-		"rattlery.dev/queue/v1",
+		"rattlery.dev/queue-request/v1",
+		"rattlery.dev/queue-answer/v1",
 	}
 }
 

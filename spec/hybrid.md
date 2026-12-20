@@ -1,10 +1,10 @@
 # Hybrid signature, format 1
 
-The contract for `core/hybrid`. A builder reads this file, the vectors in `testdata/hybrid/` and the Base64 section of `canon.md`, and nothing else. Where the Go signatures here differ by a word from the architecture, this file wins. The behaviour is fixed.
+The contract for `core/hybrid`. A builder reads this file, the vectors in `testdata/hybrid/` and the Base64 section of `canon.md`, and nothing else. Where the Go signatures here differ by a word from docs/architecture.md or docs/contracts, this file wins. The behaviour is fixed.
 
 ## Source
 
-The algorithm is the composite ML-DSA of RFC 10073, "Composite Module-Lattice-Based Digital Signature Algorithm (ML-DSA) for Use in X.509 Public Key Infrastructure", Standards Track, November 2026. The number in the architecture is right. Read it at <https://www.rfc-editor.org/rfc/rfc10073.txt>, sections 2.2, 3.2, 3.3, 4 and 6, and Appendix E.
+The algorithm is the composite ML-DSA of RFC 10073, "Composite Module-Lattice-Based Digital Signature Algorithm (ML-DSA) for Use in X.509 Public Key Infrastructure", Standards Track, November 2026. Read it at <https://www.rfc-editor.org/rfc/rfc10073.txt>, sections 2.2, 3.2, 3.3, 4 and 6, and Appendix E.
 
 | Item | Value |
 | --- | --- |
@@ -124,16 +124,16 @@ Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 a
 
 ## Contexts
 
-Sign, Verify, Seal and Open take any context of 0 to 255 bytes, so the RFC's own vectors run through them. A context is bytes. The vectors are JSON text, so they hold only contexts that are valid UTF-8, and a Go test of the code covers the rest. Rattlery uses only these six, each as an exported constant. A signature made under one fails under any other. This table is the one home of the strings. The architecture and every other contract point here and do not list them again.
+Sign, Verify, Seal and Open take any context of 0 to 255 bytes, so the RFC's own vectors run through them. A context is bytes. The vectors are JSON text, so they hold only contexts that are valid UTF-8, and a Go test of the code covers the rest. Rattlery uses only these six, each as an exported constant. A signature made under one fails under any other. This table is the one home of the strings. docs/architecture.md and every other contract point here and do not list them again.
 
 | Context | Used by | Over |
 | --- | --- | --- |
 | `rattlery.dev/statement/v1` | Publisher, account, operator, release and job keys | A statement |
 | `rattlery.dev/checkpoint/v1` | Hub key | A log checkpoint |
-| `rattlery.dev/index/v1` | Hub key | An index note |
-| `rattlery.dev/cosign/v1` | The witness key | A cosignature |
-| `rattlery.dev/tuf/v1` | Root keys, hub key | TUF metadata |
-| `rattlery.dev/queue/v1` | Transport key, hub key | A message in the queue bucket |
+| `rattlery.dev/cosignature/v1` | The witness key | A cosignature |
+| `rattlery.dev/tuf/v1` | Root keys, hub key | TUF metadata. For the hub key, a role file that the key process builds itself from fixed fields, never a digest handed to it |
+| `rattlery.dev/queue-request/v1` | The transport key | A request in the queue store |
+| `rattlery.dev/queue-answer/v1` | The hub key | An answer in the queue store |
 
 The constants are the contexts' only definition in code. A test in core fails if a context string outside this table is passed to a signing function anywhere in the repo.
 
@@ -154,7 +154,7 @@ An envelope is a signature beside the key that made it. It is exactly these byte
 - The whole envelope is 4594 bytes. It is also canonical JSON, so a reader needs no JSON parser and refuses anything that is not these bytes.
 - A format number other than 1 is not an envelope of this contract. It gets its own contract, and Open refuses it.
 
-The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as the statement wrapper. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. The wrapper's own `format` number belongs to that format. The rebuilt envelope always has the literal `"format":1` of this contract, so the two numbers do not depend on each other.
+The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as the statement wrapper. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. A statement may also carry `also`, an array of one or two objects, each with `pub` and `sig` in the two field grammars above. Each is checked by rebuilding a bare envelope over the same bytes. No byte of the envelope changes. The wrapper's own `format` number belongs to that format. The rebuilt envelope always has the literal `"format":1` of this contract, so the two numbers do not depend on each other.
 
 Every base64 field follows the Base64 section of `canon.md`, which leaves the length to the caller. So the length is checked first (4500 characters for a signature, 2648 for a key, 88 for a seed), and then the text is decoded. The code `BASE64`, or a wrong length, is `bad_envelope` in an envelope, `bad_public_key` in key text and `bad_key_file` in a key file.
 
@@ -259,7 +259,7 @@ More tests are plain Go tests, since a vector cannot say them. The lookup given 
 
 ## Decided here
 
-The architecture left these open. Each is pinned above.
+docs/architecture.md left these open. Each is pinned above.
 
 - The key id has no `sha256:` prefix, since it is not a hash of a file.
 - The envelope is a fixed byte form and not parsed JSON, so there is one reading of it.
