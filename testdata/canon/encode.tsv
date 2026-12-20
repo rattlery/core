@@ -39,3 +39,5 @@
 0	"\xff"	BAD_UTF8
 6	[false,@invalid]	TOO_LARGE
 4	{"a":@invalid}	TOO_LARGE
+0	{"\u0000":true}	TOO_LARGE
+0	{"\xff":true}	TOO_LARGE
