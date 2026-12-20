@@ -13,7 +13,8 @@ login_revoke_edge	the wait ends at the second Counts plus DELAY_REVOKE	one secon
 retro_cancel	an own key in force cancels the retro wait, a login cannot	a stolen login cannot revoke the past of a key that still has an owner
 revoke_bindings	a revoke with from ends the bindings the key added and covers their versions	versions of a binding that a revoked key added are revoked with it
 revoked_never_returns	a revoked key never publishes again, strict or not	a strict name set after a revoke does not bring the key back
-recover	key recover by login at once, ends every key, cancels every wait	recovery after a lost key: new key at once, old keys end, waits end
+recover	key recover by login waits DELAY_ADD, then ends every key and cancels every wait	recovery after a lost key: the new key acts after the wait, old keys end, waits asked before it end
+recover_cancel	an own key in force cancels a recover, a login-origin key and the login cannot	a recovery made with GitHub alone is vetoed by a key holder
 strict_recovered	a recovered owner has only login keys, so only the login loosens and it waits DELAY_REGAIN	strict mode on, a login key cannot loosen, the login can after 30 days
 strict_recovered_edge	the loosening has not run one second before	a login-asked loosening waits to the second
 strict_regain_cancel	an own key in force cancels a login-asked loosening	a stolen login cannot loosen a strict name that still has an own key
@@ -40,6 +41,11 @@ never_sealed	a wait with no covering seal never counts	a delayed entry with no s
 late_seal	a seal counts only for entries logged after it	validity looks only at seals below the entry
 carried_stop	a carried stop is judged in index order at its carried time, inside an opening	a stop carried at 55 is judged before the revoke carried at 60 and one carried at 70 finds the key ended
 product_release	a release is above all earlier ones and at most one major up	release order on a product chain
+recover_bindings	a key recover also ends every binding added by a key it ends	a binding of an ended key goes with it when the recovery acts
+strict_wait	a wait asked by a login-origin key fails when the owner is strict as it acts	strict set during a wait stops what a login-origin key asked
+recover_vs_add	a key add of a key that has a waiting recover is no_op, and so is the reverse	one key id has one wait at a time
+quarantine_merge	a second quarantine of a quarantined version adds its blocks, and one cancel lifts only its own	blocks of a second quarantine are kept
+release_all_advised	a product with every release advised has no major limit	the release after an all-advised product is not limited like the first
 other_chain	an entry of another chain, an order and a seal are not chain entries	facts that belong to no part of this chain change nothing and keep the head
 lapse_boundary	a claim lapses at LAPSE_CLAIM to the second	one second before and on the second
 operator_void	an operator add is void when the operator range ended before it matured	a key added by an operator whose range ended never acts

@@ -14,16 +14,18 @@ import (
 )
 
 const (
-	okWant     = "ok"
-	sourceHead = "# source: "
-	columnHead = "# columns: "
-	maxEntry   = 2048
+	kindReleaseText = "release"
+	kindSealText    = "seal"
+	okWant          = "ok"
+	sourceHead      = "# source: "
+	columnHead      = "# columns: "
+	maxEntry        = 2048
 )
 
 func kinds() []string {
 	return []string{
 		"owner", "key", "bind", "cancel", "policy", "publish", "recheck",
-		"label", "withdraw", "quarantine", "advisory", "release", "order", "seal",
+		"label", "withdraw", "quarantine", "advisory", kindReleaseText, "order", kindSealText,
 	}
 }
 
@@ -212,7 +214,7 @@ func TestWitnessCasesAreWhole(t *testing.T) {
 		}
 
 		rows := table(t, path.Join("witness", dir.Name(), "case.tsv")).rows
-		if len(rows) != 9 {
+		if len(rows) != 11 {
 			t.Errorf("%s: %d rows in case.tsv", dir.Name(), len(rows))
 		}
 	}

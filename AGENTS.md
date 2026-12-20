@@ -11,9 +11,9 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/manifest.md, manifest/ | The package manifest, names, versions and the cache key. Vectors in testdata/manifest. |
 | spec/archive.md, archive/ | The archive format and its safe unpacking. Vectors in testdata/archive. |
 | spec/accept.md, accept/ | The accept rule: whether a version may be used. Vectors in testdata/accept. |
+| spec/read.md, verify/ | What a client reads and verifies offline: the read tree, dependency trees, releases and toolchain install evidence. Vectors in testdata/read. |
 | spec/log.md, translog/ | The transparency log: entries, statements, tiles, checkpoints, seals, the witness step and the budget. Vectors in testdata/log. |
 | spec/ledger.md, ledger/ | The ledger: the reducer of the owner and product chains, the waits, the hub's admission rules and the views. Vectors in testdata/ledger. |
-| spec/read.md, verify/ | What a client reads and verifies offline: the read tree, dependency trees, releases and toolchain install evidence. Vectors in testdata/read. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
 | spec/trust.md, trust/ | The chain of trust: root, roles, trust.json, the state file and the update walk. Vectors in testdata/trust. |
 | .config/ | Lint configs, copied from the org's shared set. |

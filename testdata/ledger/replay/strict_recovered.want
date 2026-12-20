@@ -2,17 +2,17 @@
  "findings": [
   {
    "code": "no_right",
-   "entry": "sha256:4a0b1ae3061df4701f16a80de83fa7f489d3e369443a5aaeb4b3d588dab5a246",
+   "entry": "sha256:df34104cc83de44bd61ea5524e0c28d8d5329d500fea14c7bee10e7de5055c7a",
    "index": 160
   },
   {
    "code": "no_right",
-   "entry": "sha256:b1d34ebeef7106dcc619c6e381d0243544f558d690c8de1e13ab042f6ca54cfb",
+   "entry": "sha256:464f377d2126673133590c52e875a622d52c92b0c206c32a605823024653a2c1",
    "index": 170
   },
   {
    "code": "no_op",
-   "entry": "sha256:938a97e0d1b9695c3fe93c7d907f1771bedf18f42494b7549fbb57a40dcd68b8",
+   "entry": "sha256:0e72b3ce36535276ec14f97a6397e58a444ede3e58e9b222c6112d13749ed5b3",
    "index": 190
   }
  ],
@@ -21,7 +21,7 @@
   "keys": [
    {
     "added": 100,
-    "ends": 1798070411,
+    "ends": 1798329611,
     "id": "2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
     "origin": "own",
     "since": 1797811200,
@@ -33,13 +33,13 @@
     "ends": 0,
     "id": "43a0b8eb71c25cf6f25335e15329387a9da3053c9952d75f43f9c09397a6fc6c",
     "origin": "login",
-    "since": 1798070411,
+    "since": 1798329611,
     "state": "in_force",
     "via": ""
    },
    {
     "added": 130,
-    "ends": 1798070411,
+    "ends": 1798329611,
     "id": "48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
     "origin": "own",
     "since": 1798070410,
@@ -51,13 +51,7 @@
   "packages": [
    {
     "name": "acme/geo",
-    "publishers": [
-     {
-      "bound": 110,
-      "publisher": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
-      "since": 1797811201
-     }
-    ],
+    "publishers": [],
     "rule": "login",
     "versions": [
      {

@@ -1,4 +1,4 @@
-# source: spec/log.md, section Classes: whether carried may stand on the entry. A stop and a cancel of a revoke, a withdraw or a quarantine may carry
+# source: spec/log.md, section Classes: whether carried may stand on the entry. Every stop and every cancel may carry
 # columns: carryable, entry
 yes	{"by":"key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342","evidence":"sha256:ee8250fb76e094b34b471f13a73dbbe51d1ae142e9df59d7c0d31ec20f0a0a8e","format":1,"from":5,"key":"d95b24066ba0a3912d4ba93e140b863a9bd1c4a8c5b7c5a39cb6e7f4def21c0f","kind":"key","op":"revoke","owner":"acme","prev":"sha256:1505d8c51c119dce252ec62c609734e3fd980cbafec06c9996dfa2776c208e31","time":1797812200}
 yes	{"by":"key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342","evidence":"sha256:ee8250fb76e094b34b471f13a73dbbe51d1ae142e9df59d7c0d31ec20f0a0a8e","format":1,"kind":"bind","name":"acme/geometry","op":"remove","prev":"sha256:1505d8c51c119dce252ec62c609734e3fd980cbafec06c9996dfa2776c208e31","publisher":"key:b1ed5caa86aad1bd17a16b29c1bc4c789ab04e6e094e0e63566e9295977fa786","time":1797812200}
