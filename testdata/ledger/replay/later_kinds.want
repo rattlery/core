@@ -1,0 +1,77 @@
+{
+ "findings": [
+  {
+   "code": "later",
+   "entry": "sha256:31983e0166369a14e33f4694b983b70522de4deba4abe371f8af5de19bf34e70",
+   "index": 130
+  },
+  {
+   "code": "later",
+   "entry": "sha256:45f68c701426cbd0ae30e21fcbfc8ac6acfa1eb234c7a24f667fb56ed7530c3b",
+   "index": 140
+  },
+  {
+   "code": "later",
+   "entry": "sha256:da4cec12a0e715583639dae63b62cdd85a22c3568d6e627bec6ed607e30ab5a2",
+   "index": 150
+  },
+  {
+   "code": "later",
+   "entry": "sha256:85b53cacedcb937f13d6fd7a8ed896614e8fa1e716598ca9d7d8a560f7207d27",
+   "index": 160
+  },
+  {
+   "code": "later",
+   "entry": "sha256:a7970d2019030997e5f1c743839292da228654b371e93e6217202ece7908a3ba",
+   "index": 170
+  },
+  {
+   "code": "bad_target",
+   "entry": "sha256:d7aa1aea8e4b2d70f132ba99ee6e0c192fd7394d73029b2adc2d8ea2865251fe",
+   "index": 180
+  }
+ ],
+ "view": {
+  "chain": "owner/acme",
+  "keys": [
+   {
+    "added": 100,
+    "ends": 0,
+    "id": "2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+    "origin": "own",
+    "since": 1797811200,
+    "state": "in_force",
+    "via": ""
+   }
+  ],
+  "packages": [
+   {
+    "name": "acme/geo",
+    "publishers": [
+     {
+      "bound": 110,
+      "publisher": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+      "since": 1797811201
+     }
+    ],
+    "rule": "login",
+    "versions": [
+     {
+      "by": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+      "index": 120,
+      "labels": [],
+      "manifest": "sha256:19ef419cd95681767f197d90949f15af41077b9ac8aa6f2125456ee3f56cb7da",
+      "publish": "sha256:be1acff3f91b14e413224686c80f0f434acf8e03ee4d7a6e92d3ce7a8261d609",
+      "state": "available",
+      "version": "1.0.0",
+      "withdrawn": []
+     }
+    ]
+   }
+  ],
+  "released": false,
+  "reserved": false,
+  "tag": "sha256:f792acfd04bf3f63e458aaf3cd8c0a3b531ff5e3dc2a3914d2d44c22340de2fa",
+  "waiting": []
+ }
+}

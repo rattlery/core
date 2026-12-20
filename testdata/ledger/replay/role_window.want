@@ -1,0 +1,29 @@
+{
+ "findings": [
+  {
+   "code": "no_right",
+   "entry": "sha256:66927ca6cf835e9993539e19acfca58a50c17398be3f49bc9c428badc04f6a45",
+   "index": 120
+  }
+ ],
+ "view": {
+  "advisories": [],
+  "chain": "product/rtly",
+  "releases": [
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:c82a5b4059ee221731d4302cbcb929460254b4a50e116bbe79507f9355382861",
+    "index": 100,
+    "version": "1.0.0"
+   },
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:e35a3f5146da704e33506a211a5c98406dfeba4930efd48cab16b1f9038999b7",
+    "index": 110,
+    "version": "1.1.0"
+   }
+  ]
+ }
+}

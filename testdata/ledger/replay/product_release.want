@@ -1,0 +1,68 @@
+{
+ "findings": [
+  {
+   "code": "bad_version",
+   "entry": "sha256:eddc69cb2413f829d9e9d65ae05d1688423f43deffe58b8477286d90502e839f",
+   "index": 110
+  },
+  {
+   "code": "bad_version",
+   "entry": "sha256:62f85f0c4286355d1eb253651239bf56fc62676e5265fe819103bd1fde51f394",
+   "index": 120
+  },
+  {
+   "code": "bad_version",
+   "entry": "sha256:2b6093d49afe21429929528076b22ff39f6eea1008316d138422430f1d53f04f",
+   "index": 130
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:ad0a0b574e06f45a4265b425fcc85a034118a5a558b00189ad3c232d8cc7812c",
+   "index": 170
+  },
+  {
+   "code": "bad_target",
+   "entry": "sha256:bbef3983d11483d3176bdaeb970fc13192ed4de640900444d5d5b508a126d378",
+   "index": 190
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:5b9768c301eb6bdf0d9fb1bf481dbbfa66c7de87ab8fa21570d06b5e5b12f8b1",
+   "index": 200
+  }
+ ],
+ "view": {
+  "advisories": [],
+  "chain": "product/rtly",
+  "releases": [
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:c82a5b4059ee221731d4302cbcb929460254b4a50e116bbe79507f9355382861",
+    "index": 100,
+    "version": "1.0.0"
+   },
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "hash": "sha256:44d917bbd06eba3ea11b37d8d0cbe1309a72dfe6879536b32782b9f3870fb225",
+    "index": 140,
+    "version": "1.1.0-rc.1"
+   },
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "hash": "sha256:e6ecba2b9cd832849d42866705d5d89431e6dbb4407a9d30d3edaf5a785a6177",
+    "index": 150,
+    "version": "1.1.0"
+   },
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "hash": "sha256:34255458394ff7d0fe5aa77579c81f7b4392f9d52be7c2e8861690c9fb385105",
+    "index": 160,
+    "version": "2.0.0"
+   }
+  ]
+ }
+}

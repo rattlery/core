@@ -9,6 +9,7 @@ gate:
 	go test -race ./...
 	python -I testdata/accept/derive.py
 	python -I testdata/log/derive.py
+	python -I testdata/ledger/derive.py
 	go mod tidy -diff
 	go run $(GOVULNCHECK) ./...
 	markdownlint-cli2 --config .config/markdownlint.jsonc "**/*.md"

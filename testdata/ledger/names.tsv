@@ -1,0 +1,17 @@
+# source: spec/ledger.md, section Names: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved rattlery, admin, core. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py
+# columns: row, owner, github_login, tag, now, result
+free	newco	newco	new	1797811200	ok
+live	acme	acme	new	1797811200	name_taken
+skeleton hyphen	bigcorp	bigcorp	new	1797811200	name_taken
+skeleton hyphen moved	b-igcorp	x	new	1797811200	name_taken
+skeleton zero	acme0	acme0	new	1797811200	ok
+skeleton zero swap	num1	num1	new	1797811200	name_taken
+skeleton one for l	numl	numl	new	1797811200	name_taken
+skeleton rn	bigcorp	x	new	1797811200	name_taken
+skeleton vv	vvhat	vvhat	new	1797811200	ok
+reserved	core	core	new	1797811200	name_taken
+reserved skeleton	c0re	c0re	new	1797811200	name_taken
+released other login in wait	oldco	other	new	1800403199	no_right
+released same login in wait	oldco	oldco	new	1797811205	ok
+released other login after wait	oldco	other	new	1800403200	ok
+released barred tag	oldco	oldco	old	1800403201	no_right

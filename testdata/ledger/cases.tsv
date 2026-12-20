@@ -1,0 +1,32 @@
+# source: spec/ledger.md, section Vectors: each replay case, the rule it holds and what it shows
+# columns: case, rule, shows
+claim_publish	owner, bind, publish	the first claim, a bind and a publish at once, and the refusals
+key_add_wait	key add waits DELAY_ADD once a publish exists, counted from the seal	a key added after a publish waits, and acts only once the wait has run
+key_add_before_publish	key add and bind add are at once while no publish exists	before any publish every key act is at once
+key_revoke	key revoke: own key at once, another key waits and is cancelable, the last key stays	revoking a key
+key_revoke_last	the last account key is never revoked	the last key stays
+login_revoke	login adds and revokes at once, from marks versions	the login revokes a lost key at once and a new key cannot publish before it is bound
+recover	key recover by login at once, ends every key, cancels every wait	recovery after a lost key: new key at once, old keys end, waits end
+strict_recovered	a recovered owner has only login keys and cannot loosen	strict mode on, loosening refused to a login key
+strict_name	strict name: only own keys count, a login-revoked key still publishes	a strict name ignores keys that login added
+strict_loosen	loosening strict waits DELAY_ADD and is asked by an own key	turning strict off waits
+bind_ci	bind add waits once a publish exists, remove is at once	a CI publisher bound, used and removed
+withdraw	withdraw waits DELAY_WITHDRAW per role and is cancelable	a withdraw of the output role matures, one of the proof role is cancelled
+yank	yanked label set and cleared by an account key	yank and unyank
+revoke_pending	versions of a revoking key carry pending, then revoked	versions published while a revoke waits are pending
+revoke_matured	a matured revoke makes the versions revoked	the wait ends and the versions become revoked
+quarantine	quarantine and advisory by the operator, blocked hashes	an operator quarantine blocks its files, an advisory labels a version
+quarantine_cancel	the operator cancels a quarantine, the blocks go	a lifted quarantine frees its files
+quarantine_owner	an owner quarantine covers every version so far	a whole owner quarantined
+lapse_open	an unpublished claim holds for LAPSE_CLAIM	before the lapse the name is taken
+lapse_restart	a lapsed claim is released and a new owner entry restarts the chain	a claim with no publish lapses and a new claim starts clean
+lapse_never_published	a chain with a publish never lapses	a published name is never handed out again
+reserved_owner	an operator reservation has no tag, the operator adds the first key with a wait	a reserved owner is released to a key after DELAY_ADD
+owner_forms	which by may open an owner chain	who may claim
+later_kinds	kinds with no effect yet give later and still chain	kinds that have no effect in this release
+chain_link	prev must be the head, evidence is used once	a broken link and a repeated statement
+never_sealed	a wait with no covering seal never counts	a delayed entry with no seal does not mature
+late_seal	a seal counts only for entries logged after it	validity looks only at seals below the entry
+carried_stop	a carried stop is judged at its carried time	a stop logged again is judged when it was asked
+product_release	a release is above all earlier ones and at most one major up	release order on a product chain
+role_window	a role holds for an index range	a release key replaced at index 150

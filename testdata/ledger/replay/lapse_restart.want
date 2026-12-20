@@ -1,0 +1,41 @@
+{
+ "findings": [
+  {
+   "code": "no_right",
+   "entry": "sha256:69e6699784ee20af586e5a0df57dd111ca754d34594be062bca31bb8b5f707ae",
+   "index": 130
+  }
+ ],
+ "view": {
+  "chain": "owner/acme",
+  "keys": [
+   {
+    "added": 110,
+    "ends": 0,
+    "id": "48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
+    "origin": "own",
+    "since": 1805587210,
+    "state": "in_force",
+    "via": ""
+   }
+  ],
+  "packages": [
+   {
+    "name": "acme/geo",
+    "publishers": [
+     {
+      "bound": 120,
+      "publisher": "key:48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
+      "since": 1805587211
+     }
+    ],
+    "rule": "login",
+    "versions": []
+   }
+  ],
+  "released": false,
+  "reserved": false,
+  "tag": "sha256:07d86fadd834dc065504de005f67c63ee7f8770b3c4f4d88f89c5e35cbf8945b",
+  "waiting": []
+ }
+}
