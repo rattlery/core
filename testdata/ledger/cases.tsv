@@ -19,6 +19,7 @@ strict_recovered_edge	the loosening has not run one second before	a login-asked 
 strict_regain_cancel	an own key in force cancels a login-asked loosening	a stolen login cannot loosen a strict name that still has an own key
 strict_name	strict name: only own keys count and a login-asked loosening waits	a strict name ignores keys that login added
 stolen_login	on a strict name a login may ask only the loosening	a stolen login cannot end own keys of a strict name and its loosening is cancelled
+strict_owner	strict works per owner: once a name is strict, a login and its keys may only ask the loosening on every name and key of the owner	a loose name of the owner does not free the login or its keys
 strict_loosen	loosening strict waits DELAY_ADD and is asked by an own key	turning strict off waits
 bind_ci	bind add waits once a publish exists, remove is at once	a CI publisher bound, used and removed
 withdraw	withdraw waits DELAY_WITHDRAW per role and is cancelable	a withdraw of the output role matures, one of the proof role is cancelled

@@ -1,7 +1,7 @@
 {
  "findings": [
   {
-   "code": "no_op",
+   "code": "no_right",
    "entry": "sha256:4a0b1ae3061df4701f16a80de83fa7f489d3e369443a5aaeb4b3d588dab5a246",
    "index": 160
   },

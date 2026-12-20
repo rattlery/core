@@ -422,7 +422,7 @@ class Ledger:
         if self.released(S, t):
             return "no_right"
         who = self.who(by, S, i)
-        if self.login(who) and any(v == "key" for v in S.rule.values()) and not (kind == "policy" and e.get("value") == "login"):
+        if (self.login(who) or (who["form"] == "key" and who.get("inforce") and who["origin"] != "own")) and any(v == "key" for v in S.rule.values()) and not (kind == "policy" and e.get("value") == "login"):
             return "no_right"
         if kind == "key":
             return self.j_key(fact, h, S, t, who, matured, failed)
@@ -997,6 +997,7 @@ def SUM(v):
 K1, K2, K3 = kid("k1"), kid("k2"), kid("k3")
 OWN = "owner/acme"
 G = "acme/geo"
+G2 = "acme/map"
 REF = "https://example.org/notice"
 
 
@@ -1171,7 +1172,7 @@ def build_cases():
     keyop(L, T0 + 10, bykey("k1"), "add", K2, sealed=(2, 0))
     keyop(L, T0 + 10 + ADD + 1, bylogin("ann"), "recover", K3, want=None)
     L.add("policy", bykey("k3"), T0 + 10 + ADD + 2, name=G, op="recover", value="key", want=None)
-    L.add("policy", bykey("k3"), T0 + 10 + ADD + 3, name=G, op="recover", value="key", want="no_op")
+    L.add("policy", bykey("k3"), T0 + 10 + ADD + 3, name=G, op="recover", value="key", want="no_right")
     L.add("policy", bykey("k3"), T0 + 10 + ADD + 4, name=G, op="recover", value="login", want="no_right")
     L.add("policy", bylogin("ann"), T0 + 10 + ADD + 5, name=G, op="recover", value="login", want=None, sealed=(2, 0))
     L.add("policy", bylogin("ann"), T0 + 10 + ADD + 6, name=G, op="recover", value="login", want="no_op")
@@ -1222,6 +1223,20 @@ def build_cases():
     L.add("cancel", bykey("k2"), T0 + 16, owner="acme", of="rule", target=H(cj(f["entry"])), want=None)
     case("stolen_login", "on a strict name a login may ask only the loosening", "a stolen login cannot end own keys of a strict name and its loosening is cancelled", L, T0 + REGAIN + 100,
          lambda v, led: [None for _ in [0] if find(v, G)["rule"] == "key" and [k["state"] for k in v["keys"]] == ["in_force", "in_force"] or (_ for _ in ()).throw(AssertionError("stolen"))])
+
+    L = Log(OWN)
+    base(L)
+    keyop(L, T0 + 3, bylogin("ann"), "add", K2, want=None)
+    keyop(L, T0 + 4, bylogin("ann"), "add", K3, want=None)
+    bind(L, T0 + 5, bykey("k1"), name=G2, want=None)
+    L.add("policy", bykey("k1"), T0 + 10, name=G, op="recover", value="key", want=None)
+    bind(L, T0 + 11, bykey("k1"), name=G2, pub=bykey("k2"), want=None, sealed=(2, 0))
+    keyop(L, T0 + 12, bylogin("ann"), "add", K3, want="no_right")
+    L.add("policy", bylogin("ann"), T0 + 13, name=G2, op="recover", value="key", want="no_right")
+    keyop(L, T0 + 14, bykey("k2"), "revoke", K1, want="no_right")
+    keyop(L, T0 + 15, bykey("k2"), "add", K3, want="no_right")
+    keyop(L, T0 + 16, bykey("k1"), "revoke", K2, want=None)
+    case("strict_owner", "strict works per owner: once a name is strict, a login and its keys may only ask the loosening on every name and key of the owner", "a loose name of the owner does not free the login or its keys", L, T0 + 30)
 
     L = Log(OWN)
     base(L)
