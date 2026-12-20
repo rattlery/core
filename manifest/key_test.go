@@ -128,6 +128,6 @@ func TestSizeCap(t *testing.T) {
 
 	full := len(raw) + probe
 
-	checkCap(t, maxManifest, full, "")
-	checkCap(t, maxManifest+1, full, CodeManifestSize)
+	checkCap(t, MaxManifest, full, "")
+	checkCap(t, MaxManifest+1, full, CodeManifestSize)
 }

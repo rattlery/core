@@ -65,7 +65,7 @@ func write(man *Manifest) ([]byte, Code) {
 		canon.Member{Key: keyName, Value: str(man.Name)},
 		canon.Member{Key: "toolchain", Value: str(man.Toolchain)},
 		canon.Member{Key: keyVersion, Value: str(man.Version)},
-	), maxManifest)
+	), MaxManifest)
 	if err != nil {
 		return nil, canonCode(err)
 	}

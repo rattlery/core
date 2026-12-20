@@ -15,7 +15,6 @@ import (
 
 const (
 	MaxManifest     = 65536
-	maxManifest     = MaxManifest
 	maxDeps         = 256
 	maxFiles        = 3
 	maxDescription  = 200

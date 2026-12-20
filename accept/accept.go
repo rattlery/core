@@ -11,8 +11,7 @@ import (
 
 const (
 	maxFactsLine    = 512
-	maxManifest     = manifest.MaxManifest
-	maxCount        = maxManifest + 1
+	maxCount        = manifest.MaxManifest + 1
 	maxCheckOut     = 256
 	maxCheckMS      = 10000
 	maxPinPublisher = 320

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -285,5 +286,28 @@ func TestLicenceVectors(t *testing.T) {
 		if (row[1] == "ok") != (manifest.Validate(base) == "") {
 			t.Errorf("%q does not fit %s", row[0], row[1])
 		}
+	}
+}
+
+func TestAPICodes(t *testing.T) {
+	t.Parallel()
+
+	want := []manifest.Code{
+		manifest.CodeManifestSize, manifest.CodeNotCanonical, manifest.CodeNotObject,
+		manifest.CodeFormat, manifest.CodeUnknownField, manifest.CodeMissingField,
+		manifest.CodeCacheKey, manifest.CodeDeps, manifest.CodeDescription,
+		manifest.CodeFiles, manifest.CodeLicense, manifest.CodeName,
+		manifest.CodeToolchain, manifest.CodeVersion,
+	}
+
+	got := manifest.Codes()
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v", got)
+	}
+
+	got[0] = "CHANGED"
+
+	if !slices.Equal(manifest.Codes(), want) {
+		t.Error("Codes shares its slice between calls")
 	}
 }

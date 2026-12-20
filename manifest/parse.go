@@ -14,7 +14,7 @@ type textField struct {
 }
 
 func Parse(data []byte) (Manifest, Code) {
-	val, err := canon.Parse(data, maxManifest)
+	val, err := canon.Parse(data, MaxManifest)
 	if err != nil {
 		return refused(canonCode(err))
 	}
