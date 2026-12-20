@@ -7,8 +7,9 @@ import (
 	"github.com/rattlery/core/canon"
 )
 
-type step struct {
-	read func(val *canon.Value, self string, man *Manifest) Code
+type textField struct {
+	rule func(string) bool
+	dst  *string
 	key  string
 }
 
@@ -19,7 +20,7 @@ func Parse(data []byte) (Manifest, Code) {
 	}
 
 	if val.Kind != canon.Object {
-		return refused(codeNotObject)
+		return refused(CodeNotObject)
 	}
 
 	code := header(val.Members)
@@ -29,25 +30,30 @@ func Parse(data []byte) (Manifest, Code) {
 
 	var man Manifest
 
-	self := ""
-	if name := lookup(val.Members, keyName); name != nil && name.Kind == canon.String {
-		self = name.Text
+	members := val.Members
+	text := func(key string, dst *string, rule func(string) bool, bad Code) func() Code {
+		return func() Code { return readText(members, key, dst, rule, bad) }
+	}
+	stages := []func() Code{
+		text("cache_key", &man.CacheKey, hashOK, CodeCacheKey),
+		func() Code { return readDeps(members, &man) },
+		text("description", &man.Description, descriptionOK, CodeDescription),
+		func() Code { return readFiles(members, &man) },
+		text("license", &man.License, licenceOK, CodeLicense),
+		text(keyName, &man.Name, nameOK, CodeName),
+		text("toolchain", &man.Toolchain, hashOK, CodeToolchain),
+		text(keyVersion, &man.Version, versionOK, CodeVersion),
 	}
 
-	for _, stage := range steps() {
-		field := lookup(val.Members, stage.key)
-		if field == nil {
-			return refused(codeMissing)
-		}
-
-		code = stage.read(field, self, &man)
+	for _, stage := range stages {
+		code = stage()
 		if code != "" {
 			return refused(code)
 		}
 	}
 
 	if man.CacheKey != derive(&man) {
-		return refused(codeCacheKey)
+		return refused(CodeCacheKey)
 	}
 
 	return man, ""
@@ -62,10 +68,10 @@ func refused(code Code) (Manifest, Code) {
 func canonCode(err error) Code {
 	var fault *canon.Error
 	if errors.As(err, &fault) && fault.Code == "TOO_LARGE" {
-		return codeSize
+		return CodeManifestSize
 	}
 
-	return codeNotCanon
+	return CodeNotCanonical
 }
 
 func lookup(members []canon.Member, key string) *canon.Value {
@@ -81,142 +87,131 @@ func lookup(members []canon.Member, key string) *canon.Value {
 func header(members []canon.Member) Code {
 	format := lookup(members, "format")
 	if format == nil {
-		return codeMissing
+		return CodeMissingField
 	}
 
 	if format.Kind != canon.Number || format.Number != 1 {
-		return codeFormat
+		return CodeFormat
+	}
+
+	top := []string{
+		"cache_key", "deps", "description", "files", "format", "license", keyName, "toolchain",
+		keyVersion,
 	}
 
 	for _, mem := range members {
-		if !known(
-			mem.Key,
-			"cache_key",
-			"deps",
-			"description",
-			"files",
-			"format",
-			"license",
-			keyName,
-			"toolchain",
-			keyVersion,
-		) {
-			return codeUnknown
+		if !slices.Contains(top, mem.Key) {
+			return CodeUnknownField
 		}
 	}
 
 	return ""
 }
 
-func known(key string, keys ...string) bool {
-	return slices.Contains(keys, key)
-}
-
-func textStep(key string, field func(*Manifest) *string, rule func(string) bool, bad Code) step {
-	return step{key: key, read: func(val *canon.Value, _ string, man *Manifest) Code {
-		if val.Kind != canon.String || !rule(val.Text) {
-			return bad
-		}
-
-		*field(man) = val.Text
-
-		return ""
-	}}
-}
-
-func steps() []step {
-	return []step{
-		textStep(
-			"cache_key",
-			func(man *Manifest) *string { return &man.CacheKey },
-			hashOK,
-			codeCacheKey,
-		),
-		{key: "deps", read: readDeps},
-		textStep(
-			"description",
-			func(man *Manifest) *string { return &man.Description },
-			descriptionOK,
-			codeDescription,
-		),
-		{key: "files", read: readFiles},
-		textStep(
-			"license",
-			func(man *Manifest) *string { return &man.License },
-			licenceOK,
-			codeLicense,
-		),
-		textStep(keyName, func(man *Manifest) *string { return &man.Name }, nameOK, codeName),
-		textStep(
-			"toolchain",
-			func(man *Manifest) *string { return &man.Toolchain },
-			hashOK,
-			codeToolchain,
-		),
-		textStep(
-			keyVersion,
-			func(man *Manifest) *string { return &man.Version },
-			versionOK,
-			codeVersion,
-		),
-	}
-}
-
-func readItem(
-	item *canon.Value,
-	keys []string,
-	rule func(int, *canon.Value) bool,
+func readText(
+	members []canon.Member,
+	key string,
+	dst *string,
+	rule func(string) bool,
 	bad Code,
-) ([]*canon.Value, Code) {
+) Code {
+	val := lookup(members, key)
+	if val == nil {
+		return CodeMissingField
+	}
+
+	if val.Kind != canon.String || !rule(val.Text) {
+		return bad
+	}
+
+	*dst = val.Text
+
+	return ""
+}
+
+func readTexts(members []canon.Member, bad Code, fields ...textField) Code {
+	for _, field := range fields {
+		code := readText(members, field.key, field.dst, field.rule, bad)
+		if code != "" {
+			return code
+		}
+	}
+
+	return ""
+}
+
+func entry(item *canon.Value, bad Code, keys ...string) Code {
 	if item.Kind != canon.Object {
-		return nil, bad
+		return bad
 	}
 
 	for _, mem := range item.Members {
-		if !known(mem.Key, keys...) {
-			return nil, codeUnknown
+		if !slices.Contains(keys, mem.Key) {
+			return CodeUnknownField
 		}
 	}
 
-	got := make([]*canon.Value, 0, len(keys))
-
-	for idx, key := range keys {
-		val := lookup(item.Members, key)
-		if val == nil {
-			return nil, codeMissing
-		}
-
-		if !rule(idx, val) {
-			return nil, bad
-		}
-
-		got = append(got, val)
-	}
-
-	return got, ""
+	return ""
 }
 
-func readDeps(val *canon.Value, self string, man *Manifest) Code {
-	if val.Kind != canon.Array || len(val.Items) > maxDeps {
-		return codeDeps
+func list(
+	members []canon.Member,
+	key string,
+	count func(int) bool,
+	bad Code,
+) ([]canon.Value, Code) {
+	val := lookup(members, key)
+	if val == nil {
+		return nil, CodeMissingField
 	}
 
-	deps := make([]Dep, 0, len(val.Items))
+	if val.Kind != canon.Array || !count(len(val.Items)) {
+		return nil, bad
+	}
 
-	for i := range val.Items {
-		got, code := readItem(
-			&val.Items[i],
-			[]string{"manifest", keyName, keyVersion},
-			depRule,
-			codeDeps,
-		)
+	return val.Items, ""
+}
+
+func readDep(item *canon.Value) (Dep, Code) {
+	var dep Dep
+
+	code := entry(item, CodeDeps, "manifest", keyName, keyVersion)
+	if code != "" {
+		return dep, code
+	}
+
+	code = readTexts(
+		item.Members,
+		CodeDeps,
+		textField{key: "manifest", dst: &dep.Manifest, rule: hashOK},
+		textField{key: keyName, dst: &dep.Name, rule: nameOK},
+		textField{key: keyVersion, dst: &dep.Version, rule: versionOK},
+	)
+
+	return dep, code
+}
+
+func readDeps(members []canon.Member, man *Manifest) Code {
+	items, code := list(members, "deps", depsCountOK, CodeDeps)
+	if code != "" {
+		return code
+	}
+
+	self := ""
+	if name := lookup(members, keyName); name != nil && name.Kind == canon.String {
+		self = name.Text
+	}
+
+	deps := make([]Dep, 0, len(items))
+
+	for i := range items {
+		dep, code := readDep(&items[i])
 		if code != "" {
 			return code
 		}
 
-		dep := Dep{Manifest: got[0].Text, Name: got[1].Text, Version: got[2].Text}
 		if !depAfter(deps, dep, self) {
-			return codeDeps
+			return CodeDeps
 		}
 
 		deps = append(deps, dep)
@@ -227,42 +222,61 @@ func readDeps(val *canon.Value, self string, man *Manifest) Code {
 	return ""
 }
 
-func depRule(i int, val *canon.Value) bool {
-	return val.Kind == canon.String && depText(i, val.Text)
-}
+func readFile(item *canon.Value) (File, Code) {
+	var file File
 
-func fileRule(i int, val *canon.Value) bool {
-	if i == sizeIndex {
-		return val.Kind == canon.Number && val.Number >= 1 && val.Number <= maxFile
+	code := entry(item, CodeFiles, "hash", "role", "size")
+	if code != "" {
+		return file, code
 	}
 
-	return val.Kind == canon.String && fileText(i, val.Text)
-}
-
-func readFiles(val *canon.Value, _ string, man *Manifest) Code {
-	if val.Kind != canon.Array || len(val.Items) < 1 || len(val.Items) > maxFiles {
-		return codeFiles
+	code = readTexts(
+		item.Members,
+		CodeFiles,
+		textField{key: "hash", dst: &file.Hash, rule: hashOK},
+		textField{key: "role", dst: &file.Role, rule: roleOK},
+	)
+	if code != "" {
+		return file, code
 	}
 
-	files := make([]File, 0, len(val.Items))
+	size := lookup(item.Members, "size")
+	if size == nil {
+		return file, CodeMissingField
+	}
 
-	for i := range val.Items {
-		got, code := readItem(&val.Items[i], []string{"hash", "role", "size"}, fileRule, codeFiles)
+	//nolint:gosec // canon bounds a number to 2^53
+	file.Size = int64(size.Number)
+	if size.Kind != canon.Number || !sizeOK(file.Size) {
+		return file, CodeFiles
+	}
+
+	return file, ""
+}
+
+func readFiles(members []canon.Member, man *Manifest) Code {
+	items, code := list(members, "files", filesCountOK, CodeFiles)
+	if code != "" {
+		return code
+	}
+
+	files := make([]File, 0, len(items))
+
+	for i := range items {
+		file, code := readFile(&items[i])
 		if code != "" {
 			return code
 		}
 
-		//nolint:gosec // fileRule bounded the number
-		file := File{Hash: got[0].Text, Role: got[1].Text, Size: int64(got[sizeIndex].Number)}
 		if !fileAfter(files, file) {
-			return codeFiles
+			return CodeFiles
 		}
 
 		files = append(files, file)
 	}
 
-	if files[len(files)-1].Role != roleSource {
-		return codeFiles
+	if !sourceLast(files) {
+		return CodeFiles
 	}
 
 	man.Files = files

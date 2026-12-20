@@ -11,7 +11,11 @@ import (
 )
 
 func FuzzParse(f *testing.F) {
-	f.Add([]byte(`{}`))
+	for _, dir := range []string{"valid", "refuse"} {
+		for _, name := range files(f, dir) {
+			f.Add([]byte(readFile(f, dir+"/"+name+".json")))
+		}
+	}
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		got, code := manifest.Parse(data)
@@ -25,6 +29,11 @@ func FuzzParse(f *testing.F) {
 			return
 		}
 
+		validated := manifest.Validate(got)
+		if validated != "" {
+			t.Fatalf("Validate gives %s for an accepted manifest", validated)
+		}
+
 		out, err := manifest.Encode(got)
 		if err != nil || !bytes.Equal(out, data) {
 			t.Fatalf("round trip gave %q, %v for %q", out, err, data)
@@ -33,9 +42,16 @@ func FuzzParse(f *testing.F) {
 }
 
 func FuzzLicence(f *testing.F) {
-	f.Add("MIT")
-
 	ids := licenceIDs(f)
+
+	for _, row := range tsv(f, "licence.tsv", 3) {
+		f.Add(row[0])
+	}
+
+	for i := range len(ids) - 1 {
+		f.Add(ids[i] + "\n" + ids[i+1])
+		f.Add(ids[i] + "\n" + ids[i+1] + " OR " + ids[i])
+	}
 
 	f.Fuzz(func(t *testing.T, text string) {
 		base, code := manifest.Parse([]byte(minimalText(t)))
@@ -46,7 +62,7 @@ func FuzzLicence(f *testing.F) {
 		base.License = text
 
 		got := manifest.Validate(base)
-		if got != "" && got != licenseCode {
+		if got != "" && got != manifest.CodeLicense {
 			t.Fatalf("%q gave %s", text, got)
 		}
 

@@ -1,2 +1,0 @@
-go test fuzz v1
-string("MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause")

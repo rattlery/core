@@ -2,27 +2,32 @@ package manifest
 
 import "strings"
 
-func depText(i int, text string) bool {
-	switch i {
-	case 0:
-		return hashOK(text)
-	case 1:
-		return nameOK(text)
-	}
-
-	return versionOK(text)
-}
-
-func fileText(i int, text string) bool {
-	if i == 0 {
-		return hashOK(text)
-	}
-
-	return text == "output" || text == "proof" || text == roleSource
+func roleOK(role string) bool {
+	return role == "output" || role == "proof" || role == roleSource
 }
 
 func sizeOK(size int64) bool {
 	return size >= 1 && size <= maxFile
+}
+
+func depsCountOK(count int) bool {
+	return count <= maxDeps
+}
+
+func filesCountOK(count int) bool {
+	return count >= 1 && count <= maxFiles
+}
+
+func sourceLast(files []File) bool {
+	return files[len(files)-1].Role == roleSource
+}
+
+func depOK(dep Dep) bool {
+	return hashOK(dep.Manifest) && nameOK(dep.Name) && versionOK(dep.Version)
+}
+
+func fileOK(file File) bool {
+	return hashOK(file.Hash) && roleOK(file.Role) && sizeOK(file.Size)
 }
 
 func depAfter(before []Dep, dep Dep, self string) bool {
@@ -34,14 +39,12 @@ func fileAfter(before []File, file File) bool {
 }
 
 func depsOK(deps []Dep, self string) bool {
-	if len(deps) > maxDeps {
+	if !depsCountOK(len(deps)) {
 		return false
 	}
 
 	for i, dep := range deps {
-		if !depText(0, dep.Manifest) || !depText(1, dep.Name) ||
-			!depText(versionIndex, dep.Version) ||
-			!depAfter(deps[:i], dep, self) {
+		if !depOK(dep) || !depAfter(deps[:i], dep, self) {
 			return false
 		}
 	}
@@ -50,36 +53,35 @@ func depsOK(deps []Dep, self string) bool {
 }
 
 func filesOK(files []File) bool {
-	if len(files) < 1 || len(files) > maxFiles {
+	if !filesCountOK(len(files)) {
 		return false
 	}
 
 	for i, file := range files {
-		if !fileText(0, file.Hash) || !fileText(1, file.Role) || !sizeOK(file.Size) ||
-			!fileAfter(files[:i], file) {
+		if !fileOK(file) || !fileAfter(files[:i], file) {
 			return false
 		}
 	}
 
-	return files[len(files)-1].Role == roleSource
+	return sourceLast(files)
 }
 
 func rules(man *Manifest) Code {
 	switch {
 	case !depsOK(man.Deps, man.Name):
-		return codeDeps
+		return CodeDeps
 	case !descriptionOK(man.Description):
-		return codeDescription
+		return CodeDescription
 	case !filesOK(man.Files):
-		return codeFiles
+		return CodeFiles
 	case !licenceOK(man.License):
-		return codeLicense
+		return CodeLicense
 	case !nameOK(man.Name):
-		return codeName
+		return CodeName
 	case !hashOK(man.Toolchain):
-		return codeToolchain
+		return CodeToolchain
 	case !versionOK(man.Version):
-		return codeVersion
+		return CodeVersion
 	}
 
 	return ""
@@ -103,22 +105,28 @@ func derive(man *Manifest) string {
 	return Hash([]byte(strings.Join(lines, "\n") + "\n"))
 }
 
+func check(man *Manifest) ([]byte, Code) {
+	if !hashOK(man.CacheKey) {
+		return nil, CodeCacheKey
+	}
+
+	code := rules(man)
+	if code != "" {
+		return nil, code
+	}
+
+	if man.CacheKey != derive(man) {
+		return nil, CodeCacheKey
+	}
+
+	return write(man)
+}
+
 //nolint:gocritic // the signature is the contract
 func Validate(man Manifest) Code {
-	if !hashOK(man.CacheKey) {
-		return codeCacheKey
-	}
+	_, code := check(&man)
 
-	code := rules(&man)
-	if code != "" {
-		return code
-	}
-
-	if man.CacheKey != derive(&man) {
-		return codeCacheKey
-	}
-
-	return ""
+	return code
 }
 
 //nolint:gocritic // the signature is the contract
@@ -128,5 +136,12 @@ func CacheKey(man Manifest) (string, Code) {
 		return "", code
 	}
 
-	return derive(&man), ""
+	man.CacheKey = derive(&man)
+
+	_, code = write(&man)
+	if code != "" {
+		return "", code
+	}
+
+	return man.CacheKey, ""
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/semver"
 )
@@ -26,7 +27,7 @@ const (
 	maxVersionPart  = 2147483647
 	hashPrefix      = "sha256:"
 	hashDigits      = 64
-	lowerHex        = "0123456789abcdef"
+	lowerHex        = digits + "abcdef"
 	firstPrintable  = 0x20
 	lastPrintable   = 0x7e
 	versionParts    = 3
@@ -38,27 +39,30 @@ const (
 //nolint:errname // the type name is the contract
 type Code string
 
+//nolint:errname // the codes are values of the contract type
 const (
-	codeSize        = "MANIFEST_SIZE"
-	codeNotCanon    = "NOT_CANONICAL"
-	codeNotObject   = "NOT_OBJECT"
-	codeFormat      = "FORMAT"
-	codeUnknown     = "UNKNOWN_FIELD"
-	codeMissing     = "MISSING_FIELD"
-	codeCacheKey    = "CACHE_KEY"
-	codeDeps        = "DEPS"
-	codeDescription = "DESCRIPTION"
-	codeFiles       = "FILES"
-	codeLicense     = "LICENSE"
-	codeName        = "NAME"
-	codeToolchain   = "TOOLCHAIN"
-	codeVersion     = "VERSION"
-	keyName         = "name"
-	keyVersion      = "version"
-	roleSource      = "source"
-	sizeIndex       = 2
-	versionIndex    = 2
-	alphaNum        = "0123456789abcdefghijklmnopqrstuvwxyz"
+	CodeManifestSize Code = "MANIFEST_SIZE"
+	CodeNotCanonical Code = "NOT_CANONICAL"
+	CodeNotObject    Code = "NOT_OBJECT"
+	CodeFormat       Code = "FORMAT"
+	CodeUnknownField Code = "UNKNOWN_FIELD"
+	CodeMissingField Code = "MISSING_FIELD"
+	CodeCacheKey     Code = "CACHE_KEY"
+	CodeDeps         Code = "DEPS"
+	CodeDescription  Code = "DESCRIPTION"
+	CodeFiles        Code = "FILES"
+	CodeLicense      Code = "LICENSE"
+	CodeName         Code = "NAME"
+	CodeToolchain    Code = "TOOLCHAIN"
+	CodeVersion      Code = "VERSION"
+)
+
+const (
+	keyName    = "name"
+	keyVersion = "version"
+	roleSource = "source"
+	digits     = "0123456789"
+	alphaNum   = digits + "abcdefghijklmnopqrstuvwxyz"
 )
 
 type Dep struct{ Name, Version, Manifest string }
@@ -83,6 +87,18 @@ var (
 //go:embed testdata/licences.txt
 var licenceList string
 
+//nolint:gochecknoglobals // built once from the embedded list
+var licenceIDs = sync.OnceValue(func() map[string]struct{} {
+	_, body, _ := strings.Cut(licenceList, "\n")
+	ids := map[string]struct{}{}
+
+	for id := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {
+		ids[id] = struct{}{}
+	}
+
+	return ids
+})
+
 func (c Code) Error() string {
 	return string(c)
 }
@@ -96,17 +112,17 @@ func Hash(data []byte) string {
 func ParseHash(text string) ([32]byte, error) {
 	var out [32]byte
 
-	digits, ok := strings.CutPrefix(text, hashPrefix)
-	if !ok || len(digits) != hashDigits || strings.Trim(digits, lowerHex) != "" {
+	body, ok := strings.CutPrefix(text, hashPrefix)
+	if !ok || len(body) != hashDigits || body != strings.ToLower(body) {
 		return out, errHash
 	}
 
-	_, err := hex.Decode(out[:], []byte(digits))
+	raw, err := hex.DecodeString(body)
 	if err != nil {
 		return out, errHash
 	}
 
-	return out, nil
+	return [32]byte(raw), nil
 }
 
 func hashOK(text string) bool {
@@ -144,8 +160,11 @@ func licenceOK(text string) bool {
 		return false
 	}
 
+	ids := licenceIDs()
+
 	for _, part := range parts {
-		if part == "" || !strings.Contains(licenceList, "\n"+part+"\n") {
+		_, found := ids[part]
+		if !found {
 			return false
 		}
 	}
@@ -204,7 +223,7 @@ func Skeleton(owner string) string {
 }
 
 func numberOK(text string) bool {
-	if text == "" || strings.Trim(text, lowerHex[:decimal]) != "" ||
+	if text == "" || strings.Trim(text, digits) != "" ||
 		len(text) > 1 && text[0] == '0' {
 		return false
 	}
@@ -241,7 +260,7 @@ func preOK(pre string) bool {
 			return false
 		}
 
-		if strings.Trim(part, lowerHex[:decimal]) == "" && !numberOK(part) {
+		if strings.Trim(part, digits) == "" && !numberOK(part) {
 			return false
 		}
 	}

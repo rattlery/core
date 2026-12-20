@@ -47,8 +47,6 @@ func TestAPIValid(t *testing.T) {
 	}
 }
 
-const licenseCode = "LICENSE"
-
 func TestAPIRefuse(t *testing.T) {
 	t.Parallel()
 
@@ -148,7 +146,7 @@ func TestAPIField(t *testing.T) {
 	t.Parallel()
 
 	for _, tcase := range []struct{ file, field, bad string }{
-		{"licence.tsv", "license", licenseCode},
+		{"licence.tsv", "license", string(manifest.CodeLicense)},
 		{"version.tsv", "version", "VERSION"},
 	} {
 		for _, row := range tsv(t, tcase.file, 3) {

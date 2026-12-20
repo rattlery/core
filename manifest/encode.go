@@ -1,13 +1,8 @@
 package manifest
 
-import (
-	"errors"
-	"fmt"
+import "github.com/rattlery/core/canon"
 
-	"github.com/rattlery/core/canon"
-)
-
-func value(
+func node(
 	kind canon.Kind,
 	text string,
 	number uint64,
@@ -25,28 +20,23 @@ func value(
 }
 
 func str(text string) canon.Value {
-	return value(canon.String, text, 0, nil, nil)
+	return node(canon.String, text, 0, nil, nil)
 }
 
-func num(n uint64) canon.Value {
-	return value(canon.Number, "", n, nil, nil)
+func num(n int64) canon.Value {
+	//nolint:gosec // the rules bounded the number
+	return node(canon.Number, "", uint64(n), nil, nil)
 }
 
-func object(pairs ...canon.Member) canon.Value {
-	return value(canon.Object, "", 0, nil, pairs)
+func object(members ...canon.Member) canon.Value {
+	return node(canon.Object, "", 0, nil, members)
 }
 
 func array(items []canon.Value) canon.Value {
-	return value(canon.Array, "", 0, items, nil)
+	return node(canon.Array, "", 0, items, nil)
 }
 
-//nolint:gocritic // the signature is the contract
-func Encode(man Manifest) ([]byte, error) {
-	code := Validate(man)
-	if code != "" {
-		return nil, code
-	}
-
+func write(man *Manifest) ([]byte, Code) {
 	deps := make([]canon.Value, 0, len(man.Deps))
 	for _, dep := range man.Deps {
 		deps = append(deps, object(
@@ -58,13 +48,10 @@ func Encode(man Manifest) ([]byte, error) {
 
 	files := make([]canon.Value, 0, len(man.Files))
 	for _, file := range man.Files {
-		//nolint:gosec // Validate bounded the size
-		size := uint64(file.Size)
-
 		files = append(files, object(
 			canon.Member{Key: "hash", Value: str(file.Hash)},
 			canon.Member{Key: "role", Value: str(file.Role)},
-			canon.Member{Key: "size", Value: num(size)},
+			canon.Member{Key: "size", Value: num(file.Size)},
 		))
 	}
 
@@ -80,12 +67,17 @@ func Encode(man Manifest) ([]byte, error) {
 		canon.Member{Key: keyVersion, Value: str(man.Version)},
 	), maxManifest)
 	if err != nil {
-		var fault *canon.Error
-		if errors.As(err, &fault) && fault.Code == "TOO_LARGE" {
-			return nil, Code(codeSize)
-		}
+		return nil, canonCode(err)
+	}
 
-		return nil, fmt.Errorf("manifest: %w", err)
+	return out, ""
+}
+
+//nolint:gocritic // the signature is the contract
+func Encode(man Manifest) ([]byte, error) {
+	out, code := check(&man)
+	if code != "" {
+		return nil, code
 	}
 
 	return out, nil
