@@ -1,0 +1,4 @@
+rattlery.dev/lock/v1
+policy signed any -
+pkg acme/x 1.0.0 sha256:70ac1273283ca6b99091eb3295e1ad528e9cb09c9228c707c86c174c012fec23 key:77b2
+pkg acme-b/x 1.0.0 sha256:f96c4296225bdd130f45064558de2f16f575df0c22c3f2c1fc310bb9c5e8e936 key:77b2

@@ -1,0 +1,26 @@
+# source: worked out by hand from the merge table of spec/accept.md: the higher tier, the stricter kind, the union of the lists; derive.py computes each row again in both orders
+# columns: policy line a, policy line b, the policy line Merge gives, note
+policy signed any -	policy signed any -	policy signed any -	publisher kinds any and any
+policy signed any -	policy signed ci -	policy signed ci -	publisher kinds any and ci
+policy signed any -	policy signed key -	policy signed key -	publisher kinds any and key
+policy signed any -	policy signed none -	policy signed none -	publisher kinds any and none
+policy signed ci -	policy signed any -	policy signed ci -	publisher kinds ci and any
+policy signed ci -	policy signed ci -	policy signed ci -	publisher kinds ci and ci
+policy signed ci -	policy signed key -	policy signed none -	publisher kinds ci and key
+policy signed ci -	policy signed none -	policy signed none -	publisher kinds ci and none
+policy signed key -	policy signed any -	policy signed key -	publisher kinds key and any
+policy signed key -	policy signed ci -	policy signed none -	publisher kinds key and ci
+policy signed key -	policy signed key -	policy signed key -	publisher kinds key and key
+policy signed key -	policy signed none -	policy signed none -	publisher kinds key and none
+policy signed none -	policy signed any -	policy signed none -	publisher kinds none and any
+policy signed none -	policy signed ci -	policy signed none -	publisher kinds none and ci
+policy signed none -	policy signed key -	policy signed none -	publisher kinds none and key
+policy signed none -	policy signed none -	policy signed none -	publisher kinds none and none
+policy signed any -	policy signed any -	policy signed any -	tiers signed and signed: the higher
+policy signed any -	policy re-checked any -	policy re-checked any -	tiers signed and re-checked: the higher
+policy re-checked any -	policy signed any -	policy re-checked any -	tiers re-checked and signed: the higher
+policy re-checked any -	policy re-checked any -	policy re-checked any -	tiers re-checked and re-checked: the higher
+policy signed any advisory,stale	policy signed any stale,yanked	policy signed any advisory,stale,yanked	two refuse lists that overlap
+policy signed any -	policy signed any yanked	policy signed any yanked	a list and no list
+policy signed any impersonation,pending	policy signed any advisory,disputed	policy signed any advisory,disputed,impersonation,pending	lists that do not overlap, in bytewise order
+policy re-checked key yanked	policy signed ci stale	policy re-checked none stale,yanked	every part stricter at once
