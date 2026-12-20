@@ -180,15 +180,24 @@ func readDep(item *canon.Value) (Dep, Code) {
 		return dep, code
 	}
 
-	code = readTexts(
-		item.Members,
-		CodeDeps,
-		textField{key: "manifest", dst: &dep.Manifest, rule: hashOK},
-		textField{key: keyName, dst: &dep.Name, rule: nameOK},
-		textField{key: keyVersion, dst: &dep.Version, rule: ValidVersion},
-	)
+	code = readTexts(item.Members, CodeDeps, depFields(&dep)...)
 
 	return dep, code
+}
+
+func depFields(dep *Dep) []textField {
+	return []textField{
+		{key: "manifest", dst: &dep.Manifest, rule: hashOK},
+		{key: keyName, dst: &dep.Name, rule: nameOK},
+		{key: keyVersion, dst: &dep.Version, rule: ValidVersion},
+	}
+}
+
+func fileFields(file *File) []textField {
+	return []textField{
+		{key: "hash", dst: &file.Hash, rule: hashOK},
+		{key: "role", dst: &file.Role, rule: roleOK},
+	}
 }
 
 func readDeps(members []canon.Member, man *Manifest) Code {
@@ -230,12 +239,7 @@ func readFile(item *canon.Value) (File, Code) {
 		return file, code
 	}
 
-	code = readTexts(
-		item.Members,
-		CodeFiles,
-		textField{key: "hash", dst: &file.Hash, rule: hashOK},
-		textField{key: "role", dst: &file.Role, rule: roleOK},
-	)
+	code = readTexts(item.Members, CodeFiles, fileFields(&file)...)
 	if code != "" {
 		return file, code
 	}

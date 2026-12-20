@@ -22,12 +22,22 @@ func sourceLast(files []File) bool {
 	return files[len(files)-1].Role == roleSource
 }
 
+func fieldsOK(fields []textField) bool {
+	for _, field := range fields {
+		if !field.rule(*field.dst) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func depOK(dep Dep) bool {
-	return hashOK(dep.Manifest) && nameOK(dep.Name) && ValidVersion(dep.Version)
+	return fieldsOK(depFields(&dep))
 }
 
 func fileOK(file File) bool {
-	return hashOK(file.Hash) && roleOK(file.Role) && sizeOK(file.Size)
+	return fieldsOK(fileFields(&file)) && sizeOK(file.Size)
 }
 
 func depAfter(before []Dep, dep Dep, self string) bool {

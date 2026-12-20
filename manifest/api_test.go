@@ -264,3 +264,26 @@ func TestAPIEncodeNilDeps(t *testing.T) {
 		t.Errorf("Encode gives %q, %v", out, err)
 	}
 }
+
+func TestLicenceVectors(t *testing.T) {
+	t.Parallel()
+
+	licenceIDs(t)
+
+	for _, row := range tsv(t, "licence.tsv", 3) {
+		if row[1] != "ok" && row[1] != refuseText {
+			t.Errorf("bad line %q", row)
+		}
+
+		base, code := manifest.Parse([]byte(minimalText(t)))
+		if code != "" {
+			t.Fatal(code)
+		}
+
+		base.License = row[0]
+
+		if (row[1] == "ok") != (manifest.Validate(base) == "") {
+			t.Errorf("%q does not fit %s", row[0], row[1])
+		}
+	}
+}

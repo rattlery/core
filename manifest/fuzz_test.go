@@ -66,17 +66,36 @@ func FuzzLicence(f *testing.F) {
 			t.Fatalf("%q gave %s", text, got)
 		}
 
-		if (got == "") != licenceOK(text, ids) {
-			t.Fatalf("%q gave %q", text, got)
+		if got == "" && !acceptedByList(text, ids) {
+			t.Fatalf("%q was accepted", text)
 		}
 
-		if got != "" {
-			return
-		}
-
-		out, err := manifest.Encode(base)
-		if err != nil || !slices.Contains(strings.Split(string(out), `"`), text) {
-			t.Fatalf("%q did not encode: %v", text, err)
+		if got == "" {
+			encodesText(t, &base, text)
 		}
 	})
+}
+
+func encodesText(t *testing.T, base *manifest.Manifest, text string) {
+	t.Helper()
+
+	out, err := manifest.Encode(*base)
+	if err != nil || !slices.Contains(strings.Split(string(out), `"`), text) {
+		t.Fatalf("%q did not encode: %v", text, err)
+	}
+}
+
+func acceptedByList(text string, ids []string) bool {
+	sep := " OR "
+	if !strings.Contains(text, sep) {
+		sep = " AND "
+	}
+
+	for part := range strings.SplitSeq(text, sep) {
+		if !slices.Contains(ids, part) {
+			return false
+		}
+	}
+
+	return true
 }

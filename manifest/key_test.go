@@ -57,9 +57,7 @@ func TestLicenceListMatchesVectors(t *testing.T) {
 	}
 }
 
-func TestSizeCap(t *testing.T) {
-	t.Parallel()
-
+func cutManifest(cut int) Manifest {
 	var man Manifest
 
 	man.Description = "d"
@@ -69,28 +67,67 @@ func TestSizeCap(t *testing.T) {
 	man.Toolchain = Hash([]byte("toolchain"))
 	man.Files = []File{{Role: roleSource, Hash: Hash([]byte("source")), Size: 1}}
 
-	for i := range maxDeps {
+	for idx := range maxDeps {
+		lost := cut / maxDeps
+		if idx < cut%maxDeps {
+			lost++
+		}
+
 		man.Deps = append(man.Deps, Dep{
-			Name:     fmt.Sprintf("%039d/n%s", i, strings.Repeat("x", maxName-1)),
+			Name:     fmt.Sprintf("%039d/n%s", idx, strings.Repeat("x", maxName-1-lost)),
 			Version:  "1.0.0-" + strings.Repeat("a", maxVersion-len("1.0.0-")),
-			Manifest: Hash([]byte{byte(i)}),
+			Manifest: Hash([]byte{byte(idx)}),
 		})
 	}
 
 	man.CacheKey = derive(&man)
 
+	return man
+}
+
+func checkCap(t *testing.T, size, full int, want Code) {
+	t.Helper()
+
+	man := cutManifest(full - size)
+
 	key, code := CacheKey(man)
-	if key != "" || code != CodeManifestSize {
-		t.Errorf("CacheKey gives %q, %q", key, code)
+	if code != want || (code == "" && key != man.CacheKey) {
+		t.Errorf("%d bytes: CacheKey gives %q, %q", size, key, code)
 	}
 
 	got := Validate(man)
-	if got != CodeManifestSize {
-		t.Errorf("Validate gives %q", got)
+	if got != want {
+		t.Errorf("%d bytes: Validate gives %q", size, got)
 	}
 
 	out, err := Encode(man)
-	if out != nil || !errors.Is(err, CodeManifestSize) {
-		t.Errorf("Encode gives %d bytes, %v", len(out), err)
+	if want != "" {
+		if out != nil || !errors.Is(err, want) {
+			t.Errorf("%d bytes: Encode gives %d bytes, %v", size, len(out), err)
+		}
+
+		return
 	}
+
+	if err != nil || len(out) != size {
+		t.Errorf("%d bytes: Encode gives %d bytes, %v", size, len(out), err)
+	}
+}
+
+func TestSizeCap(t *testing.T) {
+	t.Parallel()
+
+	const probe = 8192
+
+	small := cutManifest(probe)
+
+	raw, code := write(&small)
+	if code != "" {
+		t.Fatal(code)
+	}
+
+	full := len(raw) + probe
+
+	checkCap(t, maxManifest, full, "")
+	checkCap(t, maxManifest+1, full, CodeManifestSize)
 }

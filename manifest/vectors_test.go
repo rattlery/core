@@ -449,45 +449,6 @@ func licenceIDs(tb testing.TB) []string {
 	return ids
 }
 
-func TestLicenceVectors(t *testing.T) {
-	t.Parallel()
-
-	ids := licenceIDs(t)
-
-	for _, row := range tsv(t, "licence.tsv", 3) {
-		if row[1] != "ok" && row[1] != refuseText {
-			t.Errorf("bad line %q", row)
-		}
-
-		if (row[1] == "ok") != licenceOK(row[0], ids) {
-			t.Errorf("%q does not fit %s", row[0], row[1])
-		}
-	}
-}
-
-func licenceOK(text string, ids []string) bool {
-	if len(text) > maxLicence {
-		return false
-	}
-
-	parts := strings.Split(text, " OR ")
-	if len(parts) == 1 {
-		parts = strings.Split(text, " AND ")
-	}
-
-	if len(parts) > maxIDs {
-		return false
-	}
-
-	for _, part := range parts {
-		if !slices.Contains(ids, part) {
-			return false
-		}
-	}
-
-	return true
-}
-
 func TestConstantVectors(t *testing.T) {
 	t.Parallel()
 
