@@ -1,4 +1,4 @@
-# source: the version grammar of manifest.md, narrower than semver.org 2.0.0 sections 2, 9 and 10 (no build metadata, capped numbers, lower-case letters only)
+# source: the version grammar of manifest.md, narrower than semver.org 2.0.0 sections 2, 9 and 10, checked by Parse of valid/minimal.json with version replaced: accepted for ok, VERSION for refuse
 # columns: text, ok or refuse, note
 0.0.0	ok	accepted
 1.4.0	ok	accepted
@@ -27,6 +27,7 @@ v1.2.3	refuse	v prefix
 1.2.2147483648	refuse	over int patch
 1.2.3-2147483648	refuse	prerelease over int
 1.2.3-a..b	refuse	empty part
+1.0.0-9999999999	refuse	prerelease far over int
 1.2.3-a_b	refuse	underscore
 1.2.3-a-b	refuse	hyphen in part
 	refuse	empty

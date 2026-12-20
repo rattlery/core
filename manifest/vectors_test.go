@@ -1,6 +1,7 @@
 package manifest_test
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +20,8 @@ const (
 	refuseText  = "refuse"
 	maxManifest = 65536
 	maxVersion  = 64
+	maxPart     = 2147483647
+	sizeCode    = "MANIFEST_SIZE"
 	maxOwner    = 39
 	maxName     = 64
 	maxLicence  = 128
@@ -33,9 +36,38 @@ var (
 	constRow    = regexp.MustCompile("(?m)^\\| `(MAX_[A-Z_]+)` \\| (\\d+) \\|")
 )
 
+func versionOK(text string) bool {
+	if len(text) > maxVersion || !versionForm.MatchString(text) {
+		return false
+	}
+
+	for part := range strings.FieldsFuncSeq(text, func(r rune) bool { return r == '.' || r == '-' }) {
+		if strings.Trim(part, "0123456789") != "" {
+			continue
+		}
+
+		n, err := strconv.Atoi(part)
+		if err != nil || n > maxPart || (len(part) > 1 && part[0] == '0') {
+			return false
+		}
+	}
+
+	return true
+}
+
+func canonLooking(raw string) bool {
+	var out bytes.Buffer
+
+	if json.Compact(&out, []byte(raw)) != nil || out.String() != raw {
+		return false
+	}
+
+	return !strings.ContainsFunc(raw, func(r rune) bool { return r < ' ' })
+}
+
 func chain() []string {
 	return []string{
-		"MANIFEST_SIZE",
+		sizeCode,
 		"NOT_CANONICAL",
 		"FORMAT",
 		"UNKNOWN_FIELD",
@@ -193,7 +225,11 @@ func checkRefuseRow(tb testing.TB, row, codes []string) {
 	}
 
 	raw := readFile(tb, "refuse/"+name+".json")
-	if (code == "MANIFEST_SIZE") != (len(raw) > maxManifest) {
+	if code != "NOT_CANONICAL" && code != sizeCode && !canonLooking(raw) {
+		tb.Errorf("%s: canon would refuse it before %s", name, code)
+	}
+
+	if (code == sizeCode) != (len(raw) > maxManifest) {
 		tb.Errorf("%s: size %d does not fit code %s", name, len(raw), code)
 	}
 
@@ -208,6 +244,29 @@ func checkRefuseRow(tb testing.TB, row, codes []string) {
 	}
 }
 
+func checkValidFile(tb testing.TB, name string) {
+	tb.Helper()
+
+	raw := readFile(tb, "valid/"+name+".json")
+
+	var doc map[string]any
+
+	if len(raw) > maxManifest || json.Unmarshal([]byte(raw), &doc) != nil ||
+		doc["format"] != float64(1) {
+		tb.Errorf("%s: not a format 1 manifest within the cap", name)
+	}
+
+	key, keyIsString := doc["cache_key"].(string)
+	if !keyIsString || !hashForm.MatchString(key) {
+		tb.Errorf("%s: cache_key is not a hash", name)
+	}
+
+	version, versionIsString := doc["version"].(string)
+	if !versionIsString || !versionOK(version) || !canonLooking(raw) {
+		tb.Errorf("%s: not canonical or its version breaks the rule", name)
+	}
+}
+
 func TestValidVectors(t *testing.T) {
 	t.Parallel()
 
@@ -215,20 +274,8 @@ func TestValidVectors(t *testing.T) {
 
 	for _, row := range tsv(t, "valid.tsv", 2) {
 		listed[row[0]] = true
-		raw := readFile(t, "valid/"+row[0]+".json")
 
-		var doc map[string]any
-
-		if len(raw) > maxManifest || json.Unmarshal([]byte(raw), &doc) != nil ||
-			doc["format"] != float64(1) {
-			t.Errorf("%s: not a format 1 manifest within the cap", row[0])
-		}
-
-		key, isString := doc["cache_key"].(string)
-
-		if !isString || !hashForm.MatchString(key) {
-			t.Errorf("%s: cache_key is not a hash", row[0])
-		}
+		checkValidFile(t, row[0])
 	}
 
 	for _, name := range files(t, "valid") {
@@ -294,7 +341,7 @@ func TestOrderVectors(t *testing.T) {
 		}
 
 		for _, text := range row[:2] {
-			if !versionForm.MatchString(text) || len(text) > maxVersion {
+			if !versionOK(text) {
 				t.Errorf("%q is not a version", text)
 			}
 		}
@@ -309,8 +356,8 @@ func TestVersionVectors(t *testing.T) {
 			t.Errorf("bad line %q", row)
 		}
 
-		if row[1] == "ok" && (!versionForm.MatchString(row[0]) || len(row[0]) > maxVersion) {
-			t.Errorf("%q is not a version", row[0])
+		if (row[1] == "ok") != versionOK(row[0]) {
+			t.Errorf("%q does not fit %s", row[0], row[1])
 		}
 	}
 }

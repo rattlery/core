@@ -1,10 +1,17 @@
-# source: the passes of manifest.md applied by two independent scripts, Python str.replace and a Node loop, which agree on every line
+# source: the passes of manifest.md applied to each owner, case as given
 # columns: owner, skeleton
 0	o
 00	oo
 1-i	ll
 111111111111111111111111111111111111111	lllllllllllllllllllllllllllllllllllllll
 1i	ll
+Acme	Acme
+I1	Il
+O0	Oo
+RN	RN
+Rn	Rn
+V-V	VV
+VV	VV
 a	a
 a-b	ab
 a-b-c	abc

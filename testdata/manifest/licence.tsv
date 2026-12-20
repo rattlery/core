@@ -1,4 +1,4 @@
-# source: the licence rule of manifest.md over licences.txt (SPDX License List 3.29.0, non-deprecated identifiers)
+# source: the licence rule of manifest.md over licences.txt (SPDX License List 3.29.0), checked by Parse of valid/minimal.json with license replaced: accepted for ok, LICENSE for refuse
 # columns: license field text, ok or refuse, note
 MIT	ok	one id
 Apache-2.0	ok	one id

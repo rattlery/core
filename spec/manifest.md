@@ -33,7 +33,8 @@ type Manifest struct {
 func Parse(data []byte) (Manifest, Code)
 func Hash(data []byte) string
 func ParseHash(text string) ([32]byte, error)
-func CacheKey(m Manifest) string
+func Validate(m Manifest) Code
+func CacheKey(m Manifest) (string, Code)
 func CompareVersions(a, b string) int
 func ParseName(text string) (owner, name string, err error)
 func Skeleton(owner string) string
@@ -41,11 +42,12 @@ func Skeleton(owner string) string
 
 - `Parse` passes `MAX_MANIFEST` to `canon.Parse` itself, since it takes no cap. On success the code is empty. On failure the manifest is the zero value and the code is the first failure of the order below. `Files` and `Deps` keep the order of the manifest.
 - `Hash` gives `sha256:` and the 64 lower-case hex digits of the SHA-256 of the bytes. The hash of a manifest is `Hash` of its exact bytes.
-- `ParseHash` is the one definition of the hash form for every format: `sha256:` and 64 digits of `0-9a-f`, with nothing before or after. An upper-case digit is refused. It returns the 32 bytes, or an error.
-- `CacheKey` gives the key of the section below from the toolchain hash, the hash of the file with role `source` and the dependencies in the order of `Deps`. It gives the empty string when there is no `source` file. It ignores `m.CacheKey`.
+- `ParseHash` is the one definition of the hash form for every format: `sha256:` and 64 digits of `0-9a-f`, with nothing before or after, not even a line feed. An upper-case digit is refused. It returns the 32 bytes, or an error.
+- `Validate` is for a manifest built in code, such as the client's before it signs. It applies the rules of steps 4 and 5 below to the struct, in the same order, and gives the first failure. An empty `Deps` is the empty array, and any other empty value breaks the rule of its field. A manifest that `Parse` returns gives the empty code.
+- `CacheKey` gives the key of the section below from the toolchain hash, the hash of the first file with role `source`, and the dependencies in the order of `Deps`. It ignores `m.CacheKey`. When `m` breaks a rule of step 4 other than the one on `cache_key`, it gives the empty string and the code `Validate` gives for that rule, so a key never exists for a manifest that cannot be published.
 - `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that obey the version rule. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
-- `Skeleton` is the one definition of the look-alike skeleton, which `ledger` calls. It gives the skeleton of any text.
+- `Skeleton` is the one definition of the look-alike skeleton, which `ledger` calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
 - `Code` and the list below are the one definition of why a manifest is refused. `accept` uses the type as `accept.Code = manifest.Code` and adds its own codes to it. A code never changes its meaning. A new code means a new format number.
 
 ## Format 1
@@ -63,7 +65,7 @@ The fields, in bytewise key order, which is the order of the checks:
 | Field | Rule |
 | --- | --- |
 | `cache_key` | A hash, and equal to the key derived below |
-| `deps` | An array of at most `MAX_DEPS` objects with the fields `manifest`, `name` and `version`. `manifest` is a hash, the exact manifest hash of the dependency. `name` and `version` obey the rules of those fields. Ascending by name bytewise, each name once. A manifest never names itself |
+| `deps` | An array of at most `MAX_DEPS` objects with the fields `manifest`, `name` and `version`. `manifest` is a hash, the exact manifest hash of the dependency. `name` and `version` obey the rules of those fields. Ascending by the bytes of the whole `name` text, slash included, so `acme-b/x` sorts before `acme/x`, each name once. A manifest never names itself |
 | `description` | A string of 1 to `MAX_DESCRIPTION` bytes |
 | `files` | An array of 1 to 3 objects with the fields `hash`, `role` and `size`. `hash` is a hash. `role` is `output`, `proof` or `source`. `size` is a whole number from 1 to `MAX_FILE`. Ascending by role bytewise, each role once. `source` is required |
 | `format` | The number 1 |
@@ -76,7 +78,7 @@ A hash is the form of `ParseHash`.
 
 ### Licences
 
-`licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. A later list only adds lines. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it.
+`licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it.
 
 ### Names
 
@@ -92,7 +94,7 @@ The order is semver 2.0.0 section 11 for versions without build metadata: the th
 
 1. `canon.Parse` with the cap `MAX_MANIFEST`. Its first code by byte offset decides: `TOO_LARGE` gives `MANIFEST_SIZE`, and every other canon code gives `NOT_CANONICAL`. A tool that wants to say more shows the canon code and offset beside it.
 2. The top-level value is an object (`NOT_OBJECT`). Then `format`: absent gives `MISSING_FIELD`, and anything but the number 1 gives `FORMAT`.
-3. Unknown fields, in bytewise key order. The first one gives `UNKNOWN_FIELD`.
+3. Unknown fields of the top-level object, in bytewise key order. The first one gives `UNKNOWN_FIELD`. Unknown fields of an item belong to step 4.
 4. Each known field except `format`, in bytewise key order: present (`MISSING_FIELD`), then its type and its rules, which all give the field's code.
    - In `deps` and `files` the count limit comes first, then the items in order. A value that is not an array, or an item that is not an object, gives the field's code.
    - For each item, unknown fields come first (`UNKNOWN_FIELD`). Then each known field of the item in bytewise key order: present (`MISSING_FIELD`), then its rules (the field's code, `DEPS` or `FILES`). Then the item against the one before it: order and repeats, and for `deps` the manifest's own name.
@@ -161,14 +163,14 @@ All are in `testdata/manifest/`. Each `.tsv` starts with a `# source:` line that
 
 | File | Holds |
 | --- | --- |
-| `valid/*.json`, `valid.tsv` | Manifests `Parse` accepts, whole hashes, each with a note |
-| `refuse/*.json`, `refuse.tsv` | Inputs `Parse` refuses. Columns: file without `.json`, the code, the codes of later checks the input also breaks (`-` for none, commas between several), a note |
+| `valid/*.json`, `valid.tsv` | Manifests `Parse` accepts, whole hashes, each with a note. The header of `valid.tsv` says how each hash and key is made |
+| `refuse/*.json`, `refuse.tsv` | Inputs `Parse` refuses. Columns: file without `.json`, the code, every other code the input would give if the checks before it passed (`-` for none, commas between several), a note |
 | `order.tsv` | Two versions and `CompareVersions` of them: -1, 0 or 1 |
 | `cachekey.tsv` | Toolchain hash, source hash, the dependencies as `name version manifest-hash` joined by commas (`-` for none), the key |
 | `names.tsv` | A text, `ok` or `refuse`, then the owner and the name (`-` when refused), a note |
 | `skeleton.tsv` | An owner and its skeleton |
-| `licence.tsv` | A `license` text, `ok` or `refuse`, a note |
-| `version.tsv` | A version text, `ok` or `refuse`, a note |
+| `licence.tsv` | A `license` text, `ok` or `refuse`, a note. Checked through `Parse` of `valid/minimal.json` with the field replaced |
+| `version.tsv` | A version text, `ok` or `refuse`, a note. Checked the same way |
 | `hash.tsv` | `hash` lines: the input in hex (`-` for empty), the text `Hash` gives, a note. `parse` lines: a text, `ok` or `refuse` by `ParseHash`, a note |
 | `licences.txt` | The identifiers, as above |
 | `constants.tsv` | The constants above |

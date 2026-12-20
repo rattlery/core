@@ -11,6 +11,7 @@ cache-key-other-toolchain	CACHE_KEY	-	the key of another toolchain
 cache-key-sha512	CACHE_KEY	-	another prefix
 cache-key-shape-and-deps	CACHE_KEY	DEPS	cache_key is the first field
 cache-key-shape-and-description	CACHE_KEY	DESCRIPTION	cache_key is the first field
+cache-key-shape-and-unknown-in-file	CACHE_KEY	UNKNOWN_FIELD	unknown fields of an item are judged in the field turn, not first
 cache-key-shape-and-version	CACHE_KEY	VERSION	cache_key is the first field
 cache-key-short	CACHE_KEY	-	63 digits
 cache-key-upper	CACHE_KEY	-	upper-case digits
@@ -18,6 +19,7 @@ cache-key-wrong	CACHE_KEY	-	a hash that is not the derived key
 canon-and-format	NOT_CANONICAL	FORMAT	canon is judged first
 canon-and-not-object	NOT_CANONICAL	NOT_OBJECT	canon is judged first
 deps-and-description	DEPS	DESCRIPTION	deps before description
+deps-bad-manifest-and-missing-version	DEPS	MISSING_FIELD	a field is checked in key order, presence and then its rules
 deps-bad-manifest-short	DEPS	-	63 digits
 deps-bad-manifest-upper	DEPS	-	upper-case digits
 deps-bad-name	DEPS	-	a name with a capital
@@ -28,12 +30,13 @@ deps-names-itself	DEPS	-	the manifest depends on its own name
 deps-not-array	DEPS	-	a string
 deps-object	DEPS	-	an object
 deps-over-cap	DEPS	-	one more than the cap
-deps-over-cap-bad-item	DEPS	-	the count is judged before the items
+deps-over-cap-bad-item	DEPS	UNKNOWN_FIELD	the count is judged before the items
+deps-owner-then-name	DEPS	-	the whole name text is compared, and a hyphen sorts below a slash
 deps-prefix-order	DEPS	-	a name sorts after its own prefix
 deps-repeated-name	DEPS	-	one name twice
 deps-second-item-bad	DEPS	-	the fault is in the second item
 deps-unsorted	DEPS	-	not ascending by name
-depth-nine	NOT_CANONICAL	-	canon DEPTH
+depth-nine	NOT_CANONICAL	NOT_OBJECT	canon DEPTH
 description-201	DESCRIPTION	-	one byte over
 description-201-non-ascii	DESCRIPTION	-	bytes are counted, not characters, and it is also non-ASCII
 description-and-files	DESCRIPTION	FILES	description before files
@@ -50,10 +53,13 @@ duplicate-key	NOT_CANONICAL	-	canon DUP_KEY
 empty	NOT_CANONICAL	-	canon EMPTY
 escaped-letter	NOT_CANONICAL	-	canon ESCAPE
 files-and-license	FILES	LICENSE	files before license
+files-bad-hash-and-missing-size	FILES	MISSING_FIELD	a field is checked in key order, presence and then its rules
 files-empty	FILES	-	no file
 files-four	FILES	-	more than three
+files-four-unknown-in-item	FILES	UNKNOWN_FIELD	the count is judged before the items
 files-hash-other-algorithm	FILES	-	another prefix
 files-hash-short	FILES	-	a short hash
+files-hash-trailing-newline	FILES	-	a line feed after the digits
 files-hash-upper	FILES	-	upper-case digits
 files-item-not-object	FILES	-	a file that is a string
 files-no-source	FILES	-	source is required
@@ -77,8 +83,8 @@ format-missing	MISSING_FIELD	-	a missing format is a missing field
 format-missing-and-unknown	MISSING_FIELD	UNKNOWN_FIELD	the format check is step 2
 format-string	FORMAT	-	format is not the number 1
 format-true	FORMAT	-	format is not the number 1
-fraction-size	NOT_CANONICAL	-	canon NUMBER
-invalid-utf8	NOT_CANONICAL	-	canon BAD_UTF8
+fraction-size	NOT_CANONICAL	FILES	canon NUMBER
+invalid-utf8	NOT_CANONICAL	DESCRIPTION	canon BAD_UTF8
 keys-out-of-order	NOT_CANONICAL	-	canon KEY_ORDER
 licence-and-name	LICENSE	NAME	license before name
 licence-brackets	LICENSE	-	see licence.tsv
@@ -100,14 +106,16 @@ licence-plus	LICENSE	-	see licence.tsv
 licence-trailing-space	LICENSE	-	see licence.tsv
 licence-unknown-id	LICENSE	-	see licence.tsv
 licence-with	LICENSE	-	see licence.tsv
-lone-surrogate	NOT_CANONICAL	-	canon SURROGATE
+lone-surrogate	NOT_CANONICAL	DESCRIPTION	canon SURROGATE
 missing-all	MISSING_FIELD	-	the empty object
 missing-cache-key	MISSING_FIELD	-	field absent
+missing-cache-key-and-unknown-in-dep	MISSING_FIELD	UNKNOWN_FIELD	unknown fields of an item are judged in the field turn, not first
 missing-deps	MISSING_FIELD	-	field absent
 missing-description	MISSING_FIELD	-	field absent
 missing-description-and-files	MISSING_FIELD	FILES	description is reached before files
 missing-files	MISSING_FIELD	-	field absent
 missing-in-dep	MISSING_FIELD	-	a dependency without a version
+missing-in-dep-and-unsorted	MISSING_FIELD	DEPS	an item is compared with the one before it after its own fields
 missing-in-file	MISSING_FIELD	-	a file without a size
 missing-license	MISSING_FIELD	-	field absent
 missing-license-and-name	MISSING_FIELD	NAME	license is reached before name
@@ -145,9 +153,9 @@ not-object-array-of-object	NOT_OBJECT	-	the top-level value is not an object
 not-object-number	NOT_OBJECT	-	the top-level value is not an object
 not-object-string	NOT_OBJECT	-	the top-level value is not an object
 not-object-true	NOT_OBJECT	-	the top-level value is not an object
-null-field	NOT_CANONICAL	-	canon NULL
-number-over-2-53	NOT_CANONICAL	-	canon NUMBER_RANGE
-raw-control-in-string	NOT_CANONICAL	-	canon CONTROL
+null-field	NOT_CANONICAL	UNKNOWN_FIELD	canon NULL
+number-over-2-53	NOT_CANONICAL	FILES	canon NUMBER_RANGE
+raw-control-in-string	NOT_CANONICAL	DESCRIPTION	canon CONTROL
 size-over-and-syntax	MANIFEST_SIZE	NOT_CANONICAL	size is judged before syntax
 size-over-cap	MANIFEST_SIZE	-	one byte over, otherwise a good manifest
 space-after-colon	NOT_CANONICAL	-	canon WHITESPACE
@@ -157,6 +165,7 @@ toolchain-no-prefix	TOOLCHAIN	-	not a hash
 toolchain-number	TOOLCHAIN	-	not a hash
 toolchain-sha512	TOOLCHAIN	-	not a hash
 toolchain-short	TOOLCHAIN	-	not a hash
+toolchain-trailing-newline	TOOLCHAIN	-	a line feed after the digits
 toolchain-upper	TOOLCHAIN	-	not a hash
 trailing-bytes	NOT_CANONICAL	-	canon TRAILING
 trailing-newline	NOT_CANONICAL	-	canon WHITESPACE
@@ -192,6 +201,7 @@ version-over-int	VERSION	-	see version.tsv
 version-over-int-patch	VERSION	-	see version.tsv
 version-plus	VERSION	-	see version.tsv
 version-prerelease-capital	VERSION	-	see version.tsv
+version-prerelease-far-over-int	VERSION	-	see version.tsv
 version-prerelease-leading-zero	VERSION	-	see version.tsv
 version-prerelease-over-int	VERSION	-	see version.tsv
 version-space	VERSION	-	see version.tsv

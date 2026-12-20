@@ -1,6 +1,7 @@
-# source: written by hand from the format of manifest.md; every hash is sha256 of a short ASCII label, every cache_key is the key of cachekey.tsv
+# source: written by hand from the format of manifest.md; every hash is sha256 of its ASCII label (toolchain of toolchain, a source file of source, an output file of output, a proof file of proof, a dependency of manifest-NAME-VERSION), and every cache_key is the key of manifest.md for the fields of the manifest itself
 # columns: file in valid/ without .json, note
 deps-at-cap	the largest number of dependencies
+deps-hyphen-owner	ascending by the whole name text: acme-b/x before acme/x
 file-at-cap	a file at the size cap
 file-one-byte	a file of one byte
 full	three files, two dependencies, a pre-release version, an OR licence
