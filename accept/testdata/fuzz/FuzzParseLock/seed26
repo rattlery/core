@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("rattlery.dev/lock/v1\x0apolicy signed any -\x0apkg acme/algebra 1.0.0-10 sha256:dafbb21a3e294f26767bd6cebbf92481a410ebf5eff5780af88ff32c1dc9c60f key:77b2\x0apkg acme/algebra 1.0.0-2 sha256:cd34ebe019413c692595634786bdf7a241492783ca4f114d9c7d35877ebebb49 key:77b2\x0a")

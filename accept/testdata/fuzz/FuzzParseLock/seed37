@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("rattlery.dev/lock/v1\x0apolicy signed any -\x0a")
