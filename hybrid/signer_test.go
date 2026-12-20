@@ -25,37 +25,17 @@ func TestSignerPrintsOnlyItsKeyID(t *testing.T) {
 
 	keyID := signer.Public().ID()
 
-	var wrapped struct{ Key hybrid.Signer }
-
-	wrapped.Key = signer
-
 	secrets := []string{
 		hex.EncodeToString(seed),
 		base64.StdEncoding.EncodeToString(seed),
-		"171",
-		"ab17",
+		"171 23",
+		"ab17ab17",
 	}
 
-	out := make([]string, 0, 26)
-
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%d", "%x", "%q", "%T"} {
-		out = append(out, fmt.Sprintf(verb, signer), fmt.Sprintf(verb, wrapped),
-			fmt.Sprintf(verb, []hybrid.Signer{signer}))
-	}
-
-	for _, handler := range []func(*bytes.Buffer) slog.Handler{
-		func(buf *bytes.Buffer) slog.Handler { return slog.NewTextHandler(buf, nil) },
-		func(buf *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(buf, nil) },
-	} {
-		var buf bytes.Buffer
-
-		slog.New(handler(&buf)).
-			Info("signing", slog.Any("signer", signer), slog.Any("again", signer))
-		out = append(out, buf.String())
-	}
+	out := printedForms(signer)
 
 	for _, text := range out {
-		for _, secret := range secrets[:2] {
+		for _, secret := range secrets {
 			if strings.Contains(text, secret) {
 				t.Errorf("output %q holds the seed", text)
 			}
@@ -132,4 +112,50 @@ func TestSignerWithZeroKeyIsBad(t *testing.T) {
 	if !errors.Is(err, hybrid.ErrBadSigner) {
 		t.Errorf("Sign gave %v", err)
 	}
+}
+
+func printedForms(signer hybrid.Signer) []string {
+	var wrapped struct{ Key hybrid.Signer }
+
+	wrapped.Key = signer
+
+	hidden := struct{ key hybrid.Signer }{signer}
+	verbs := []string{
+		"%v",
+		"%+v",
+		"%#v",
+		"%s",
+		"%d",
+		"%x",
+		"%X",
+		"%q",
+		"%t",
+		"%c",
+		"%e",
+		"%U",
+		"%b",
+		"%o",
+		"%T",
+		"%p",
+	}
+	out := make([]string, 0, len(verbs)*5+2)
+
+	for _, verb := range verbs {
+		out = append(out, fmt.Sprintf(verb, signer), fmt.Sprintf(verb, wrapped),
+			fmt.Sprintf(verb, []hybrid.Signer{signer}), fmt.Sprintf(verb, hidden),
+			fmt.Sprintf(verb, &hidden))
+	}
+
+	for _, handler := range []func(*bytes.Buffer) slog.Handler{
+		func(buf *bytes.Buffer) slog.Handler { return slog.NewTextHandler(buf, nil) },
+		func(buf *bytes.Buffer) slog.Handler { return slog.NewJSONHandler(buf, nil) },
+	} {
+		var buf bytes.Buffer
+
+		slog.New(handler(&buf)).
+			Info("signing", slog.Any("signer", signer), slog.Any("again", signer))
+		out = append(out, buf.String())
+	}
+
+	return out
 }

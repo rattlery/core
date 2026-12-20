@@ -67,10 +67,14 @@ type PublicKey struct {
 	raw string
 }
 
+type secretKeys struct {
+	ml *mldsa.PrivateKey
+	ed ed25519.PrivateKey
+}
+
 type seedSigner struct {
-	ml  *mldsa.PrivateKey
-	pub PublicKey
-	ed  ed25519.PrivateKey
+	keys *secretKeys
+	pub  PublicKey
 }
 
 //nolint:ireturn // the contract returns the interface
@@ -109,7 +113,10 @@ func FromSeed(seed []byte) (Signer, error) {
 	edKey := ed25519.NewKeyFromSeed(seed[mldsa.PrivateKeySize:])
 	raw := slices.Concat(priv.PublicKey().Bytes(), edKey[ed25519.SeedSize:])
 
-	return &seedSigner{ml: priv, ed: edKey, pub: PublicKey{raw: string(raw)}}, nil
+	return &seedSigner{
+		keys: &secretKeys{ml: priv, ed: edKey},
+		pub:  PublicKey{raw: string(raw)},
+	}, nil
 }
 
 func (s *seedSigner) Public() PublicKey {
@@ -143,12 +150,12 @@ func (s *seedSigner) SignDigest(context string, digest [64]byte) ([]byte, error)
 
 	rep := representative(context, digest)
 
-	mlSig, err := s.ml.Sign(nil, rep, &mldsa.Options{Context: label})
+	mlSig, err := s.keys.ml.Sign(nil, rep, &mldsa.Options{Context: label})
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.Concat(mlSig, ed25519.Sign(s.ed, rep)), nil
+	return slices.Concat(mlSig, ed25519.Sign(s.keys.ed, rep)), nil
 }
 
 func representative(context string, digest [64]byte) []byte {

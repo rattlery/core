@@ -196,7 +196,7 @@ func FuzzOpen(f *testing.F) {
 		}
 
 		changed := bytes.Clone(sealed)
-		changed[spot%uint(len(changed))] ^= 1
+		changed[spot%uint(len(changed))] ^= byte(1 + spot/uint(len(changed))%255)
 
 		_, err = hybrid.Open(lookup, hybrid.ContextStatement, message, changed)
 		if err == nil {
