@@ -243,7 +243,7 @@ func TestEveryTableFileExists(t *testing.T) {
 	for name, columns := range map[string][]string{
 		"role.tsv":      {"file"},
 		"trustjson.tsv": {"file", "root"},
-		"load.tsv":      {"state"},
+		"load.tsv":      {"state", "builtin"},
 		"adopt.tsv":     {"builtin", "saved", "state"},
 	} {
 		data := table(t, name)

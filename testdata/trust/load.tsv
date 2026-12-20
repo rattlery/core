@@ -1,29 +1,33 @@
 # source: spec/trust.md, section Load: a state file, now, and the result of Load: fresh, stale, or the code
-# columns: name, state, now, want
-fresh-at-limit	update/state/s1.json	1798498799	fresh
-stale-after-limit	update/state/s1.json	1798498800	stale
-stale-at-grace	update/state/s1.json	1801090799	stale
-expired-after-grace	update/state/s1.json	1801090800	trust_expired
-fresh-limit-from-update	update/state/s-old-fresh.json	1798497800	fresh
-stale-from-update	update/state/s-old-fresh.json	1798497801	stale
-before-built	update/state/s1.json	1795219199	clock_skew
-at-built	update/state/s-fresh-at-built.json	1795219200	fresh
-clock-set-back	update/state/s1.json	1797810599	clock_skew
-clock-set-back-edge	update/state/s1.json	1797810600	fresh
-no-trust-yet	update/state/s-empty.json	1797811200	trust_expired
-refused-spaces	update/state/s-spaces.json	1797811200	bad_state
-refused-trailing-newline	update/state/s-trailing-newline.json	1797811200	bad_state
-refused-extra-member	update/state/s-extra-member.json	1797811200	bad_state
-refused-missing-member	update/state/s-missing-member.json	1797811200	bad_state
-refused-bad-root	update/state/s-bad-root.json	1797811200	bad_state
-refused-bad-trust	update/state/s-bad-trust.json	1797811200	bad_state
-refused-trust-not-for-root	update/state/s-trust-not-for-root.json	1797811200	bad_state
-refused-bad-start	update/state/s-bad-start.json	1797811200	bad_state
-refused-negative	update/state/s-negative.json	1797811200	bad_state
-refused-checkpoint-short-root	update/state/s-checkpoint-short-root.json	1797811200	bad_state
-refused-checkpoint-size-differs	update/state/s-checkpoint-size-differs.json	1797811200	bad_state
-refused-null-member	update/state/s-null-member.json	1797811200	bad_state
-refused-zero-bytes	update/state/s-zero-bytes.json	1797811200	bad_state
-refused-targets-version	update/state/s-targets-version.json	1797811200	trust_expired
-refused-status-version	update/state/s-status-version.json	1797811200	bad_state
-planted-trust	update/state/s-planted-trust.json	1897811200	trust_expired
+# columns: name, state, builtin, now, want
+fresh-at-limit	update/state/s1.json	update/builtin/v1.root.json	1798498799	fresh
+stale-after-limit	update/state/s1.json	update/builtin/v1.root.json	1798498800	stale
+stale-at-grace	update/state/s1.json	update/builtin/v1.root.json	1801090799	stale
+expired-after-grace	update/state/s1.json	update/builtin/v1.root.json	1801090800	trust_expired
+fresh-limit-from-update	update/state/s-old-fresh.json	update/builtin/v1.root.json	1798497800	fresh
+stale-from-update	update/state/s-old-fresh.json	update/builtin/v1.root.json	1798497801	stale
+before-built	update/state/s1.json	update/builtin/v1.root.json	1795219199	clock_skew
+at-built	update/state/s-fresh-at-built.json	update/builtin/v1.root.json	1795219200	fresh
+clock-set-back	update/state/s1.json	update/builtin/v1.root.json	1797810599	clock_skew
+clock-set-back-edge	update/state/s1.json	update/builtin/v1.root.json	1797810600	fresh
+no-trust-yet	update/state/s-empty.json	update/builtin/v1.root.json	1797811200	trust_expired
+refused-spaces	update/state/s-spaces.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-trailing-newline	update/state/s-trailing-newline.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-extra-member	update/state/s-extra-member.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-missing-member	update/state/s-missing-member.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-bad-root	update/state/s-bad-root.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-bad-trust	update/state/s-bad-trust.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-trust-not-for-root	update/state/s-trust-not-for-root.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-bad-start	update/state/s-bad-start.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-negative	update/state/s-negative.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-checkpoint-short-root	update/state/s-checkpoint-short-root.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-checkpoint-size-differs	update/state/s-checkpoint-size-differs.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-null-member	update/state/s-null-member.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-zero-bytes	update/state/s-zero-bytes.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-planted-expires	update/state/s-planted-expires.json	update/builtin/v1.root.json	1797811200	bad_state
+refused-targets-version	update/state/s-targets-version.json	update/builtin/v1.root.json	1797811200	trust_expired
+refused-status-version	update/state/s-status-version.json	update/builtin/v1.root.json	1797811200	bad_state
+planted-trust	update/state/s-planted-trust.json	update/builtin/v1.root.json	1797811200	trust_expired
+planted-root	update/state/s-planted-root.json	update/builtin/v1.root.json	1797811200	trust_expired
+planted-root-late	update/state/s-planted-root.json	update/builtin/v1.root.json	1897811200	trust_expired
+older-root-than-builtin	update/state/s1.json	adopt/newer-builtin-same-root-key.builtin.json	1797811200	trust_expired

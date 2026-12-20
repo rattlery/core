@@ -570,12 +570,12 @@ EMPTY = H(b"")
 
 
 def new_state(built):
-    return {"built": built, "cosigntime": 0, "cosigned": 0, "epoch": 0, "expires": 0, "fresh": 0, "root": b"", "start": "", "status": b"", "targets": 0, "targetsfile": b"", "trust": b"", "version": 0}
+    return {"built": built, "checkpointfile": b"", "cosigned": 0, "epoch": 0, "fresh": 0, "root": b"", "start": "", "status": b"", "targets": 0, "targetsfile": b"", "trust": b"", "version": 0}
 
 
 def state_bytes(st):
     o = {k: v for k, v in st.items() if k not in ("checkpoint",)}
-    for k in ("root", "status", "targetsfile", "trust"):
+    for k in ("root", "status", "targetsfile", "checkpointfile", "trust"):
         o[k] = b64(st[k])
     if st.get("checkpoint"):
         o["checkpoint"] = {"root": b64(st["checkpoint"]["root"]), "size": st["checkpoint"]["size"]}
@@ -585,13 +585,13 @@ def state_bytes(st):
 def parse_state(data):
     try:
         o = canon_load(data, C["MAX_STATE"], "bad_state")
-        base = {"built", "cosigned", "cosigntime", "epoch", "expires", "fresh", "root", "start", "status", "targets", "targetsfile", "trust", "version"}
+        base = {"built", "checkpointfile", "cosigned", "epoch", "fresh", "root", "start", "status", "targets", "targetsfile", "trust", "version"}
         ensure(set(o) in (base, base | {"checkpoint"}), "bad_state")
-        for k in ("built", "cosigned", "cosigntime", "epoch", "expires", "fresh", "targets", "version"):
+        for k in ("built", "cosigned", "epoch", "fresh", "targets", "version"):
             ensure(is_int(o[k]), "bad_state")
         ensure(isinstance(o["start"], str) and (o["start"] == "" or HASH_RE.fullmatch(o["start"])), "bad_state")
         st = dict(o)
-        for k in ("root", "status", "targetsfile", "trust"):
+        for k in ("root", "status", "targetsfile", "checkpointfile", "trust"):
             ensure(isinstance(o[k], str), "bad_state")
             st[k] = unb64(o[k])
             ensure(st[k] is not None, "bad_state")
@@ -628,13 +628,16 @@ def rebase(st, root_bytes):
         st["trust"] = b""
         st["status"] = b""
         st["targetsfile"] = b""
+        st["checkpointfile"] = b""
     st["root"] = root_bytes
     return st
 
 
 def targets_ok(st):
     if not st["trust"]:
-        return st["targetsfile"] == b""
+        return st["targetsfile"] == b"" and st["checkpointfile"] == b""
+    if not st["checkpointfile"]:
+        return False
     try:
         root = parse_root(st["root"])
         f, sig, sb = parse_role("targets", st["targetsfile"])
@@ -844,7 +847,7 @@ def update(st, srcs, now):
     if start_note and start_note != st["start"]:
         floor = tr["start"]["version"]
     ensure(ts["version"] >= floor and tg["version"] >= st["targets"] and ts["cosigned"] >= saved_cosigned, "role_rollback")
-    vc, codes = None, []
+    vc, vcdata, codes = None, b"", []
     for s in srcs:
         data = s.get("log/checkpoint")
         if data is None:
@@ -856,7 +859,7 @@ def update(st, srcs, now):
         try:
             got = verify_checkpoint(data, tr, now)
             ensure(got["size"] == ts["cosigned"], "bad_status")
-            vc = got
+            vc, vcdata = got, data
             break
         except Refuse as e:
             codes.append(e.code)
@@ -873,14 +876,36 @@ def update(st, srcs, now):
             extends(saved_cp, vc, srcs)
     newest = vc["times"][tr["required"] - 1]
     ensure(now - newest <= C["ROLE_LIFE"], "trust_expired")
-    return {"built": st["built"], "checkpoint": {"root": vc["root"], "size": vc["size"]}, "cosigntime": newest, "cosigned": ts["cosigned"], "epoch": tr["epoch"], "expires": ts["expires"], "fresh": max(st["fresh"], now), "root": cur, "start": start_note, "status": raw_status, "targets": tg["version"], "targetsfile": raw_targets, "trust": raw_trust, "version": ts["version"]}, "ok"
+    return {"built": st["built"], "checkpoint": {"root": vc["root"], "size": vc["size"]}, "checkpointfile": vcdata, "cosigned": ts["cosigned"], "epoch": tr["epoch"], "fresh": max(st["fresh"], now), "root": cur, "start": start_note, "status": raw_status, "targets": tg["version"], "targetsfile": raw_targets, "trust": raw_trust, "version": ts["version"]}, "ok"
 
 
-def load(data, now):
+def root_held(st_root, builtin):
+    b = parse_root(builtin)
+    have = parse_root(st_root)
+    return st_root == builtin or (have["version"] > b["version"] and chains(b, st_root))
+
+
+def bundle(st, builtin):
+    try:
+        ensure(st["trust"] != b"" and root_held(st["root"], builtin) and targets_ok(st), "trust_expired")
+        root = parse_root(st["root"])
+        tr = parse_trust(st["trust"], root)
+        f, sig, sb = parse_role("status", st["status"])
+        check_role_sig(sig, sb, root["hid"], root["hpub"])
+        vc = verify_checkpoint(st["checkpointfile"], tr, 2**62)
+        cp = st.get("checkpoint")
+        ensure(cp is not None and cp["size"] == vc["size"] and cp["root"] == vc["root"] and f["cosigned"] == st["cosigned"], "trust_expired")
+    except Refuse:
+        raise Refuse("trust_expired")
+    return f["expires"], vc["times"][tr["required"] - 1]
+
+
+def load(data, builtin, now):
     st = parse_state(data)
+    check_builtin(builtin)
     ensure(now >= st["built"] and now + WITNESS_SKEW >= st["fresh"], "clock_skew")
-    ensure(st["trust"] != b"" and targets_ok(st), "trust_expired")
-    limit = min(st["expires"] - 1, st["cosigntime"] + C["ROLE_LIFE"])
+    expires, cosigntime = bundle(st, builtin)
+    limit = min(expires - 1, cosigntime + C["ROLE_LIFE"])
     if now <= limit:
         return "fresh"
     ensure(now <= limit + C["STALE_GRACE"], "trust_expired")
@@ -1244,6 +1269,8 @@ def new_cases():
     case("root-oversize", params(roots=rot, post={"trust/2.root.json": lambda b: b + b" " * C["MAX_ROOT"]}), None, NOW, "root_stale")
     case("roots-17th-invalid", params(roots=chain[:C["MAX_ROOT_STEPS"]] + [rspec(C["MAX_ROOT_STEPS"] + 2, signers=["hub"])]), None, NOW, "root_stale")
     case("roots-over-cap-new-hub", params(roots=[rspec(v, hub="hub2", signers=["root"]) for v in range(2, C["MAX_ROOT_STEPS"] + 3)]), "s1", NOW, "more")
+    case("state-old-cosign", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", NOW - 4600), ("w2", NOW - 4600)]}), None, NOW, "ok")
+    case("state-at-built", params(exp=BUILT + C["ROLE_LIFE"], cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", BUILT), ("w2", BUILT)]}), None, BUILT, "ok")
     case("roots-over-cap-same-hub", params(roots=chain), "s1", NOW, "more")
     junk = rspec(2, key="root2", signers=["root2"])
     case("root-junk-one-source", params(tiles={"trust/2.root.json": build_root(junk)}), None, NOW, "ok", P2=params())
@@ -1434,17 +1461,20 @@ def trust_cases():
 def other_tables():
     s1 = STATES["s1"]
     st = CASE_RESULTS["first-run"]
-    E, FR, GR = st["expires"], st["fresh"], C["STALE_GRACE"]
-    L = min(E - 1, st["cosigntime"] + C["ROLE_LIFE"])
-    old = variant(cosigntime=NOW - 3600 - 1000)
-    Lo = min(old["expires"] - 1, old["cosigntime"] + C["ROLE_LIFE"])
-    put_state("s-fresh-at-built", variant(fresh=BUILT, cosigntime=BUILT, expires=BUILT + C["ROLE_LIFE"]))
-    put_state("s-old-fresh", old)
+    v1 = build_root(BASE_P["builtin"])
+    E, CT = bundle(st, v1)
+    FR, GR = st["fresh"], C["STALE_GRACE"]
+    L = min(E - 1, CT + C["ROLE_LIFE"])
+    put_state("s-old-fresh", CASE_RESULTS["state-old-cosign"])
+    E2, CT2 = bundle(CASE_RESULTS["state-old-cosign"], v1)
+    Lo = min(E2 - 1, CT2 + C["ROLE_LIFE"])
+    put_state("s-fresh-at-built", CASE_RESULTS["state-at-built"])
+    ptrust = reshape(st["trust"], lambda t: t["release"]["keys"][0].update(key=pk("hub2")))
+    put_state("s-planted-trust", variant(trust=ptrust))
+    put_state("s-planted-root", variant(root=build_root(rspec(1, key="root2", signers=["root2"])), trust=ptrust))
     empty = new_state(BUILT)
     empty["root"] = build_root(BASE_P["builtin"])
     put_state("s-empty", empty)
-    planted = reshape(OUT["update/state/s1.json"], lambda o: o.update(trust=b64(reshape(st["trust"], lambda t: t["release"]["keys"][0].update(key=pk("hub2")))), expires=NOW + 10**8 + 10, cosigntime=NOW + 10**8))
-    emit("update/state/s-planted-trust.json", planted)
     raw = json.loads(s1)
     bad_states = {
         "s-spaces": json.dumps(raw, sort_keys=True).encode(),
@@ -1460,6 +1490,7 @@ def other_tables():
         "s-checkpoint-size-differs": cj(dict(raw, checkpoint={"root": b64(R1), "size": 50})),
         "s-null-member": s1.replace(b'"epoch":1', b'"epoch":null'),
         "s-zero-bytes": b"",
+        "s-planted-expires": cj(dict(raw, expires=NOW + 10**8, cosigntime=NOW + 10**8)),
         "s-targets-version": cj(dict(raw, targets=raw["targets"] + 1)),
         "s-status-version": cj(dict(raw, version=raw["version"] + 1)),
     }
@@ -1467,15 +1498,16 @@ def other_tables():
         emit("update/state/" + name + ".json", data)
     rows = []
 
-    def lrow(name, state, now, want):
+    def lrow(name, state, now, want, builtin="update/builtin/v1.root.json"):
         try:
-            got = load(OUT["update/state/" + state + ".json"], now)
+            got = load(OUT["update/state/" + state + ".json"], OUT[builtin], now)
         except Refuse as e:
             got = e.code
         if got != want:
             FAILS.append("load " + name + ": " + got)
-        rows.append((name, "update/state/" + state + ".json", now, want))
+        rows.append((name, "update/state/" + state + ".json", builtin, now, want))
 
+    emit("adopt/newer-builtin-same-root-key.builtin.json", build_root(rspec(2, signers=["root"])))
     lrow("fresh-at-limit", "s1", L, "fresh")
     lrow("stale-after-limit", "s1", L + 1, "stale")
     lrow("stale-at-grace", "s1", L + GR, "stale")
@@ -1489,8 +1521,11 @@ def other_tables():
     lrow("no-trust-yet", "s-empty", NOW, "trust_expired")
     for name in bad_states:
         lrow("refused-" + name[2:], name, NOW, "bad_state" if name != "s-targets-version" else "trust_expired")
-    lrow("planted-trust", "s-planted-trust", NOW + 10**8, "trust_expired")
-    tsv("load.tsv", "spec/trust.md, section Load: a state file, now, and the result of Load: fresh, stale, or the code", ["name", "state", "now", "want"], rows)
+    lrow("planted-trust", "s-planted-trust", NOW, "trust_expired")
+    lrow("planted-root", "s-planted-root", NOW, "trust_expired")
+    lrow("planted-root-late", "s-planted-root", NOW + 10**8, "trust_expired")
+    lrow("older-root-than-builtin", "s1", NOW, "trust_expired", builtin="adopt/newer-builtin-same-root-key.builtin.json")
+    tsv("load.tsv", "spec/trust.md, section Load: a state file, now, and the result of Load: fresh, stale, or the code", ["name", "state", "builtin", "now", "want"], rows)
     rows = []
 
     def arow(name, saved, builtin, built, want=None):
@@ -1525,7 +1560,9 @@ def other_tables():
     arow("builtin-two-signers", None, build_root(rspec(1, key="root", signers=["root", "hub"])), BUILT, "bad_root")
     arow("builtin-not-root", None, BASE["trust/targets.json"], BUILT, "bad_root")
     arow("corrupt-saved", bad_states["s-spaces"], v1, BUILT, "bad_state")
-    arow("planted-trust", planted, v1, BUILT, "ok")
+    arow("planted-trust", OUT["update/state/s-planted-trust.json"], v1, BUILT, "ok")
+    arow("planted-root", OUT["update/state/s-planted-root.json"], v1, BUILT, "ok")
+    arow("newer-builtin-same-root-key", s1, build_root(rspec(2, signers=["root"])), BUILT + 86400, "ok")
     arow("saved-poisoned", state_bytes(variant(root=build_root(rspec(99, key="root2", signers=["root2"])))), v1, BUILT, "ok")
     arow("saved-same-key-ahead", state_bytes(variant(root=build_root(rspec(5, signers=["root"])))), v1, BUILT, "ok")
     arow("saved-rotated-not-adjacent", state_bytes(variant(root=build_root(rspec(5, key="root2", signers=["root", "root2"])))), v1, BUILT, "ok")

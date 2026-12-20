@@ -89,7 +89,7 @@ var ErrNotFound, ErrTooLarge error
 
 func Adopt(saved, builtin []byte, built int64) (State, error)
 func Update(st State, fs []Fetcher, now int64) (State, bool, error)
-func Load(saved []byte, now int64) (Bundle, error)
+func Load(saved, builtin []byte, now int64) (Bundle, error)
 func (b Bundle) Fresh() error
 func (s State) Encode() []byte
 func ParseState(data []byte) (State, error)
@@ -226,9 +226,9 @@ Update takes a state, the fetchers of the sources and now, and gives a new state
 11. With a saved checkpoint: the same size with another root is fork, and a larger size is checked with translog.Extends, fed the saved checkpoint (the root and size of the state). It runs once for each source over the tiles of that source, and the first source for which it passes is taken. When none passes, the code is the first that is not not_found: a tile that is not there is not_found, a tree that the new one does not extend is fork, and any other code of Extends passes up.
 12. The Required-th newest of the verified cosignature times, more than ROLE_LIFE before now, is trust_expired.
 
-The new state holds the file bytes of the walk, with the targets file, the version, the cosigned size, the Required-th newest cosignature time, the checkpoint, the expires time, the epoch, the start note (empty when the open range has none) and fresh, which is the higher of the saved fresh and now, so a clock that is set back by less than WITNESS_SKEW cannot ratchet it down. A clock set ahead by up to ROLE_AHEAD holds fresh there, so Update gives clock_skew until real time catches up. That is bounded and local. built never changes in Update. A smaller checkpoint cannot occur: the cosigned floor of step 8 fires first, and the state holds cosigned equal to the checkpoint size.
+The new state holds the file bytes of the walk, with the targets file, the version, the cosigned size, the checkpoint and the note of it, the epoch, the start note (empty when the open range has none) and fresh, which is the higher of the saved fresh and now, so a clock that is set back by less than WITNESS_SKEW cannot ratchet it down. A clock set ahead by up to ROLE_AHEAD holds fresh there, so Update gives clock_skew until real time catches up. That is bounded and local. built never changes in Update. A smaller checkpoint cannot occur: the cosigned floor of step 8 fires first, and the state holds cosigned equal to the checkpoint size.
 
-The cosigntime is the Required-th newest cosignature time. A seal of the log takes the Required-th lowest, and the two differ when more than Required witnesses cosign.
+The cosigntime that Load computes is the Required-th newest cosignature time. A seal of the log takes the Required-th lowest, and the two differ when more than Required witnesses cosign.
 
 A hub that is frozen, or whose key is stolen, ends in trust_expired and not in a stuck client. Witnesses stop cosigning checkpoints of a replaced hub key, so the newest cosignature ages, and the roles run out at expires. Both are bounded by ROLE_LIFE. A client reads root and targets from every source, so a root or targets file that the root key signed reaches it even when one source is frozen. A source that serves older roles than another loses to it at step 3.
 
@@ -236,22 +236,27 @@ Cases are in update.tsv, each as a base tree and overrides. A second source is a
 
 ## State
 
-The state file is canonical JSON of at most MAX_STATE bytes with these members: built, checkpoint (root in canonical base64 and size, absent when there is none, and when it is there cosigned equals its size), cosigned, cosigntime (the Required-th newest cosignature time of the checkpoint), epoch, expires, fresh, root, start (a hash, or empty), status, targets, targetsfile, trust and version. root, status, targetsfile and trust are base64 of the file bytes, empty when there is none. targetsfile is the targets file that the trust file came from, and it is empty exactly when trust is. The start is sha256: and hex. ParseState refuses anything else, a root or trust file that does not parse (trust against its root), and a status whose version is not the state's version, with bad_state. A state with no status has any version.
+The state file is canonical JSON of at most MAX_STATE bytes with these members: built, checkpoint (root in canonical base64 and size, absent when there is none, and when it is there cosigned equals its size), cosigned, checkpointfile, epoch, fresh, root, start (a hash, or empty), status, targets, targetsfile, trust and version. root, status, targetsfile, checkpointfile and trust are base64 of the file bytes, empty when there is none. targetsfile is the targets file that the trust file came from, and checkpointfile is the checkpoint note. Both are empty exactly when trust is. The state holds no expires and no cosigntime: Load takes both from the signed files, and a state with those members is bad_state. The start is sha256: and hex. ParseState refuses anything else, a root or trust file that does not parse (trust against its root), and a status whose version is not the state's version, with bad_state. A state with no status has any version.
 
 ## Adopt
 
 Adopt makes the state a program starts from. The built-in root must parse and carry exactly its own signature, else bad_root. With no saved state the result is empty but for built and root. With a saved state that does not parse, bad_state. Then:
 
-- The built-in has a higher version than the saved root: it replaces it, and built is the higher of the two. When its hub key differs from the saved one, the state starts clean, with only built and the root, since a client built with a new hub key does not hold the old one. This drops the floors, unlike a hub rotation that Update reads, which keeps them behind its start note. Otherwise every floor and the checkpoint are kept, and the trust file stays.
+- The built-in has a higher version than the saved root: it replaces it, and built is the higher of the two. When its hub key differs from the saved one, the state starts clean, with only built and the root, since a client built with a new hub key does not hold the old one. This drops the floors, unlike a hub rotation that Update reads, which keeps them behind its start note. Otherwise the floors and the checkpoint are kept. Trust, status, targetsfile and checkpointfile stay when the new root has the same root key and hub key and ParseTrust accepts the trust file against it, and are dropped when not.
 - The versions are equal and the bytes differ: the built-in wins and the state starts clean. A saved root that the program did not ship is not trusted over the one it did.
 - The saved root has the higher version: Adopt walks it from the built-in root. It is kept when it follows the built-in root as Update reads a root (the next version, signed by the old and the new root key), or when it has the root key of the built-in root, with one signature by that key. Otherwise it is dropped and the state starts clean. So a state that someone else wrote cannot plant a root, and a client whose root key moved more than one version past its build loses its floors and walks again from the built-in root.
-- A saved state whose targets do not verify, as in Load, is dropped first, as if there were none. A kept root that names another hub or root key, or whose trust file ParseTrust refuses, drops trust, status and targetsfile and keeps the floors.
+- A saved state whose targetsfile does not verify, as in Load, or whose checkpointfile is missing with a trust file, is dropped first, as if there were none. A kept root that names another hub or root key, or whose trust file ParseTrust refuses, drops trust, status, targetsfile and checkpointfile and keeps the floors.
 
 A client released after a root change therefore moves on at once, and never backwards.
 
 ## Load
 
-Load reads a saved state and gives a Bundle. Empty or nil bytes are bad_state. A state is checked as TUF checks saved metadata: its targetsfile must parse, carry the version in targets, be signed by the root key of the saved root, and name the hash and length of the trust file and, as keyless.root, the hash of sigstore-root.json. A state that fails this gives the same answer as a missing state: trust_expired in Load, and a clean state in Adopt. So a state that someone else wrote cannot plant a trust file.
+Load reads a saved state and gives a Bundle. It takes the root built into the program and trusts nothing that the state says about itself. Empty or nil bytes are bad_state. Then everything below is re-verified, and a state that fails any of it gives the answer of a missing state: trust_expired in Load, and, for the root and targets checks, a clean state in Adopt. Adopt does not check the status and the checkpointfile.
+
+- The saved root is the built-in root, or has a higher version and chains from it by the rule of Adopt. Any other root is trust_expired, so a state that brings its own root plants nothing.
+- The targetsfile parses, carries the version in targets, is signed by the root key of the saved root, and names the hash and length of the trust file and, as keyless.root, the hash of sigstore-root.json.
+- The status is signed by the hub key of the root. The checkpointfile verifies under the trust file, as translog.VerifyCheckpoint reads it without the check of time ahead, and its size and root are those of the checkpoint, with cosigned the size in the status.
+- expires is the expires of the status. cosigntime is the Required-th newest cosignature time of the checkpointfile.
 
 - now below built, or more than WITNESS_SKEW below fresh, is clock_skew. A state without a trust file is trust_expired.
 - The limit is the lower of expires minus 1 and cosigntime plus ROLE_LIFE, so a bundle is at most ROLE_LIFE behind a real cosignature. Up to and including the limit the bundle is fresh. Up to STALE_GRACE after it, the bundle is stale, with Stale true. After that it is trust_expired. A stale bundle may be used to verify what is already held and not to take anything new: Fresh gives trust_expired for it.
