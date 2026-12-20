@@ -3,6 +3,7 @@ package canon_test
 import (
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"os"
 	"regexp"
@@ -68,23 +69,25 @@ func codeSet(text string) map[string]bool {
 	return codes
 }
 
-func TestAcceptMapping(t *testing.T) {
+func TestEncodeCases(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("../spec/canon.md")
-	if err != nil {
-		t.Fatal(err)
-	}
+	codes := specCodes(t)
+	codes["VALUE"] = true
 
-	mapped := codeSet(specSection(t, string(raw), "## Accept mapping"))
-	for code := range specCodes(t) {
-		if !mapped[code] {
-			t.Errorf("code %s has no accept mapping", code)
+	for _, cols := range tsvLines(t, "encode.tsv", capColumns) {
+		_, err := strconv.Atoi(cols[0])
+		if err != nil || cols[1] == "" {
+			t.Errorf("bad encode line %q", cols)
 		}
-	}
 
-	if len(mapped) != len(specCodes(t)) {
-		t.Errorf("the mapping names %d codes, the error table %d", len(mapped), len(specCodes(t)))
+		if out, ok := strings.CutPrefix(cols[2], "="); ok {
+			if !json.Valid([]byte(out)) {
+				t.Errorf("%s: expected output is not JSON", cols[1])
+			}
+		} else if !codes[cols[2]] {
+			t.Errorf("%s: unknown result %q", cols[1], cols[2])
+		}
 	}
 }
 
@@ -126,6 +129,10 @@ func TestCaps(t *testing.T) {
 		_, err := strconv.Atoi(cols[1])
 		if err != nil {
 			t.Errorf("%s: cap %q is not a number", cols[0], cols[1])
+		}
+
+		if repeatRef.MatchString(cols[0]) {
+			continue
 		}
 
 		if cols[2] != "ok" && !codes[cols[2]] {

@@ -13,3 +13,7 @@ refuse/bom-object	5	BOM
 refuse/utf8-lone-ff	2	TOO_LARGE
 refuse/space-inside-object	3	WHITESPACE
 refuse/space-inside-object	2	TOO_LARGE
+refuse/empty	-1	EMPTY
+repeat:20:1048577	2000000	TOO_LARGE
+repeat:20:1048577	1048576	TOO_LARGE
+valid/at-cap	-5	TOO_LARGE

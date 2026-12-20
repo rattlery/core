@@ -32,3 +32,9 @@ refuse	5a6d397620	trailing space
 refuse	41423d3d	non-zero left-over bits
 refuse	5a3d3d3d	one character and padding
 refuse	5a6d397621413d3d	bad character
+refuse	80808080	byte above 7F
+refuse	00000000	NUL bytes
+refuse	ffffffff	bytes above 7F
+refuse	5a6d3976c3a9	valid UTF-8 outside the alphabet
+refuse	c328c328	invalid UTF-8
+refuse	5a6d39ff	byte FF in last place

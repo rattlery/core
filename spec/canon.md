@@ -50,7 +50,8 @@ func DecodeBase64(text string) ([]byte, error)
 - Only the field that belongs to the kind is used: `Members` for an object, `Items` for an array, `Text` for a string, `Flag` for a boolean, `Number` for a number. `Parse` leaves every other field zero, and an empty `Members` or `Items` is nil. `Encode` ignores the other fields.
 - `Parse` gives members in document order, which is ascending. `Encode` sorts members itself, bytewise by key.
 - `max` is the caller's cap in bytes. The cap in force is `max` limited to `MaxInput`. A `max` below 0 is 0. A caller never raises the cap above `MaxInput`.
-- Every error is an `*Error` whose `Code` is a code of this file.
+- Every error is an `*Error` whose `Code` is a code of this file. On an error `Parse` returns the zero `Value` and `Encode` returns nil bytes, never part of a result.
+- The Rattle checker's own parser is out of scope of this file.
 
 ## Scope
 
@@ -79,7 +80,7 @@ member = string ":" value
 array  = "[" [ value *( "," value ) ] "]"
 number = "0" / ( %x31-39 *DIGIT )
 string = DQUOTE *char DQUOTE
-char   = %x20-21 / %x23-5B / %x5D-10FFFF / escape
+char   = %x20-21 / %x23-5B / %x5D-D7FF / %xE000-10FFFF / escape
 escape = %x5C ( DQUOTE / %x5C / %s"b" / %s"f" / %s"n" / %s"r" / %s"t" )
        / %x5C %s"u000" ( %x31-37 / %s"b" / %s"e" / %s"f" )
        / %x5C %s"u001" ( DIGIT / %x61-66 )
@@ -104,6 +105,8 @@ The rest is prose, and the prose is binding.
 3. The input does not start with EF BB BF, else `BOM`.
 4. Scan left to right. The violation that starts at the lowest byte offset gives the code. A token starts at its first byte, an escape at its backslash.
 
+Every refusal has exactly one code, chosen by that first offset. What a caller does with the code is the caller's contract.
+
 | Code | When |
 | --- | --- |
 | `EMPTY` | No bytes. |
@@ -126,7 +129,7 @@ The rest is prose, and the prose is binding.
 
 How the scan picks a code:
 
-- Outside a string, a whitespace byte is `WHITESPACE`. After the top-level value any other byte is `TRAILING`. Anywhere else a byte the grammar does not allow, and the end of input, are `SYNTAX`.
+- Outside a string, a whitespace byte is `WHITESPACE`. After the top-level value any other byte is `TRAILING`. Anywhere else a byte the grammar does not allow, and the end of input, are `SYNTAX`. This holds for a 00 byte and for any non-ASCII byte outside a string: `TRAILING` after the top-level value, `SYNTAX` elsewhere.
 - Where an object key is expected, any byte other than a quote is `SYNTAX` (or `WHITESPACE` for a whitespace byte). So `{null:1}`, `{-1:1}` and `{true:1}` are `SYNTAX`.
 - Where a value is expected, a byte `-` is `NUMBER`. A byte that is an ASCII letter starts a word, the longest run of ASCII letters from there. The word `null` is `NULL`. The words `true` and `false` are values. Any other word is `SYNTAX`, so `truex`, `nullx`, `nul`, `True`, `NaN` and `Infinity` are `SYNTAX`. A non-letter after a word is judged by the surrounding rule, so `true1` is `TRAILING` at top level and `SYNTAX` inside an array.
 - A number token is the longest run of the bytes 0-9 . e E + - from its first byte. A token that is not `0` or a nonzero digit followed by digits is `NUMBER`. A canonical token with more than 16 digits, or with 16 digits that compare above 9007199254740991, is `NUMBER_RANGE`. The comparison is by length and then by digit, never by converting the token to an integer, so a token of any length is judged the same way. A byte after the token is judged by the surrounding rule, so `1x` is `TRAILING` at top level and `SYNTAX` inside an array.
@@ -136,13 +139,30 @@ How the scan picks a code:
 
 ## Encode
 
-`Encode(v, max)` writes the one spelling above. It returns an error, and never partial bytes, with these codes: `VALUE` for a kind that is not one of the five, `NUMBER_RANGE` for a number above 9007199254740991, `BAD_UTF8` for a string that is not valid UTF-8, `NUL` for a string that holds U+0000, `DUP_KEY` for an object with a repeated key, `DEPTH` for nesting deeper than 8, and `TOO_LARGE` when the output is longer than the cap in force. `max` means what it means for `Parse`. An empty object is `{}` and an empty array is `[]`, whatever the slice holds. For every input `Encode(Parse(x, max), max)` is `x`, and for every value that `Encode(v, max)` accepts, `Parse(Encode(v, max), max)` is `v`.
+`Encode(v, max)` writes the one spelling above and nothing else. It sorts the members of an object itself, bytewise by key, and does not refuse unsorted members. The empty object is `{}` and the empty array is `[]`, whatever the slice holds (nil or not).
+
+Round trips:
+
+- Parse then Encode gives the input back, byte for byte: `Encode(Parse(x, max), max)` is `x` for every `x` that `Parse` accepts.
+- `Encode(Parse(Encode(v, max), max), max)` equals `Encode(v, max)` for every `v` that `Encode` accepts. A `Value` built in code can differ from what `Parse` gives (member order, empty slices, fields of another kind), so `Parse(Encode(v))` is not promised to equal `v`.
+
+Errors. `Encode` walks the value depth first and writes bytes in order. It returns the first fault of this walk and stops, and it returns `TOO_LARGE` at the moment the bytes written pass the cap, before it looks at anything later. It never builds a result larger than the cap in force. At each value the checks run in this order:
+
+1. `VALUE`: the kind is not one of the five.
+2. `DEPTH`: a container that would be the ninth level, checked before its members are visited.
+3. `NUMBER_RANGE`: a number above 9007199254740991.
+4. For an object, `DUP_KEY`: two equal keys, found after sorting and before any member is visited. Then for each member in sorted order: the key (`BAD_UTF8`, then `NUL`), then the value.
+5. For a string, `BAD_UTF8` (not valid UTF-8), then `NUL` (holds U+0000).
+
+`Encode(v, 0)` is `TOO_LARGE` for every value, since no output is empty. The cap in force is the one of `Parse`.
+
+The cases are in `encode.tsv`, as lines of cap, value text and result. Value text is JSON with these differences: whitespace, any key order, repeated keys and any digit string up to 18446744073709551615 are allowed, \xHH in a string is one raw byte (so a string can be invalid UTF-8), and `@invalid` is a value of no kind. The result is a code, or `=` followed by the output.
 
 ## Base64
 
-Every format that holds bytes in a string uses this and nothing else. The text is standard base64 of RFC 4648 section 4: the alphabet `A-Z a-z 0-9 + /`, `=` padding, and no other byte. The length is a multiple of 4. There are no line breaks and no spaces. The padding is exactly what the byte count needs, so 1 byte is two characters and `==`, 2 bytes are three characters and `=`, and 3 bytes need none. The bits left over in the last character are zero, so one byte string has one text. The empty byte string is the empty text.
+Every format that holds bytes in a string uses this and nothing else. The text is standard base64 of RFC 4648 section 4: the alphabet `A-Z a-z 0-9 + /`, `=` padding, and no other byte. The length is a multiple of 4. There are no line breaks and no spaces. The padding is exactly what the byte count needs, so 1 byte is two characters and `==`, 2 bytes are three characters and `=`, and 3 bytes need none. The bits left over in the last character are zero, so one byte string has one text. The empty byte string is the empty text, and `DecodeBase64("")` returns an empty slice that is not nil.
 
-`DecodeBase64` refuses every other text with the one code `BASE64`: the URL-safe alphabet, missing or extra padding, padding in the middle, whitespace or line breaks, and non-zero left-over bits. `EncodeBase64` never fails. The vectors are in `base64.tsv`. A hash is not base64: its form is set by each format.
+`DecodeBase64` has no size limit: the caller checks the length of the text first. It refuses every other text with the one code `BASE64`, which is the only code it returns: the URL-safe alphabet, missing or extra padding, padding in the middle, whitespace or line breaks, and non-zero left-over bits. `EncodeBase64` never fails. The vectors are in `base64.tsv`. A hash is not base64: its form is set by each format.
 
 ## Vectors
 
@@ -152,37 +172,12 @@ All files are in `testdata/canon`. The bytes of an input file are the input, wit
 | --- | --- |
 | `valid/*.json` | Canonical inputs. `Parse` must accept each, and `Encode` of the result must give the same bytes. |
 | `refuse.tsv` | One line per input that must be refused: file name without `.json` in `refuse/`, the code, then `go`, `py` and `js` columns, then a note. |
-| `caps.tsv` | Lines of path, cap and result: an input from `valid/` or `refuse/` parsed with that `max` gives `ok` or the code. |
+| `caps.tsv` | Lines of path, cap and result: an input from `valid/` or `refuse/`, or a `repeat:` entry as in `refuse.tsv`, parsed with that `max` gives `ok` or the code. |
+| `encode.tsv` | Lines of cap, value text and result for `Encode`. |
 | `base64.tsv` | Lines `ok`, bytes in hex, text: both directions must hold. Lines `refuse`, the text in hex, a note: `DecodeBase64` gives `BASE64`. The first vectors are those of RFC 4648 section 10. |
 
 The file column of one line of `refuse.tsv` is `repeat:20:1048577`: a hex byte and a count, meaning that many copies of the byte. The reader columns say whether Go `encoding/json` 1.27.5, Python `json` 3.15.3 and Node `JSON.parse` 26.15.1 accept the file (`ok` or `err`). Python gets the bytes, Node gets the file read as UTF-8, and Go unmarshals into `any`. Where a column is `ok`, a standard parser takes bytes that this contract refuses. Where the columns or the values differ, the parsers read the same bytes differently: the note says how.
 
-## Accept mapping
+## Other contracts
 
-The accept checker calls `Parse` with a cap of 65536 and maps the code to its own reject code. The accept contract version 2 keeps this table.
-
-| Canon code | Accept code |
-| --- | --- |
-| `EMPTY` | `MANIFEST_SIZE` |
-| `TOO_LARGE` | `MANIFEST_SIZE` |
-| `BAD_UTF8` | `SYNTAX` |
-| `BOM` | `NOT_CANONICAL` |
-| `WHITESPACE` | `NOT_CANONICAL` |
-| `SYNTAX` | `SYNTAX` |
-| `TRAILING` | `SYNTAX` |
-| `DEPTH` | `SYNTAX` |
-| `NULL` | `NOT_CANONICAL` |
-| `NUMBER` | `NOT_CANONICAL` |
-| `NUMBER_RANGE` | `NOT_CANONICAL` |
-| `ESCAPE` | `NOT_CANONICAL` |
-| `SURROGATE` | `NOT_CANONICAL` |
-| `NUL` | `SYNTAX` |
-| `CONTROL` | `SYNTAX` |
-| `DUP_KEY` | `DUPLICATE_KEY` |
-| `KEY_ORDER` | `NOT_CANONICAL` |
-
-The rule behind the table: a code is `NOT_CANONICAL` when a lenient RFC 8259 reader would take the input and read a value. The two codes that cover both a valid and an invalid spelling, `NUL` and `CONTROL`, map to `SYNTAX`. A repeat of a key that is not next to its first use is `NOT_CANONICAL`, and no longer `DUPLICATE_KEY`.
-
-## Where this differs from the accept draft
-
-`spec/accept.md` is the earlier lenient draft. It is due to be replaced by accept version 2 and is not edited here. It took whitespace, `null`, fractions, exponents, negatives, leading zeros and any number size, took nesting of 9 levels, and took every escape. This file wins. A manifest string with no escapes and only ASCII is a rule of `manifest.md`, not of this file.
+`spec/accept.md` is the earlier lenient draft, due to be replaced by accept version 2, which says how accept treats a canon code. This file wins over the draft. A manifest string with no escapes and only ASCII is a rule of `manifest.md`.

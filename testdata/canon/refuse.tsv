@@ -4,7 +4,9 @@
 after-array	TRAILING	err	err	err	
 after-number	TRAILING	err	err	err	
 after-object	TRAILING	err	err	err	
+array-close-twice	TRAILING	err	err	err	
 array-exponent	NUMBER	ok	ok	ok	
+array-space-between	WHITESPACE	err	err	err	
 ascii-as-unicode	ESCAPE	ok	ok	ok	all three read A
 backslash-at-end	SYNTAX	err	err	err	
 bad-hex	ESCAPE	err	err	err	
@@ -13,6 +15,7 @@ block-comment	SYNTAX	err	err	err
 block-comment-after	TRAILING	err	err	err	
 bom-alone	BOM	err	err	err	
 bom-object	BOM	err	ok	err	py accepts, go and js refuse
+bom-then-invalid-byte	BAD_UTF8	err	err	err	
 capital-true	SYNTAX	err	err	err	
 capital-u	ESCAPE	err	err	err	
 carriage-return	WHITESPACE	ok	ok	ok	
@@ -66,6 +69,7 @@ fraction-zero	NUMBER	ok	ok	ok
 hex-number-in-array	SYNTAX	err	err	err	
 huge-in-array	NUMBER_RANGE	ok	ok	ok	py exact, go and js round to a float
 infinity	SYNTAX	err	ok	err	py accepts, go and js refuse
+key-non-ascii-bare	SYNTAX	err	err	err	
 key-not-string	SYNTAX	err	err	err	
 leading-dot	SYNTAX	err	err	err	
 leading-space	WHITESPACE	ok	ok	ok	
@@ -78,6 +82,7 @@ lone-minus	NUMBER	err	err	err
 long-form-newline	ESCAPE	ok	ok	ok	all three read a newline
 max-safe-times-ten	NUMBER_RANGE	ok	ok	ok	py exact, go and js round to a float
 member-fraction	NUMBER	ok	ok	ok	
+member-without-value	SYNTAX	err	err	err	
 missing-colon	SYNTAX	err	err	err	
 missing-comma	SYNTAX	err	err	err	
 nan	SYNTAX	err	ok	err	py accepts, go and js refuse
@@ -102,6 +107,9 @@ number-5000-digits	NUMBER_RANGE	err	err	ok
 number-5000-digits-in-array	NUMBER_RANGE	err	err	ok	
 number-leading-zero-long	NUMBER	err	err	err	
 number-long-fraction	NUMBER	ok	ok	ok	
+number-trailing-space	WHITESPACE	ok	ok	ok	
+object-close-twice	TRAILING	err	err	err	
+object-space-between-members	WHITESPACE	err	err	err	
 order-case	KEY_ORDER	ok	ok	ok	
 order-control-keys	KEY_ORDER	ok	ok	ok	
 order-empty-last	KEY_ORDER	ok	ok	ok	
@@ -133,6 +141,8 @@ trailing-comma-array	SYNTAX	err	err	err
 trailing-comma-object	SYNTAX	err	err	err	
 trailing-dot	NUMBER	err	err	err	
 trailing-newline	WHITESPACE	ok	ok	ok	
+trailing-non-ascii	TRAILING	err	err	err	
+trailing-nul-byte	TRAILING	err	err	err	
 trailing-space	WHITESPACE	ok	ok	ok	
 truncated-true	SYNTAX	err	err	err	
 two-objects	TRAILING	err	err	err	
@@ -167,6 +177,7 @@ word-key-number	SYNTAX	err	err	err
 word-key-true	SYNTAX	err	err	err	
 word-key-whitespace	WHITESPACE	ok	ok	ok	
 word-nul	SYNTAX	err	err	err	
+word-nulL	SYNTAX	err	err	err	
 word-null1	NULL	err	err	err	
 word-nullx	SYNTAX	err	err	err	
 word-true-true	SYNTAX	err	err	err	
