@@ -93,7 +93,7 @@ Verify returns nil only when both halves verify over the same M'. There is no se
 
 ### The strict Ed25519 check
 
-A signature is 32 bytes R, then 32 bytes S, little-endian. The function `verifyEd25519(key, message, signature)` takes 32 bytes, any message and 64 bytes and returns a bool. It owns rules 1 to 6, and `ed25519.json` drives it. Verify checks the Ed25519 half with the same code minus rule 4 and rule 6 for A, since a PublicKey exists only after ParsePublicKey applied them. The half verifies only when all of these hold:
+A signature is 32 bytes R, then 32 bytes S, little-endian. The function `verifyEd25519(key, message, signature)` takes 32 bytes, any message and 64 bytes and returns a bool. It owns rules 1 to 6, and `ed25519.json` drives it. Verify checks the Ed25519 half with the same code minus rules 2, 3, 4 and 6 for A, since a PublicKey exists only after ParsePublicKey applied them. The half verifies only when all of these hold:
 
 1. S is below the group order L. S + L is refused.
 2. The public key A and R are canonical encodings (the code reads the 32 bytes as a little-endian number with the top bit as the sign of x): the y value is below p = 2^255 - 19, and an encoding with y of 1 or p - 1 has its sign bit clear (a sign bit on x = 0 is refused).
@@ -120,7 +120,7 @@ Rules 2 and 3 apply to R as well as to A. A cofactored verifier accepts signatur
 
 ParsePublicKey applies rules 2, 3, 4 and 6 to the Ed25519 half of a key (rule 6 needs one scalar multiplication by L), so a key that fails them is never made. It also refuses a key whose ML-DSA half has `t1` all zero (bytes 32 to 1951), since such a key accepts a forgery from anyone. The zero value of PublicKey is not a key: Verify on it returns `invalid_signature`, Bytes returns nothing, ID returns the empty string and MarshalText returns `bad_public_key` and no text. So one key has one encoding and one key id. No honest key is refused: a key made from a seed is in the prime-order subgroup, and an ML-DSA key has `t1` all zero with a chance of 2^-15360.
 
-Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself, for A and for R, before it calls Verify. It checks rules 4 and 6 for A when the key is parsed, and Verify does not repeat them. `verifyEd25519` checks them itself too, so that `ed25519.json` drives it whole, and it shares every other step with Verify (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
+Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself before it calls Verify: for R on every call, and for A, with rules 4 and 6, when the key is parsed. Verify repeats none of the rules for A. `verifyEd25519` checks them itself too, so that `ed25519.json` drives it whole, and it shares every other step with Verify (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
 
 ## Contexts
 
@@ -135,7 +135,7 @@ Sign, Verify, Seal and Open take any context of 0 to 255 bytes, so the RFC's own
 | `rattlery.dev/queue-request/v1` | The transport key | A request in the queue store |
 | `rattlery.dev/queue-answer/v1` | The hub key | An answer in the queue store |
 
-The constants are the contexts' only definition in code. A test in core fails if a context string outside this table is passed to a signing function anywhere in the repo.
+In Go the constants are `ContextStatement`, `ContextCheckpoint`, `ContextCosignature`, `ContextTUF`, `ContextQueueRequest` and `ContextQueueAnswer`, in the order of the table. They are the contexts' only definition in code. A test in core fails if a context string outside this table is passed to a signing function anywhere in the repo.
 
 ## Key id
 
@@ -156,7 +156,7 @@ An envelope is a signature beside the key that made it. It is exactly these byte
 
 The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as the statement wrapper. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. A statement may also carry `also`, an array of one or two objects, each with `key` and `sig` in the two field grammars above, the key in the key id grammar. Each is checked by rebuilding a bare envelope over the same bytes. No byte of the envelope changes. Each `also` signature is over the same bytes and under the same context as the wrapper's own signature. The order, distinctness and maximum count of the entries, the rule that no `also` key equals the wrapper's key, and which statement kinds may carry `also` belong to the format's contract (log.md). The wrapper's own `format` number belongs to that format. The rebuilt envelope always has the literal `"format":1` of this contract, so the two numbers do not depend on each other.
 
-Every base64 field follows the Base64 section of `canon.md`, which leaves the length to the caller. So the length is checked first (4500 characters for a signature, 2648 for a key, 88 for a seed), and then the text is decoded. The code `BASE64`, or a wrong length, is `bad_envelope` in an envelope, `bad_public_key` in key text and `bad_key_file` in a key file.
+Every base64 field follows the Base64 section of `canon.md`, which leaves the length to the caller. So the length is checked first (4500 characters for a signature, 2648 for a key, 88 for a seed), and then the text is decoded and must give exactly 3373, 1984 or 64 bytes. A text of the right length with one `=` is canonical base64 of one byte more, and is refused the same way. The code `BASE64`, or a wrong length, is `bad_envelope` in an envelope, `bad_public_key` in key text and `bad_key_file` in a key file.
 
 Open checks in this order and stops at the first failure:
 
@@ -204,6 +204,8 @@ The error list is closed. Each error is a value whose message is exactly its cod
 | `invalid_signature` | Verify and Open, when either half fails. The error does not say which |
 | `bad_signer` | Sign and Seal, when the Signer's output is not 3373 bytes or does not verify under its own Public(). No vector holds it, and a Go test does |
 | `bad_key_file` | ParseKeyFile, for any text that is not the one line above |
+
+In Go each code is an exported error value, `Err` and the code in Go case: `ErrBadContext`, `ErrBadSeed`, `ErrBadPublicKey`, `ErrBadSignature`, `ErrBadEnvelope`, `ErrUnknownKey`, `ErrKeyMismatch`, `ErrInvalidSignature`, `ErrBadSigner` and `ErrBadKeyFile`. A caller tests them with `errors.Is`.
 
 Verify checks, in order: the context, the signature length, then both halves. The public key is checked when it is made, so Verify has no key error. Nothing else is refused. A seed of any 64 bytes is a key.
 
