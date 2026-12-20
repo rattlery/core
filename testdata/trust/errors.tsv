@@ -1,6 +1,6 @@
 # source: spec/trust.md, section Errors: every code trust gives. bad_proof, from translog.Extends, passes through unchanged
 # columns: code, meaning
-bad_root	A root file that is not whole, not signed as the rules need, or does not follow the one before it
+bad_root	A built-in root that is not whole or not self-signed. Update gives no bad_root: a root that does not follow is skipped
 bad_role	A role file that is not the template, is not signed by its role's key, or does not match the file that names it
 bad_trust	A trust.json that breaks the grammar or the root, or a hash that is not the one the targets role names
 bad_state	A saved state that is not whole
@@ -12,4 +12,5 @@ fork	A checkpoint of the saved size with another root, or a saved tree that the 
 bad_note	A checkpoint that translog refuses
 bad_status	A status role that does not agree with the checkpoint or the timestamp
 not_found	A file the walk needs is not there
+unavailable	A source that cannot be reached: no connection, a timeout or a TLS fault
 root_stale	The timestamp names a root version above the one the walk reached

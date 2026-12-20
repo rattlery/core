@@ -604,6 +604,8 @@ def parse_state(data):
             root = parse_root(st["root"])
             if st["trust"]:
                 parse_trust(st["trust"], root)
+            if st["status"]:
+                ensure(parse_role("status", st["status"])[0]["version"] == o["version"], "bad_state")
         except Refuse:
             raise Refuse("bad_state")
     except Refuse:
@@ -613,11 +615,35 @@ def parse_state(data):
 
 def rebase(st, root_bytes):
     st = dict(st)
-    if parse_root(st["root"])["hid"] != parse_root(root_bytes)["hid"]:
+    new = parse_root(root_bytes)
+    keep = parse_root(st["root"])["hid"] == new["hid"]
+    if keep and st["trust"]:
+        try:
+            parse_trust(st["trust"], new)
+        except Refuse:
+            keep = False
+    if not keep:
         st["trust"] = b""
         st["status"] = b""
     st["root"] = root_bytes
     return st
+
+
+def chains(b, data):
+    s = parse_root(data)
+    try:
+        root_step(b, data)
+        return True
+    except Refuse:
+        pass
+    if s["rid"] != b["rid"]:
+        return False
+    try:
+        check_signers(s, {s["rid"]})
+        root_sigs_ok(s, {s["rid"]: s["rpub"]})
+    except Refuse:
+        return False
+    return True
 
 
 def adopt(saved, builtin, built):
@@ -635,7 +661,7 @@ def adopt(saved, builtin, built):
             st["root"] = builtin
             return st
         return rebase(st, builtin)
-    if have == b["version"] and st["root"] != builtin:
+    if (have == b["version"] and st["root"] != builtin) or (have > b["version"] and not chains(b, st["root"])):
         st = new_state(st["built"])
         st["root"] = builtin
     return st
@@ -655,22 +681,39 @@ def mth(leaves):
     return sha(b"\x01" + mth(leaves[:k]) + mth(leaves[k:]))
 
 
+FAULT = object()
+NF = "not_found"
+UNAVAILABLE = "unavailable"
+
+
+def first_code(codes):
+    for c in codes:
+        if c != NF:
+            return c
+    return NF
+
+
 def extends(saved, nxt, srcs):
     path = "log/tile/0/000.p/%d" % nxt["size"]
     ensure(1 <= nxt["size"] <= 255, "bad_proof")
-    seen, leaves = False, None
+    codes = []
     for s in srcs:
         tile = s.get(path)
         if tile is None:
+            codes.append(NF)
             continue
-        seen = True
+        if tile is FAULT:
+            codes.append(UNAVAILABLE)
+            continue
         got = [tile[i:i + 32] for i in range(0, len(tile), 32)]
-        if len(tile) == 32 * nxt["size"] and mth(got) == nxt["root"]:
-            leaves = got
-            break
-    ensure(seen, "not_found")
-    ensure(leaves is not None, "bad_proof")
-    ensure(mth(leaves[:saved["size"]]) == saved["root"], "fork")
+        if len(tile) > 8192 or len(tile) != 32 * nxt["size"] or mth(got) != nxt["root"]:
+            codes.append("bad_proof")
+            continue
+        if mth(got[:saved["size"]]) != saved["root"]:
+            codes.append("fork")
+            continue
+        return
+    raise Refuse(first_code(codes))
 
 
 def check_meta(raw, f):
@@ -678,35 +721,50 @@ def check_meta(raw, f):
 
 
 def update(st, srcs, now):
-    def valid(path, kind, kid, pub):
-        found, first = False, None
-        out = []
+    def usable(path, kind, kid, pub):
+        out, codes = [], []
         for s in srcs:
             data = s.get(path)
             if data is None:
+                codes.append(NF)
                 continue
-            found = True
+            if data is FAULT:
+                codes.append(UNAVAILABLE)
+                continue
             try:
                 f, sig, sb = parse_role(kind, data)
                 check_role_sig(sig, sb, kid, pub)
                 out.append((f, data))
             except Refuse as e:
-                first = first or e.code
-        ensure(found, "not_found")
-        ensure(out, first)
-        return max(out, key=lambda c: c[0]["version"])
+                codes.append(e.code)
+        return out, first_code(codes)
 
     def named(path, f, limit, code):
         ensure(f["length"] <= limit, code)
-        seen = False
+        codes = []
         for s in srcs:
             data = s.get(path)
             if data is None:
-                continue
-            seen = True
-            if len(data) == f["length"] and hx(data) == f["hash"]:
+                codes.append(NF)
+            elif data is FAULT:
+                codes.append(UNAVAILABLE)
+            elif len(data) == f["length"] and hx(data) == f["hash"]:
                 return data
-        raise Refuse(code if seen else "not_found")
+            else:
+                codes.append(code)
+        raise Refuse(first_code(codes))
+
+    def complete(ts, root):
+        ensure(ts["snapshot"]["version"] == ts["version"], "bad_role")
+        raw_snap = named("trust/snapshot.json", ts["snapshot"], C["MAX_ROLE"], "bad_role")
+        sn, sig, sb = parse_role("snapshot", raw_snap)
+        check_role_sig(sig, sb, root["hid"], root["hpub"])
+        ensure(sn["version"] == ts["version"] and sn["expires"] == ts["expires"], "bad_role")
+        raw_status = named("trust/status.json", sn["status"], C["MAX_ROLE"], "bad_role")
+        stt, sig, sb = parse_role("status", raw_status)
+        check_role_sig(sig, sb, root["hid"], root["hpub"])
+        ensure(stt["version"] == ts["version"] and sn["status"]["version"] == ts["version"] and stt["expires"] == ts["expires"], "bad_role")
+        return sn, raw_status, stt
 
     ensure(now >= st["built"] and now + WITNESS_SKEW >= st["fresh"], "clock_skew")
     cur = st["root"]
@@ -714,36 +772,40 @@ def update(st, srcs, now):
     steps = 0
     while True:
         path = "trust/%d.root.json" % (root["version"] + 1)
-        found = [s[path] for s in srcs if path in s]
-        if not found:
-            break
         taken = None
-        for data in found:
+        for s in srcs:
+            data = s.get(path)
+            if data is None or data is FAULT or len(data) > C["MAX_ROOT"]:
+                continue
             try:
-                ensure(len(data) <= C["MAX_ROOT"], "bad_root")
                 taken = (root_step(root, data), data)
                 break
             except Refuse:
                 pass
-        ensure(taken is not None, "bad_root")
+        if taken is None:
+            break
         if steps == C["MAX_ROOT_STEPS"]:
             return rebase(st, cur), "more"
         root, cur = taken
         steps += 1
-    ts, raw_ts = valid("trust/timestamp.json", "timestamp", root["hid"], root["hpub"])
+    cands, code = usable("trust/timestamp.json", "timestamp", root["hid"], root["hpub"])
+    ensure(cands, code)
+    cands = sorted(cands, key=lambda c: -c[0]["version"])
+    chosen, first = None, None
+    for ts, raw_ts in cands:
+        try:
+            chosen = (ts, raw_ts) + complete(ts, root)
+            break
+        except Refuse as e:
+            first = first or e.code
+    ensure(chosen is not None, first)
+    ts, raw_ts, sn, raw_status, stt = chosen
     ensure(ts["expires"] <= now + C["ROLE_AHEAD"], "clock_skew")
     ensure(ts["expires"] > now, "trust_expired")
     ensure(root["version"] >= ts["rootver"], "root_stale")
-    ensure(ts["snapshot"]["version"] == ts["version"], "bad_role")
-    raw_snap = named("trust/snapshot.json", ts["snapshot"], C["MAX_ROLE"], "bad_role")
-    sn, sig, sb = parse_role("snapshot", raw_snap)
-    check_role_sig(sig, sb, root["hid"], root["hpub"])
-    ensure(sn["version"] == ts["version"] and sn["expires"] == ts["expires"], "bad_role")
-    raw_status = named("trust/status.json", sn["status"], C["MAX_ROLE"], "bad_role")
-    stt, sig, sb = parse_role("status", raw_status)
-    check_role_sig(sig, sb, root["hid"], root["hpub"])
-    ensure(stt["version"] == ts["version"] and sn["status"]["version"] == ts["version"] and stt["expires"] == ts["expires"], "bad_role")
-    tg, raw_targets = valid("trust/targets.json", "targets", root["rid"], root["rpub"])
+    tgs, code = usable("trust/targets.json", "targets", root["rid"], root["rpub"])
+    ensure(tgs, code)
+    tg, raw_targets = max(tgs, key=lambda c: c[0]["version"])
     meta = sn["targets"]
     ensure(tg["version"] >= meta["version"], "bad_role")
     ensure(tg["version"] > meta["version"] or (len(raw_targets) == meta["length"] and hx(raw_targets) == meta["hash"]), "bad_role")
@@ -760,19 +822,24 @@ def update(st, srcs, now):
     if start_note and start_note != st["start"]:
         floor = tr["start"]["version"]
     ensure(ts["version"] >= floor and tg["version"] >= st["targets"] and ts["cosigned"] >= saved_cosigned, "role_rollback")
-    cps = [s["log/checkpoint"] for s in srcs if "log/checkpoint" in s]
-    ensure(cps, "not_found")
-    vc, err = None, None
-    for data in cps:
+    vc, codes = None, []
+    for s in srcs:
+        data = s.get("log/checkpoint")
+        if data is None:
+            codes.append(NF)
+            continue
+        if data is FAULT:
+            codes.append(UNAVAILABLE)
+            continue
         try:
             got = verify_checkpoint(data, tr, now)
             ensure(got["size"] == ts["cosigned"], "bad_status")
             vc = got
             break
         except Refuse as e:
-            err = err or e.code
+            codes.append(e.code)
     if vc is None:
-        raise Refuse(err)
+        raise Refuse(first_code(codes))
     ensure(stt["cosigned"] == ts["cosigned"] and stt["size"] >= vc["size"], "bad_status")
     ensure(stt["size"] > vc["size"] or stt["root"] == b64(vc["root"]), "bad_status")
     adjacent = st["status"] and st["version"] + 1 == stt["version"] and tr["epoch"] == st["epoch"] and start_note == st["start"]
@@ -862,7 +929,7 @@ def params(**mods):
         "builtin": rspec(1, signers=["root"]), "roots": [], "trust_mut": None, "ver": 100, "exp": EXP, "ver_ts": None, "ver_snap": None, "ver_status": None,
         "exp_snap": None, "exp_status": None, "targets_ver": 7, "snap_targets_ver": None, "targets_signer": None, "online_signer": "hub", "ts_signer": None,
         "snap_signer": None, "status_signer": None, "online_ctx": "tuf", "cp": {"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", T), ("w2", T)]},
-        "st_size": None, "st_root": None, "st_cosigned": None, "ts_cosigned": None, "prev": EMPTY, "rootver": None, "tiles": {}, "lenfix": {}, "tamper": {}, "post": {}, "drop": [], "sigstore": SIGSTORE,
+        "st_size": None, "st_root": None, "st_cosigned": None, "ts_cosigned": None, "prev": EMPTY, "rootver": None, "tiles": {}, "lenfix": {}, "tamper": {}, "post": {}, "drop": [], "fault": [], "sigstore": SIGSTORE,
     }
     P.update(mods)
     return P
@@ -913,6 +980,8 @@ def build_world(P):
         files[path] = fn(files[path])
     for path in P["drop"]:
         del files[path]
+    for path in P["fault"]:
+        files[path] = FAULT
     return files
 
 
@@ -959,6 +1028,8 @@ def rotated(**mods):
 def variant(**ch):
     st = dict(CASE_RESULTS["first-run"])
     st.update(ch)
+    if "version" in ch and "status" not in ch:
+        st["status"] = b""
     for k in [k for k, v in ch.items() if v is None]:
         del st[k]
     return st
@@ -990,9 +1061,11 @@ def case(name, P, state, now, want, P2=None):
             ov.append("@%d" % n)
         folder = "update/case/" + name + ("/" if n == 1 else "/%d/" % n)
         for path in sorted(set(world) | set(BASE)):
-            if world.get(path) == BASE.get(path) and n == 1:
+            if world.get(path) is not FAULT and world.get(path) == BASE.get(path) and n == 1:
                 continue
-            if path not in world:
+            if world.get(path) is FAULT:
+                ov.append(prefix + path + "=!")
+            elif path not in world:
                 ov.append(prefix + path + "=-")
             elif n > 1 and world[path] == BASE.get(path):
                 continue
@@ -1033,16 +1106,16 @@ def build_cases():
     case("cosign-edge-skew", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", NOW + WITNESS_SKEW), ("w2", T)]}), None, NOW, "ok")
     case("cosign-edge-life", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", NOW - C["ROLE_LIFE"]), ("w2", NOW - C["ROLE_LIFE"])]}), None, NOW, "ok")
     for label, spec, want in (
-        ("root-version-skip", rspec(3, serve_as=2, signers=["root"]), "bad_root"),
-        ("root-missing-new-sig", rspec(2, key="root2", signers=["root"]), "bad_root"),
-        ("root-missing-old-sig", rspec(2, key="root2", signers=["root2"]), "bad_root"),
-        ("root-third-sig", rspec(2, key="root2", signers=["root", "root2", "hub"]), "bad_root"),
-        ("root-threshold-2", rspec(2, signers=["root"], threshold=2), "bad_root"),
-        ("root-unused-key", rspec(2, signers=["root"], extra=["op"]), "bad_root"),
-        ("root-key-is-hub", rspec(2, hub="root", signers=["root"]), "bad_root"),
-        ("root-bad-sig", rspec(2, signers=["root"], badsig=True), "bad_root"),
-        ("root-targets-differ", rspec(2, signers=["root"], targets_key="root2"), "bad_root"),
-        ("root-signed-by-hub", rspec(2, signers=["hub"]), "bad_root"),
+        ("root-version-skip", rspec(3, serve_as=2, signers=["root"]), "root_stale"),
+        ("root-missing-new-sig", rspec(2, key="root2", signers=["root"]), "root_stale"),
+        ("root-missing-old-sig", rspec(2, key="root2", signers=["root2"]), "root_stale"),
+        ("root-third-sig", rspec(2, key="root2", signers=["root", "root2", "hub"]), "root_stale"),
+        ("root-threshold-2", rspec(2, signers=["root"], threshold=2), "root_stale"),
+        ("root-unused-key", rspec(2, signers=["root"], extra=["op"]), "root_stale"),
+        ("root-key-is-hub", rspec(2, hub="root", signers=["root"]), "root_stale"),
+        ("root-bad-sig", rspec(2, signers=["root"], badsig=True), "root_stale"),
+        ("root-targets-differ", rspec(2, signers=["root"], targets_key="root2"), "root_stale"),
+        ("root-signed-by-hub", rspec(2, signers=["hub"]), "root_stale"),
     ):
         case(label, params(roots=[spec]), None, NOW, want)
     case("clock-before-built", params(), "s1", BUILT - 1, "clock_skew")
@@ -1142,9 +1215,24 @@ def new_cases():
     case("grow-bad-tile-first-source", grown(5, tiles=bad_tile2), "s-grow-3", NOW, "ok", P2=grown(5, tiles=tile(5)))
     case("checkpoint-bad-first-source", params(post={"log/checkpoint": flip}), None, NOW, "ok", P2=params())
     case("root-bad-first-source", params(roots=[rspec(2, key="root2", signers=["root2"])]), None, NOW, "ok", P2=params(roots=rot))
-    case("root-oversize", params(roots=rot, post={"trust/2.root.json": lambda b: b + b" " * C["MAX_ROOT"]}), None, NOW, "bad_root")
-    case("roots-17th-invalid", params(roots=chain[:C["MAX_ROOT_STEPS"]] + [rspec(C["MAX_ROOT_STEPS"] + 2, signers=["hub"])]), None, NOW, "bad_root")
+    case("root-oversize", params(roots=rot, post={"trust/2.root.json": lambda b: b + b" " * C["MAX_ROOT"]}), None, NOW, "root_stale")
+    case("roots-17th-invalid", params(roots=chain[:C["MAX_ROOT_STEPS"]] + [rspec(C["MAX_ROOT_STEPS"] + 2, signers=["hub"])]), None, NOW, "root_stale")
     case("roots-over-cap-new-hub", params(roots=[rspec(v, hub="hub2", signers=["root"]) for v in range(2, C["MAX_ROOT_STEPS"] + 3)]), "s1", NOW, "more")
+    case("roots-over-cap-same-hub", params(roots=chain), "s1", NOW, "more")
+    junk = rspec(2, key="root2", signers=["root2"])
+    case("root-junk-one-source", params(tiles={"trust/2.root.json": build_root(junk)}), None, NOW, "ok", P2=params())
+    case("root-fault-one-source", params(fault=["trust/2.root.json"]), None, NOW, "ok", P2=params())
+    part = params(ver=101, exp=NOW - 1800 + C["ROLE_LIFE"], drop=["trust/snapshot.json"])
+    case("newest-set-partial", part, None, NOW, "ok", P2=params())
+    case("timestamp-bad-first-source", params(post={"trust/timestamp.json": flip}), None, NOW, "ok", P2=params())
+    case("snapshot-bad-first-source", params(post={"trust/snapshot.json": flip}), None, NOW, "ok", P2=params())
+    case("timestamp-fault-first-source", params(fault=["trust/timestamp.json"]), None, NOW, "ok", P2=params())
+    case("timestamp-unavailable", params(fault=["trust/timestamp.json"]), None, NOW, "unavailable")
+    case("snapshot-missing-then-bad", params(drop=["trust/snapshot.json"]), None, NOW, "bad_role", P2=params(post={"trust/snapshot.json": flip}))
+    case("snapshot-fault-then-bad", params(fault=["trust/snapshot.json"]), None, NOW, "unavailable", P2=params(post={"trust/snapshot.json": flip}))
+    case("snapshot-bad-then-fault", params(post={"trust/snapshot.json": flip}), None, NOW, "bad_role", P2=params(fault=["trust/snapshot.json"]))
+    case("grow-no-tile-then-bad", grown(5), "s-grow-3", NOW, "bad_proof", P2=grown(5, tiles=bad_tile2))
+    case("grow-no-tile-then-good", grown(5), "s-grow-3", NOW, "ok", P2=grown(5, tiles=tile(5)))
     for gone in ("trust/snapshot.json", "trust/status.json", "trust/targets.json", "trust.json", "sigstore-root.json"):
         case("missing-" + gone.replace("/", "-").replace(".json", ""), params(drop=[gone]), None, NOW, "not_found")
     case("checkpoint-oversize", params(post={"log/checkpoint": lambda b: b + b"x" * 74000}), None, NOW, "bad_note")
@@ -1343,6 +1431,8 @@ def other_tables():
         "s-checkpoint-short-root": cj(dict(raw, checkpoint={"root": b64(b"x" * 31), "size": 40})),
         "s-checkpoint-size-differs": cj(dict(raw, checkpoint={"root": b64(R1), "size": 50})),
         "s-null-member": s1.replace(b'"epoch":1', b'"epoch":null'),
+        "s-zero-bytes": b"",
+        "s-status-version": cj(dict(raw, version=raw["version"] + 1)),
     }
     for name, data in bad_states.items():
         emit("update/state/" + name + ".json", data)
@@ -1405,12 +1495,15 @@ def other_tables():
     arow("builtin-two-signers", None, build_root(rspec(1, key="root", signers=["root", "hub"])), BUILT, "bad_root")
     arow("builtin-not-root", None, BASE["trust/targets.json"], BUILT, "bad_root")
     arow("corrupt-saved", bad_states["s-spaces"], v1, BUILT, "bad_state")
+    arow("saved-poisoned", state_bytes(variant(root=build_root(rspec(99, key="root2", signers=["root2"])))), v1, BUILT, "ok")
+    arow("saved-same-key-ahead", state_bytes(variant(root=build_root(rspec(5, signers=["root"])))), v1, BUILT, "ok")
+    arow("saved-rotated-not-adjacent", state_bytes(variant(root=build_root(rspec(5, key="root2", signers=["root", "root2"])))), v1, BUILT, "ok")
     tsv("adopt.tsv", "spec/trust.md, section Adopt: a saved state, the root built into the program, its build time, and the result", ["name", "saved", "builtin", "built", "want", "state"], rows)
-    tsv("update.tsv", "spec/trust.md, section Update: the served tree is update/base with the overrides applied (path=file, or path=- to remove it). The state is the one before the call, - for none, and want is ok or the code. The state after an ok call is in the last column", ["name", "builtin", "now", "state", "want", "overrides", "want state"], CASE_ROWS)
+    tsv("update.tsv", "spec/trust.md, section Update: the served tree is update/base with the overrides applied (path=file, or path=- to remove it). A source that cannot be reached for a path is path=! . A second source is @N, and its overrides start with @N: . The state is the one before the call, - for none, and want is ok, more or the code. The state after an ok call is in the last column", ["name", "builtin", "now", "state", "want", "overrides", "want state"], CASE_ROWS)
 
 
 ERRORS = [
-    ("bad_root", "A root file that is not whole, not signed as the rules need, or does not follow the one before it"),
+    ("bad_root", "A built-in root that is not whole or not self-signed. Update gives no bad_root: a root that does not follow is skipped"),
     ("bad_role", "A role file that is not the template, is not signed by its role's key, or does not match the file that names it"),
     ("bad_trust", "A trust.json that breaks the grammar or the root, or a hash that is not the one the targets role names"),
     ("bad_state", "A saved state that is not whole"),
@@ -1422,6 +1515,7 @@ ERRORS = [
     ("bad_note", "A checkpoint that translog refuses"),
     ("bad_status", "A status role that does not agree with the checkpoint or the timestamp"),
     ("not_found", "A file the walk needs is not there"),
+    ("unavailable", "A source that cannot be reached: no connection, a timeout or a TLS fault"),
     ("root_stale", "The timestamp names a root version above the one the walk reached"),
 ]
 

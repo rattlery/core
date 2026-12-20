@@ -11,3 +11,6 @@ builtin-wrong-signer	-	adopt/builtin-wrong-signer.builtin.json	1795219200	bad_ro
 builtin-two-signers	-	adopt/builtin-two-signers.builtin.json	1795219200	bad_root	-
 builtin-not-root	-	adopt/builtin-not-root.builtin.json	1795219200	bad_root	-
 corrupt-saved	adopt/corrupt-saved.saved.json	adopt/corrupt-saved.builtin.json	1795219200	bad_state	-
+saved-poisoned	adopt/saved-poisoned.saved.json	adopt/saved-poisoned.builtin.json	1795219200	ok	adopt/saved-poisoned.want.json
+saved-same-key-ahead	adopt/saved-same-key-ahead.saved.json	adopt/saved-same-key-ahead.builtin.json	1795219200	ok	adopt/saved-same-key-ahead.want.json
+saved-rotated-not-adjacent	adopt/saved-rotated-not-adjacent.saved.json	adopt/saved-rotated-not-adjacent.builtin.json	1795219200	ok	adopt/saved-rotated-not-adjacent.want.json

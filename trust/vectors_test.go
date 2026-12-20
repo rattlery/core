@@ -22,8 +22,9 @@ const (
 
 func codes() []string {
 	return []string{
-		"bad_root", "bad_role", "bad_trust", "bad_state", "role_rollback", "trust_expired",
-		"clock_skew", "time_ahead", "fork", "bad_note", "bad_status", "not_found", "root_stale",
+		"bad_root", "bad_role", "bad_trust", "bad_state", "role_rollback",
+		"trust_expired", "clock_skew", "time_ahead", "fork", "bad_note", "bad_status",
+		"not_found", "unavailable", "root_stale",
 	}
 }
 
@@ -195,7 +196,7 @@ func checkOverrides(t *testing.T, name, cell string) {
 			continue
 		}
 
-		if file != "-" {
+		if file != "-" && file != "!" {
 			exists(t, file)
 		}
 	}

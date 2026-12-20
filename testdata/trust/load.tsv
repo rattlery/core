@@ -23,3 +23,5 @@ refused-negative	update/state/s-negative.json	1797811200	bad_state
 refused-checkpoint-short-root	update/state/s-checkpoint-short-root.json	1797811200	bad_state
 refused-checkpoint-size-differs	update/state/s-checkpoint-size-differs.json	1797811200	bad_state
 refused-null-member	update/state/s-null-member.json	1797811200	bad_state
+refused-zero-bytes	update/state/s-zero-bytes.json	1797811200	bad_state
+refused-status-version	update/state/s-status-version.json	1797811200	bad_state
