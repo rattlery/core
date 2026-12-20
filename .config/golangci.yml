@@ -19,6 +19,12 @@ linters:
               desc: use io and os
             - pkg: github.com/pkg/errors
               desc: use errors and fmt.Errorf
+        core:
+          list-mode: strict
+          allow:
+            - $gostd
+            - golang.org/x/mod
+            - github.com/rattlery/core
     govet:
       enable-all: true
     errcheck:
