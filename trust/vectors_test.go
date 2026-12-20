@@ -15,6 +15,7 @@ import (
 
 const (
 	okWant     = "ok"
+	moreWant   = "more"
 	sourceHead = "# source: "
 	columnHead = "# columns: "
 )
@@ -22,7 +23,7 @@ const (
 func codes() []string {
 	return []string{
 		"bad_root", "bad_role", "bad_trust", "bad_state", "role_rollback", "trust_expired",
-		"clock_skew", "log_fork", "rollback", "bad_note", "bad_status", "not_found",
+		"clock_skew", "fork", "rollback", "bad_note", "bad_status", "not_found", "root_stale",
 	}
 }
 
@@ -144,7 +145,7 @@ func isNumber(text string) bool {
 func TestEveryTableParsesAndNamesKnownResults(t *testing.T) {
 	t.Parallel()
 
-	known := append(codes(), okWant, "fresh", "stale")
+	known := append(codes(), okWant, moreWant, "bad_proof", "fresh", "stale")
 
 	err := fs.WalkDir(vectors(), ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil || entry.IsDir() || path.Ext(name) != ".tsv" || name == "sigs.tsv" {
@@ -180,6 +181,10 @@ func checkOverrides(t *testing.T, name, cell string) {
 
 	for item := range strings.SplitSeq(cell, ",") {
 		target, file, found := strings.Cut(item, "=")
+		if strings.HasPrefix(target, "@") {
+			_, target, _ = strings.Cut(target, ":")
+		}
+
 		if !found || target == "" {
 			t.Errorf("%s: override %q", name, item)
 
@@ -219,7 +224,7 @@ func TestUpdateCasesAreWhole(t *testing.T) {
 			}
 		}
 
-		if (row[want] == okWant) != (row[after] != "-") {
+		if (row[want] == okWant || row[want] == moreWant) != (row[after] != "-") {
 			t.Errorf("%s: want state and result disagree", row[0])
 		}
 

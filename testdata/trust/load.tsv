@@ -7,7 +7,9 @@ expired-after-grace	update/state/s1.json	1801090800	trust_expired
 fresh-limit-from-update	update/state/s-old-fresh.json	1798497800	fresh
 stale-from-update	update/state/s-old-fresh.json	1798497801	stale
 before-built	update/state/s1.json	1795219199	clock_skew
-at-built	update/state/s1.json	1795219200	fresh
+at-built	update/state/s-fresh-at-built.json	1795219200	fresh
+clock-set-back	update/state/s1.json	1797810599	clock_skew
+clock-set-back-edge	update/state/s1.json	1797810600	fresh
 no-trust-yet	update/state/s-empty.json	1797811200	trust_expired
 refused-spaces	update/state/s-spaces.json	1797811200	bad_state
 refused-trailing-newline	update/state/s-trailing-newline.json	1797811200	bad_state

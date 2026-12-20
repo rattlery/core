@@ -30,6 +30,7 @@ type State struct {
     Built      int64
     Checkpoint *translog.Checkpoint
     Cosigned   int64
+    CosignTime int64
     Epoch      int64
     Expires    int64
     Fresh      int64
@@ -58,13 +59,13 @@ type Bundle struct {
 type Source struct{ Blob, Read, Write string }
 
 type Fetcher interface {
-    translog.Fetcher
+    File(path string, limit int64) ([]byte, error)
 }
 
-var ErrNotFound error
+var ErrNotFound, ErrTooLarge error
 
 func Adopt(saved, builtin []byte, built int64) (State, error)
-func Update(st State, f Fetcher, now int64) (State, error)
+func Update(st State, fs []Fetcher, now int64) (State, bool, error)
 func Load(saved []byte, now int64) (Bundle, error)
 func (b Bundle) Fresh() error
 func (b Bundle) Holds(role, keyID string, index int64) bool
@@ -85,6 +86,7 @@ type File struct {
 
 type Fields struct {
     Version, Expires, Cosigned, Size    int64
+    RootVersion                         int64
     Root, Prev                          string
     Heads, Notices, Trust, Sigstore     File
     Targets, Status, Snapshot           File
@@ -99,7 +101,10 @@ func Parse(kind string, data []byte) (Fields, Signature, []byte, error)
 - Sign signs the canonical bytes of a signed value under the tuf context, one signature for each signer, ascending by key id. The offline tool uses it for the root and targets files.
 - trust and trust/role import no os, net, os/exec, syscall or unsafe, so both build for GOOS=js GOARCH=wasm. Time, files and the network come in as arguments.
 - A State is never changed in place. Update gives a new one and the caller saves its Encode. Load gives a Bundle from a saved state. A caller that takes anything new from a stale Bundle calls Fresh first.
-- Fetcher is the one of translog with one more rule: a path that is not there gives ErrNotFound, and any other fault gives its own error, which Update passes up unchanged.
+- A Fetcher reads one path from one source. It reads at most limit bytes, checked before the body is taken: a longer body gives ErrTooLarge, and a path that is not there gives ErrNotFound. Any other fault gives its own error. Update takes one Fetcher for each source of the client, tries them in order, and treats ErrNotFound and ErrTooLarge as a source that has nothing to give for that path. A fault of any other kind passes up unchanged. Tiles for translog.Extends are read through the same fetchers.
+- Update gives true when the walk of roots stopped at MAX_ROOT_STEPS with more roots to read. The state it then gives holds the newest root verified, and no more. The caller saves it and calls Update again, and a client that is far behind is never stuck.
+- Every file that is read has a cap that is checked before the read: MAX_ROOT for a root, MAX_ROLE for a role, MAX_TRUST for trust.json, MAX_SIGSTORE for sigstore-root.json, the note limit of translog for the checkpoint and MAX_STATE for a state. A role names its next file with a length, and a length above the cap of that file is refused before any fetch.
+- expires is the text YYYY-MM-DDTHH:MM:SSZ in a file, with seconds and a Z and nothing else, and int64 seconds since 1970 in Fields.
 
 ## Files
 
@@ -125,24 +130,35 @@ Every JSON file is canonical (canon) and ASCII. A reader refuses any other bytes
 - signed has exactly these members. It has no expires.
 - roles has exactly root, targets, snapshot, timestamp and status, each with one key id and threshold 1. root and targets name the root key. snapshot, timestamp and status name the hub key. The two keys differ, and keys holds exactly these two.
 - A key id is the hybrid key id of the public key, and the public key is canonical base64 of 1984 bytes.
-- signatures holds one or two entries, ascending by key id, each of 3373 bytes in canonical base64. The signed bytes are the canonical bytes of the signed value, under the tuf context.
+- signatures holds one or two entries, ascending by key id, each of 3373 bytes, which is 4500 characters of canonical base64. The signed bytes are the canonical bytes of the signed value, under the tuf context.
 - The root built into a client is self-signed: exactly one signature, by its own root key.
 - Root n+1 follows root n when its version is n plus 1 and it carries exactly the signatures of the old root key and of its own root key, which is one signature when they are the same key. Each verifies under its own key. A root does not change the hub key without a new version, and a new version is how the hub key changes.
-- A client walks the chain: it asks for `trust/N+1.root.json` from its own version, accepts each file that follows, and stops at the first not found, or after MAX_ROOT_STEPS files. It does not check the time of a root.
+- A client walks the chain: it asks for `trust/N+1.root.json` from its own version, accepts each file that follows, and stops at the first not found. After MAX_ROOT_STEPS files in one pass it stops, saves the newest root it verified and gives more to the caller, which calls Update again from that state. A pass that stopped runs no role step. A client reads each path from every source and takes the first file that follows. It does not check the time of a root.
+- An operator publishes root N+1 before it publishes the targets and trust.json that need it, since a client that reads them first gives bad_trust until it has the root.
 
 ## Targets, format 1
 
-The targets role is signed by the root key and has no end date. It names trust.json and sigstore-root.json by SHA-256 and length. Its version only rises.
+The targets role is signed by the root key and has no end date. It names trust.json and sigstore-root.json by SHA-256 and length. Its version only rises. A client reads targets.json from every source and takes the highest version that the root key has signed. A version above the one the snapshot names is accepted as it stands, and one of the same version must be the file the snapshot names.
 
 ## Online roles
 
 The hub signs three roles with one key. They carry one version and one expires, which is the time of signing plus ROLE_LIFE. A role is built by role.Build and by nothing else.
 
-- The timestamp names the snapshot and gives cosigned, the size of the checkpoint the hub has in log/checkpoint.
+- The timestamp names the snapshot and gives cosigned, the size of the checkpoint the hub has in log/checkpoint, and root, the version of the newest root. A client below that version gives root_stale.
 - The snapshot names the status and the targets, each with its version.
-- The status is a targets role with two files: heads.json, which stands for log/checkpoint (its hash and length are those of the note, and custom holds cosigned, prev, root and size), and notices.json. size is the hub's newest size, and cosigned the size of the checkpoint. prev is the hash of the checkpoint note before, and of zero bytes for the first.
+- The status is a targets role with two files: heads.json and notices.json. It is the status role of the log contract. The hash and length of heads.json are those of the root node file of the map of chain heads (translog HeadsRoot), and Update does not read that map. custom holds cosigned, prev, root and size. size is the hub's newest size, cosigned the size of the checkpoint, and root the tree root at size. prev is the hash of the file of the status role before, and of zero bytes for the first. The hub keeps every status role at `trust/status/N.json`, so the chain has no gap, and the witness step and Resume read it there. Update does not walk it.
+- The binding to the checkpoint is the timestamp's cosigned and the note itself. Update checks that the status agrees with both.
 - The hub writes a new version about every ROLE_EVERY, even when nothing changed.
 - When the hub key is replaced, the first status of the new range carries the new key's version, at least start.version in trust.json.
+
+The fields of each role are these. A file has exactly these members and no more.
+
+| Role | Members |
+| --- | --- |
+| timestamp | version, expires, cosigned, root, and the snapshot file with its hash, length and version |
+| snapshot | version, expires, and the status and targets files, each with hash, length and version |
+| status | version, expires, heads.json (hash, length), notices.json (hash, length), and custom with cosigned, prev, root and size |
+| targets | version, and the sigstore-root.json and trust.json files, each with hash and length |
 
 Fields and the exact templates are in role/ and role.tsv. Every file there that is good is the one byte string of its Fields.
 
@@ -155,9 +171,10 @@ Fields and the exact templates are in role/ and role.tsv. Every file there that 
 ParseTrust gives bad_trust for anything below.
 
 - It is canonical, at most MAX_TRUST bytes, with exactly these members and no null. format is 1.
-- hub has epoch 1 or above, origin rattlery.dev/log and 1 to MAX_RANGES key ranges. A range has from, key and optionally to, and a range after the first also has start. The first range starts at 0. Each range starts where the one before ends, and only the last has no to. to is above from. A range after the first has start, with note (a hash), version (1 or above, rising from one range to the next) and optionally until (at least from minus 1). A range holds a size n when from is at most n and n is below to.
+- hub has epoch 1 or above, origin rattlery.dev/log and 1 to MAX_RANGES key ranges. A range has from, key and optionally to, and a range after the first also has start. The first range starts at 0. Each range starts where the one before ends, and only the last has no to. to is above from. A range after the first has start, with note (a hash), version (1 or above, rising from one range to the next) and optionally until (at least from minus 1). A range holds a size n when from is at most n and n is below to. An absent until is the only form of unset: there is no explicit -1.
+- Every list of ranges, in operator, release and witnesses, has from of 0 or above, and to above from. A range starts at or after the end of the one before and only the last is open. A witness name has its own ranges in order. Names are ascending and distinct, so a name stands in one run.
 - keyless has 1 to MAX_ISSUERS issuers, ascending and distinct, each an https address of no path and at most MAX_URL bytes. root is the hash of sigstore-root.json, and it must equal the hash that the targets role names.
-- operator and release have 1 to MAX_RANGES key ranges: from, key and optionally to, ascending, each starting at or after the end of the one before, only the last without to. release has a workflow, the publisher string of the CI publisher, of 1 to MAX_URL printable bytes.
+- operator and release have 1 to MAX_RANGES key ranges: from, key and optionally to. release has a workflow, the publisher string of the CI publisher, of 1 to MAX_URL printable bytes.
 - sources has 1 to MAX_SOURCES entries, each with blob and read, and write on the first only. An address is https, lower case, at most MAX_URL bytes, and ends in a slash. The addresses of one entry have pairwise distinct origins.
 - witnesses has key ranges with a name, ascending by name and then from, 1 to MAX_WITNESSES names with at most MAX_RANGES ranges each, and required from 1 to the number of names. A name is 1 to 64 bytes from 0x21 to 0x7E without +, and is not the origin. A witness not listed here is ignored when a checkpoint is checked, so a public witness that adds its line to a note changes nothing.
 - Every public key stands once in the whole file, and the root key does not stand in it.
@@ -167,39 +184,47 @@ trustjson.tsv holds each case and the root it is read against. The largest file,
 
 ## Update
 
-Update takes a state, a fetcher and now, and gives a new state. The first check that fails decides the code. A state is only replaced when every check passes.
+Update takes a state, the fetchers of the sources and now, and gives a new state and a flag. The first check that fails decides the code. A state is only replaced when every check passes. Files are read in this order, so the first failing check is the same for every client.
 
-1. now below built is clock_skew.
-2. The root walk. A file that does not follow is bad_root.
-3. timestamp.json is read. A file that Parse refuses, is signed by another key than the hub key of the root, or signed under another context is bad_role. Then expires above now plus ROLE_AHEAD is clock_skew, and expires at or below now is trust_expired.
-4. snapshot.json must be the file the timestamp names (hash, length, version equal to the timestamp's). Then it must parse, be signed by the hub key, and carry the version and the expires of the timestamp. Else bad_role.
+1. now below built is clock_skew. now more than WITNESS_SKEW below fresh is clock_skew too, since a clock set back would make every file look younger than it is.
+2. The root walk, as in Root. A file that does not follow is bad_root. When MAX_ROOT_STEPS roots were read and another is served, Update gives the state at the newest root, with the flag more, and runs no step below.
+3. timestamp.json is read from every source. Of the files that parse and are signed by the hub key of the root under the tuf context, the highest version is taken. When none is, the code of the last one that failed is bad_role, and not_found when no source has the file. Then expires above now plus ROLE_AHEAD is clock_skew, expires at or below now is trust_expired, and a root version above the walk's is root_stale.
+4. snapshot.json must be the file the timestamp names (hash, length, version equal to the timestamp's), from any source. Then it must parse, be signed by the hub key, and carry the version and the expires of the timestamp. Else bad_role.
 5. status.json, the same, against the snapshot.
-6. targets.json must be the file the snapshot names, parse, be signed by the root key, and carry the version the snapshot names. Else bad_role.
-7. trust.json and sigstore-root.json must be the files the targets role names, and ParseTrust must accept the first, with keyless.root the hash of the second. Else bad_trust.
-8. Floors, all role_rollback. An epoch below the saved one. A version below the floor. A targets version below the saved one. A timestamp cosigned below the saved one. When the epoch rose, the saved checkpoint and cosigned are dropped first. The floor is the saved version, except when the open hub range has a start whose note is not the saved one: then it is the start's version. This lets a stolen hub key that raised the version be replaced by a new key.
+6. targets.json is read from every source. The highest version that parses and is signed by the root key is taken. It must not be below the version the snapshot names, and at that version it must be the file the snapshot names. Else bad_role.
+7. trust.json and sigstore-root.json must be the files the targets role names, from any source, and a length above MAX_TRUST or MAX_SIGSTORE is refused before the fetch. ParseTrust must accept the first, with keyless.root the hash of the second. Else bad_trust.
+8. Floors, all role_rollback. An epoch below the saved one. A version below the floor. A targets version below the saved one. A timestamp cosigned below the saved one. When the epoch rose, the saved checkpoint and cosigned are dropped first. The floor is the saved version, except when the open hub range has a start whose note is not the saved one: then it is the start's version. A first run has no saved start, so the floor is the start's version. This lets a stolen hub key that raised the version be replaced by a new key.
 9. log/checkpoint is checked with translog.VerifyCheckpoint under the hub ranges and witnesses of trust.json. bad_note passes, and time_ahead is clock_skew.
-10. Then bad_status: the status heads must name this note by hash and length, the checkpoint size must equal the timestamp's cosigned and the status's cosigned, the status size must be at least the checkpoint size, and with an equal size the status root must be the checkpoint root.
-11. With a saved checkpoint: a smaller size is rollback, the same size with another root is log_fork, and a larger size is checked with translog.Extends (any code of it passes up).
+10. Then bad_status: the checkpoint size must equal the timestamp's cosigned and the status's cosigned, the status size must be at least the checkpoint size, with an equal size the status root must be the checkpoint root, and when the saved version is the status's version minus 1 in the same epoch, prev must be the hash of the saved status file. A larger gap is not checked here, since the client skipped versions. heads is not read.
+11. With a saved checkpoint: a smaller size is rollback, the same size with another root is fork, and a larger size is checked with translog.Extends, fed the saved checkpoint (the root and size of the state) and the tiles of the sources. A tree that the new one does not extend is fork. A tile that is not there is not_found, and any other code of Extends passes up.
 12. The Required-th newest of the verified cosignature times, more than ROLE_LIFE before now, is trust_expired.
 
-The new state holds the file bytes of the walk, the version, the cosigned size, the checkpoint, the expires time, the epoch, the start note (empty when the open range has none) and fresh, which is now. built never changes in Update.
+The new state holds the file bytes of the walk, the version, the cosigned size, the Required-th newest cosignature time, the checkpoint, the expires time, the epoch, the start note (empty when the open range has none) and fresh, which is now. built never changes in Update.
 
-Cases are in update.tsv, each as a base tree and overrides.
+A hub that is frozen, or whose key is stolen, ends in trust_expired and not in a stuck client. Witnesses stop cosigning checkpoints of a replaced hub key, so the newest cosignature ages, and the roles run out at expires. Both are bounded by ROLE_LIFE. A client reads root and targets from every source, so a root or targets file that the root key signed reaches it even when one source is frozen. A source that serves older roles than another loses to it at step 3.
+
+Cases are in update.tsv, each as a base tree and overrides. A second source is a copy of the base tree with the overrides that start with @2:.
 
 ## State
 
-The state file is canonical JSON with these members: built, checkpoint (absent when none, then root in base64 and size), cosigned, epoch, expires, fresh, root, start (a hash, or empty), status, targets, trust and version. root, status and trust are base64 of the file bytes, empty when there is none. ParseState refuses anything else, and a root or trust file that does not parse (trust against its root), with bad_state.
+The state file is canonical JSON of at most MAX_STATE bytes with these members: built, checkpoint (absent when none, then root in base64 and size), cosigned, cosigntime (the Required-th newest cosignature time of the checkpoint), epoch, expires, fresh, root, start (a hash, or empty), status, targets, trust and version. root, status and trust are base64 of the file bytes, empty when there is none. ParseState refuses anything else, and a root or trust file that does not parse (trust against its root), with bad_state.
 
 ## Adopt
 
-Adopt makes the state a program starts from. The built-in root must parse and carry exactly its own signature, else bad_root. With no saved state the result is empty but for built and root. With a saved state that does not parse, bad_state. Otherwise the root of the saved state is replaced by the built-in one only when the built-in has a higher version, every floor is kept, and built is the higher of the two. A client released after a root change therefore moves on at once, and never backwards.
+Adopt makes the state a program starts from. The built-in root must parse and carry exactly its own signature, else bad_root. With no saved state the result is empty but for built and root. With a saved state that does not parse, bad_state. Then:
+
+- The built-in has a higher version than the saved root: it replaces it, and built is the higher of the two. When its hub key differs from the saved one, the state starts clean, with only built and the root, since a client built with a new hub key does not hold the old one. Otherwise every floor and the checkpoint are kept, and the trust file stays.
+- The versions are equal and the bytes differ: the built-in wins and the state starts clean. A saved root that the program did not ship is not trusted over the one it did.
+- The saved root has the higher version: it is kept.
+
+A client released after a root change therefore moves on at once, and never backwards.
 
 ## Load
 
 Load reads a saved state and gives a Bundle.
 
-- now below built is clock_skew. A state without a trust file is trust_expired.
-- The limit is the lower of expires minus 1 and fresh plus ROLE_LIFE. Until the limit the bundle is fresh. Up to STALE_GRACE after it, the bundle is stale, with Stale true. After that it is trust_expired. A stale bundle may be used to verify what is already held and not to take anything new: Fresh gives trust_expired for it.
+- now below built, or more than WITNESS_SKEW below fresh, is clock_skew. A state without a trust file is trust_expired.
+- The limit is the lower of expires minus 1 and cosigntime plus ROLE_LIFE, so a bundle is at most ROLE_LIFE behind a real cosignature. Until the limit the bundle is fresh. Up to STALE_GRACE after it, the bundle is stale, with Stale true. After that it is trust_expired. A stale bundle may be used to verify what is already held and not to take anything new: Fresh gives trust_expired for it.
 
 ## Errors
 
@@ -212,13 +237,14 @@ Load reads a saved state and gives a Bundle.
 | role_rollback | A role or an epoch older than the state holds |
 | trust_expired | The roles ran out, or the newest cosignatures are older than ROLE_LIFE |
 | clock_skew | A clock behind the build, or a file dated too far ahead |
-| log_fork | A checkpoint of the saved size with another root |
+| fork | A checkpoint of the saved size with another root, or a saved tree that the new one does not extend |
 | rollback | A checkpoint smaller than the saved one |
 | bad_note | A checkpoint that translog refuses |
 | bad_status | A status that does not agree with the checkpoint or the timestamp |
 | not_found | A file of the walk is not there |
+| root_stale | The timestamp names a root version above the one the walk reached |
 
-bad_proof comes from translog.Extends and passes unchanged.
+bad_proof comes from translog.Extends and passes unchanged. fork is the code of translog, used under one name: Update gives it for a saved checkpoint of the same size with another root and for a tree that Extends proves is not a prefix.
 
 ## Constants
 
@@ -227,12 +253,14 @@ bad_proof comes from translog.Extends and passes unchanged.
 | MAX_ROOT | 32768 |
 | MAX_ROLE | 8192 |
 | MAX_TRUST | 393216 |
+| MAX_SIGSTORE | 131072 |
+| MAX_STATE | 1048576 |
 | MAX_RANGES | 16 |
 | MAX_WITNESSES | 4 |
 | MAX_SOURCES | 4 |
 | MAX_ISSUERS | 4 |
 | MAX_URL | 200 |
-| MAX_ROOT_STEPS | 64 |
+| MAX_ROOT_STEPS | 16 |
 | ROLE_LIFE | 691200 s |
 | ROLE_EVERY | 21600 s |
 | ROLE_AHEAD | 777600 s |
@@ -241,7 +269,7 @@ bad_proof comes from translog.Extends and passes unchanged.
 ## Vectors
 
 - constants.tsv, errors.tsv and keys.tsv hold the numbers, the codes and the test keys. sigs.tsv holds the signatures, since ML-DSA signing is hedged.
-- update.tsv, with update/base, update/case, update/state, update/want and update/builtin: every Update case.
+- update.tsv, with update/base, update/case, update/state, update/want and update/builtin: every Update case. want is ok, more or a code. A case with ok or more has the state after it.
 - load.tsv, adopt.tsv and adopt/: the cases of Load and Adopt.
 - role.tsv and role/: each role in its one spelling, and the files Parse refuses.
 - trustjson.tsv and trustjson/: each trust.json, its root, and the result.
@@ -258,12 +286,16 @@ bad_proof comes from translog.Extends and passes unchanged.
 | A status that disagrees with the checkpoint | bad_status |
 | A saved version, epoch, targets version or cosigned that is higher than the served one | role_rollback |
 | A saved state that is spelled another way | bad_state |
+| A checkpoint that the saved tree does not prefix, or the same size with another root | fork |
+| A file above its cap, or one that is longer than the length that names it | bad_role, bad_trust or bad_note, by file |
+| A clock more than WITNESS_SKEW below the saved fresh | clock_skew |
+| A timestamp that names a root version the walk did not reach | root_stale |
 
 ## Tests that vectors cannot hold
 
-- A checkpoint larger than the saved one goes to translog.Extends, which has its own vectors. Update passes its code up.
-- A trust.json of MAX_TRUST bytes and a root of MAX_ROOT bytes are checked in derive.py by size, and the Go test builds the largest of each.
-- MAX_ROOT_STEPS: a walk that stops at the cap and is continued by the next Update.
+- translog.Extends has its own vectors. The vectors here hold a tile of up to 255 entries only, so a tree larger than one partial tile is for the module build.
+- A trust.json of MAX_TRUST bytes and a root of MAX_ROOT bytes are checked in derive.py by size, and the Go test builds the largest of each. A state file of MAX_STATE bytes is built by the Go test.
+- The Go test reads the tables and checks their shape, the constants and that every good file is canonical. The module build runs the walk of every table over the implementation, and derive.py runs it over its own model, so the two agree before the module does.
 - A package that builds for GOOS=js GOARCH=wasm: a build step in the gate of core.
 - A trust file whose hub ranges exceed what a saved state may hold: the state file is bounded by canon.
 
@@ -272,6 +304,9 @@ bad_proof comes from translog.Extends and passes unchanged.
 - One root key set, no threshold and no end date. A new root is signed by the old root key. The Update walk does not check root time, so a root file never needs to be re-signed to stay valid. The cost is that a client built long ago learns of a freeze by the roles alone, which is why each client release carries the newest root.
 - The hub key is named in the root, so a new hub key is a new root version, signed by the root key.
 - The targets role has no end date and is signed by the root key. A copy of the hub key and of the store could hold a client at older targets. The floors stop a rollback, and a freeze is shown by the checkpoint age.
+- A bundle is at most ROLE_LIFE behind a real cosignature: the Load limit counts from cosigntime, not from the time of the last call.
+- A built-in root with the same version as the saved one and other bytes wins, and one with a new hub key starts the state clean.
+- Update reads every source and takes the highest valid version of timestamp and targets, so one frozen source costs a client nothing while another is live.
 - There is no lost_range: hub ranges are contiguous from 0, so every size is held by one range.
 - A state older than limit plus STALE_GRACE is trust_expired and needs an Update. A stale state still verifies what the client holds.
 - Public witnesses are optional: their lines are ignored. The listed witnesses decide.

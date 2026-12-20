@@ -5,6 +5,7 @@ keeps-saved	adopt/keeps-saved.saved.json	adopt/keeps-saved.builtin.json	17952192
 newer-builtin	adopt/newer-builtin.saved.json	adopt/newer-builtin.builtin.json	1795305600	ok	adopt/newer-builtin.want.json
 older-builtin	adopt/older-builtin.saved.json	adopt/older-builtin.builtin.json	1795219200	ok	adopt/older-builtin.want.json
 same-version-other-bytes	adopt/same-version-other-bytes.saved.json	adopt/same-version-other-bytes.builtin.json	1795219200	ok	adopt/same-version-other-bytes.want.json
+newer-builtin-new-hub	adopt/newer-builtin-new-hub.saved.json	adopt/newer-builtin-new-hub.builtin.json	1795305600	ok	adopt/newer-builtin-new-hub.want.json
 built-never-lowers	adopt/built-never-lowers.saved.json	adopt/built-never-lowers.builtin.json	1795219195	ok	adopt/built-never-lowers.want.json
 builtin-wrong-signer	-	adopt/builtin-wrong-signer.builtin.json	1795219200	bad_root	-
 builtin-two-signers	-	adopt/builtin-two-signers.builtin.json	1795219200	bad_root	-

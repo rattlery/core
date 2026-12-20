@@ -1,1 +1,1 @@
-{"signatures":[],"signed":{"_type":"timestamp","cosigned":40,"expires":"2026-12-28T23:00:00Z","meta":{"snapshot.json":{"hashes":{"sha256":"5102321bf9eb2d4ba9d525c42852d7e10d81d5fca5a6c977d7a0fe71d9d00e7b"},"length":4970,"version":100}},"spec_version":"1.0","version":100}}
+{"signatures":[],"signed":{"_type":"timestamp","cosigned":40,"expires":"2026-12-28T23:00:00Z","meta":{"snapshot.json":{"hashes":{"sha256":"e4c09360253cdf9e68ac9b4d57308e00302efdd67bfdec5b1d4d0684a3066a83"},"length":4970,"version":100}},"root":1,"spec_version":"1.0","version":100}}
