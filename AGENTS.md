@@ -11,6 +11,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/manifest.md, manifest/ | The package manifest, names, versions and the cache key. Vectors in testdata/manifest. |
 | spec/archive.md, archive/ | The archive format and its safe unpacking. Vectors in testdata/archive. |
 | spec/accept.md, accept/ | The accept rule: whether a version may be used. Vectors in testdata/accept. |
+| spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
 A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass. The accept rule comes as its own contract, with a Rattle checker and a Go twin that must both accept.
