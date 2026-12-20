@@ -31,10 +31,11 @@ func TestExtractIgnoresUmask(t *testing.T) {
 	files.add("e", dirNode())
 	raw := archiveOf(t, files)
 
+	dir := t.TempDir()
+
 	old := syscall.Umask(0o277)
 	defer syscall.Umask(old)
 
-	dir := t.TempDir()
 	into := filepath.Join(dir, "out")
 
 	_, err := archive.Extract(bytes.NewReader(raw), int64(len(raw)), manifest.Hash(raw), into)

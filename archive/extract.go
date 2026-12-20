@@ -125,21 +125,14 @@ func unpack(src io.Reader, size int64, hash, tmp, into string) (Stats, error) {
 		return Stats{}, err
 	}
 
-	snk := &disk{root: root, cur: nil, dirs: nil, prev: ""}
+	snk := &disk{root: root, cur: nil, dirs: nil, files: nil, prev: ""}
 
 	sum, stats, err := scan(src, size, snk)
-	if err == nil {
-		err = syncDirs(root, snk.dirs)
-	}
+	err = settle(first(err, snk.release()), hash, sum, snk)
 
-	err = first(first(err, snk.release()), root.Close())
+	err = first(err, root.Close())
 	if err != nil {
 		return Stats{}, err
-	}
-
-	want, perr := manifest.ParseHash(hash)
-	if perr != nil || want != sum {
-		return Stats{}, CodeHashMismatch
 	}
 
 	//nolint:gosec // the unpacked directory is read by the caller, as 0755 says
@@ -157,10 +150,11 @@ func unpack(src io.Reader, size int64, hash, tmp, into string) (Stats, error) {
 }
 
 type disk struct {
-	root *os.Root
-	cur  *os.File
-	prev string
-	dirs []string
+	root  *os.Root
+	cur   *os.File
+	prev  string
+	dirs  []string
+	files []string
 }
 
 func (d *disk) mkdir(name string) error {
@@ -204,6 +198,8 @@ func (d *disk) begin(ent entry) error {
 		return err
 	}
 
+	d.files = append(d.files, ent.path)
+
 	return file.Chmod(mode)
 }
 
@@ -213,15 +209,7 @@ func (d *disk) write(data []byte) error {
 	return err
 }
 
-func (d *disk) end() error {
-	if d.cur == nil {
-		return nil
-	}
-
-	err := d.cur.Sync()
-
-	return joined(err, d.release())
-}
+func (d *disk) end() error { return d.release() }
 
 func (d *disk) release() error {
 	if d.cur == nil {
@@ -232,4 +220,17 @@ func (d *disk) release() error {
 	d.cur = nil
 
 	return err
+}
+
+func settle(err error, hash string, sum [32]byte, snk *disk) error {
+	if err != nil {
+		return err
+	}
+
+	want, perr := manifest.ParseHash(hash)
+	if perr != nil || want != sum {
+		return CodeHashMismatch
+	}
+
+	return syncAll(snk.root, snk.files, snk.dirs)
 }

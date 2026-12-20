@@ -3,16 +3,18 @@ package archive
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 )
 
 func renameNoReplace(oldPath, newPath string) error {
-	src, err := syscall.UTF16PtrFromString(oldPath)
+	src, err := syscall.UTF16PtrFromString(longPath(oldPath))
 	if err != nil {
 		return err
 	}
 
-	dst, err := syscall.UTF16PtrFromString(newPath)
+	dst, err := syscall.UTF16PtrFromString(longPath(newPath))
 	if err != nil {
 		return err
 	}
@@ -23,4 +25,23 @@ func renameNoReplace(oldPath, newPath string) error {
 	}
 
 	return nil
+}
+
+func longPath(name string) string {
+	const (
+		maxShortPath = 248
+		prefix       = `\\?\`
+		uncPrefix    = `\\?\UNC\`
+		uncStart     = `\\`
+	)
+
+	if len(name) < maxShortPath || strings.HasPrefix(name, prefix) || !filepath.IsAbs(name) {
+		return name
+	}
+
+	if strings.HasPrefix(name, uncStart) {
+		return uncPrefix + name[2:]
+	}
+
+	return prefix + name
 }

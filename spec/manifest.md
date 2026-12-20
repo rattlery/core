@@ -114,7 +114,7 @@ A hash is the form of `ParseHash`.
 
 ### Names
 
-`Device` is that test on one whole string. A Windows device name is `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`, tested on the whole part without case. Archive paths test the stem before the first dot with the same list (archive.md). A part such as `com10`, `console` or `com1-x` is no device name. The superscript digits that Windows also reserves are not ASCII and so never reach this rule.
+A Windows device name is `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`, tested on the whole part without case. `Device` is this test on one string. Archive paths test the stem before the first dot with the same list (archive.md). A part such as `com10`, `console` or `com1-x` is no device name. The superscript digits that Windows also reserves are not ASCII and so never reach this rule.
 
 ### Versions
 

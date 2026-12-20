@@ -53,7 +53,7 @@ func (w *walker) add(ent entry) {
 
 	w.live++
 
-	if ent.leaf == dirKind {
+	if ent.leaf == dirKind && w.live <= maxEntries {
 		w.empty[ent.path] = true
 	}
 

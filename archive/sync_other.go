@@ -11,9 +11,7 @@ func syncDirs(root *os.Root, dirs []string) error {
 			return err
 		}
 
-		err = dir.Sync()
-
-		err = joined(err, dir.Close())
+		err = first(dir.Sync(), dir.Close())
 		if err != nil {
 			return err
 		}

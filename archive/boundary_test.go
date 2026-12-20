@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"math"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/iotest"
 
@@ -259,10 +260,10 @@ func TestWriteTotalSize(t *testing.T) {
 		{"empty files", []int64{0, 0, 0}, true},
 	}
 
-	for _, tc := range cases {
-		err := archive.CheckSizes(tc.sizes...)
-		if tc.ok != (err == nil) || (!tc.ok && !codeIs(err, badSize)) {
-			t.Errorf("%s: got %v", tc.name, err)
+	for _, tcase := range cases {
+		err := archive.CheckSizes(tcase.sizes...)
+		if tcase.ok != (err == nil) || (!tcase.ok && !codeIs(err, badSize)) {
+			t.Errorf("%s: got %v", tcase.name, err)
 		}
 	}
 }
@@ -279,5 +280,25 @@ func TestWriteTooBigWritesNothing(t *testing.T) {
 	err := archive.Write(&out, files)
 	if !codeIs(err, badSize) || out.n != 0 {
 		t.Errorf("got %v after %d bytes", err, out.n)
+	}
+}
+
+func TestNameOfExactlyOneHundredBytes(t *testing.T) {
+	t.Parallel()
+
+	const nameMax = 100
+
+	for _, tcase := range []struct {
+		size int
+		ok   bool
+	}{{nameMax, true}, {nameMax + 1, false}} {
+		path := strings.Repeat("a", 60) + "/" + strings.Repeat("b", tcase.size)
+		head := archive.Block(path, "f", 0)
+		raw := append(head[:], make([]byte, 2*block)...)
+
+		_, _, err := archive.Validate(bytes.NewReader(raw), int64(len(raw)))
+		if tcase.ok != (err == nil) {
+			t.Errorf("name of %d bytes: got %v", tcase.size, err)
+		}
 	}
 }
