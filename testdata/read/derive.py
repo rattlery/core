@@ -277,14 +277,14 @@ def build():
             "format": 1,
             "more": False,
             "name": "acme/geometry",
-            "publishers": ["key:" + id_one],
+            "publishers": [{"bound": 1766188000, "publisher": "key:" + id_one, "since": 1766188000}],
             "rule": "key",
             "versions": [{
                 "by": "key:" + id_one,
                 "index": 4,
                 "labels": [],
                 "manifest": manifest,
-                "publish": 1766188900,
+                "publish": "sha256:" + sha(b"publish entry acme/geometry 1.4.0"),
                 "state": "available",
                 "version": "1.4.0",
                 "withdrawn": False,
@@ -293,14 +293,14 @@ def build():
         "owner/acme.json": canon({
             "chain": "owner/acme",
             "format": 1,
-            "keys": [
+            "keys": sorted([
                 {"added": 1, "ends": 0, "id": id_one, "origin": "own", "since": 1766188000, "state": "in_force", "via": ""},
                 {"added": 7, "ends": 0, "id": id_two, "origin": "login", "since": 1766188500, "state": "in_force", "via": ""},
-            ],
+            ], key=lambda k: k["id"]),
             "packages": [{"name": "acme/geometry", "rule": "key"}],
             "released": False,
             "reserved": False,
-            "tag": "k7q2",
+            "tag": "sha256:" + sha(b"login tag of acme"),
             "waiting": [],
         }),
         "search/ac.json": canon({
