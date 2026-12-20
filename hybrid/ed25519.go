@@ -119,10 +119,6 @@ func decodePoint(out *point, enc []byte) bool {
 		return false
 	}
 
-	if xInt.Bit(0) != uint(signOf(enc)) {
-		xInt.Sub(fieldP, xInt)
-	}
-
 	out.x.Set(xInt)
 	out.y.Set(yInt)
 	out.z.Set(one)
@@ -139,18 +135,10 @@ func mulMod(dst, left, right *big.Int) *big.Int {
 
 func addMod(dst, left, right *big.Int) {
 	dst.Add(left, right)
-
-	if dst.Cmp(fieldP) >= 0 {
-		dst.Sub(dst, fieldP)
-	}
 }
 
 func subMod(dst, left, right *big.Int) {
 	dst.Sub(left, right)
-
-	if dst.Sign() < 0 {
-		dst.Add(dst, fieldP)
-	}
 }
 
 func (p *point) isIdentity() bool {

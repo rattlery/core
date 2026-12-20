@@ -309,30 +309,36 @@ func (k *PublicKey) UnmarshalText(text []byte) error {
 }
 
 func Sign(signer Signer, context Context, message []byte) ([]byte, error) {
-	return signChecked(signer, signer.Public(), context, message)
+	sig, _, err := signChecked(signer, context, message)
+
+	return sig, err
 }
 
 //nolint:wrapcheck // an error of the Signer is returned as it is
-func signChecked(signer Signer, pub PublicKey, context Context, message []byte) ([]byte, error) {
+func signChecked(signer Signer, context Context, message []byte) ([]byte, PublicKey, error) {
 	lbl, err := context.label()
 	if err != nil {
-		return nil, err
+		return nil, PublicKey{}, err
 	}
 
+	pub := signer.Public()
+
 	if own, isOwn := signer.(*seedKey); isOwn {
-		return own.signLabel(lbl, message)
+		sig, signErr := own.signLabel(lbl, message)
+
+		return sig, pub, signErr
 	}
 
 	sig, err := signer.SignDigest(context, sha512.Sum512(message))
 	if err != nil {
-		return nil, err
+		return nil, PublicKey{}, err
 	}
 
 	if len(sig) != sigLen || verifyLabel(pub, lbl, message, sig) != nil {
-		return nil, ErrBadSigner
+		return nil, PublicKey{}, ErrBadSigner
 	}
 
-	return sig, nil
+	return sig, pub, nil
 }
 
 func Verify(key PublicKey, context Context, message, signature []byte) error {

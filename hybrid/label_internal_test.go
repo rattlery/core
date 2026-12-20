@@ -44,7 +44,7 @@ func TestNonUTF8LabelRoundTrips(t *testing.T) {
 			t.Errorf("label %q: %v", lbl, err)
 		}
 
-		sealed, err := signChecked(key, pub, ContextTUF, []byte("m"))
+		sealed, _, err := signChecked(key, ContextTUF, []byte("m"))
 		if err != nil || verifyLabel(pub, lbl, []byte("m"), sealed) == nil {
 			t.Errorf("label %q verified a signature under another context: %v", lbl, err)
 		}

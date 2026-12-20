@@ -325,6 +325,16 @@ func TestOutsideContextNeverReachesTheSigner(t *testing.T) {
 		if !errors.Is(err, hybrid.ErrBadContext) || spy.calls != 0 {
 			t.Errorf("seal: %v, %d calls", err, spy.calls)
 		}
+
+		_, err = hybrid.Sign(nil, value, nil)
+		if !errors.Is(err, hybrid.ErrBadContext) {
+			t.Errorf("sign with no signer: %v", err)
+		}
+
+		_, err = hybrid.Seal(nil, value, nil)
+		if !errors.Is(err, hybrid.ErrBadContext) {
+			t.Errorf("seal with no signer: %v", err)
+		}
 	}
 }
 
@@ -333,7 +343,11 @@ type spySigner struct {
 	calls int
 }
 
-func (s *spySigner) Public() hybrid.PublicKey { return s.inner.Public() }
+func (s *spySigner) Public() hybrid.PublicKey {
+	s.calls++
+
+	return s.inner.Public()
+}
 
 //nolint:wrapcheck // a test double passes errors through
 func (s *spySigner) SignDigest(ctx hybrid.Context, digest [64]byte) ([]byte, error) {

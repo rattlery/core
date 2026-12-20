@@ -15,9 +15,7 @@ const (
 )
 
 func Seal(signer Signer, context Context, message []byte) ([]byte, error) {
-	pub := signer.Public()
-
-	sig, err := signChecked(signer, pub, context, message)
+	sig, pub, err := signChecked(signer, context, message)
 	if err != nil {
 		return nil, err
 	}
