@@ -109,6 +109,10 @@ func Hash(data []byte) string {
 	return hashPrefix + hex.EncodeToString(sum[:])
 }
 
+func LicencesDigest() string {
+	return Hash([]byte(licenceList))
+}
+
 func ParseHash(text string) ([32]byte, error) {
 	var out [32]byte
 

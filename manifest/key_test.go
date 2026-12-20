@@ -44,16 +44,16 @@ func TestDeriveVectors(t *testing.T) {
 	}
 }
 
-func TestLicenceListMatchesVectors(t *testing.T) {
+func TestLicencesDigest(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("../testdata/manifest/licences.txt")
+	raw, err := os.ReadFile("testdata/licences.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if string(raw) != licenceList {
-		t.Error("manifest/licences.txt differs from testdata/manifest/licences.txt")
+	if got, want := LicencesDigest(), Hash(raw); got != want {
+		t.Errorf("LicencesDigest gives %s, want %s", got, want)
 	}
 }
 
