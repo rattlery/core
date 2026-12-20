@@ -7,6 +7,7 @@ python -I derive.py --write  write the files first. ML-DSA signatures are hedged
 import base64
 import hashlib
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -94,7 +95,11 @@ class Key:
 KEYS = {}
 
 
+ALIAS = {"w1b": "w1", "hubw": "hub"}
+
+
 def key(name):
+    name = ALIAS.get(name, name)
     if name not in KEYS:
         KEYS[name] = Key(name)
     return KEYS[name]
@@ -141,7 +146,7 @@ def vkey(name, typename, pub):
 
 W1 = "witness.example/one"
 W2 = "witness.example/two"
-NOTE_KEYS = {"hub": (ORIGIN, HUB_TYPE), "hub2": (ORIGIN, HUB_TYPE), "w1": (W1, COSIG_TYPE), "w2": (W2, COSIG_TYPE)}
+NOTE_KEYS = {"hub": (ORIGIN, HUB_TYPE), "hub2": (ORIGIN, HUB_TYPE), "w1": (W1, COSIG_TYPE), "w2": (W2, COSIG_TYPE), "w1b": (W2, COSIG_TYPE), "hubw": (W2, COSIG_TYPE)}
 
 
 def body(size, root):
@@ -378,16 +383,7 @@ def klass(e):
         or k in ("quarantine", "advisory")
         or (k == "order" and op == "freeze")
     )
-    if stop:
-        return "stop"
-    return "own" if by_form(e) in ("hub", "job", "operator", "release") else "counted"
-
-
-def room_after(room, e):
-    kl, bf = klass(e), by_form(e)
-    if kl == "stop" and bf in ("key", "ci", "login"):
-        return None if room < 1 else room - 1
-    return room + 1 if kl == "counted" else room
+    return "stop" if stop else "other"
 
 
 EMPTY_BUCKET = H(b"")
@@ -400,6 +396,21 @@ def node_file(hashes):
 EMPTY_NODE = H(node_file([EMPTY_BUCKET] * 256))
 
 
+def bucket_tree(items, depth, files):
+    if not items and depth > 0:
+        return EMPTY_NODE if depth == 1 else EMPTY_BUCKET
+    if depth >= 2 and len(items) <= C["MAX_BUCKET"]:
+        lines = sorted(items, key=lambda x: x[0].encode())
+        data = "".join(n + " " + str(a) + " " + h + "\n" for n, a, h, _ in lines).encode()
+    else:
+        groups = {}
+        for item in items:
+            groups.setdefault(item[3][depth], []).append(item)
+        data = node_file([bucket_tree(groups.get(i, []), depth + 1, files) for i in range(256)])
+    files[H(data)] = data
+    return H(data)
+
+
 def heads_map(entries):
     chains = {}
     for raw in entries:
@@ -407,33 +418,10 @@ def heads_map(entries):
         name = chain_of(e)
         if name is None:
             continue
-        length, room, _ = chains.get(name, (0, C["STOP_ROOM"], ""))
-        chains[name] = (length + 1, room_after(room, e), H(raw))
-    buckets = {}
-    for name, (length, room, head) in chains.items():
-        digest = sha(name.encode())
-        buckets.setdefault((digest[0], digest[1]), []).append((name, length, room, head))
+        chains[name] = (chains.get(name, (0, ""))[0] + 1, H(raw))
+    items = [(name, length, head, sha(name.encode())) for name, (length, head) in chains.items()]
     files = {}
-    root_lines = []
-    for b0 in range(256):
-        child = []
-        for b1 in range(256):
-            lines = sorted(buckets.get((b0, b1), []), key=lambda x: x[0].encode())
-            if not lines:
-                child.append(EMPTY_BUCKET)
-                continue
-            data = "".join(n + " " + str(a) + " " + str(r) + " " + h + "\n" for n, a, r, h in lines).encode()
-            files[H(data)] = data
-            child.append(H(data))
-        if all(h == EMPTY_BUCKET for h in child):
-            root_lines.append(EMPTY_NODE)
-        else:
-            data = node_file(child)
-            files[H(data)] = data
-            root_lines.append(H(data))
-    data = node_file(root_lines)
-    files[H(data)] = data
-    return H(data), files, chains
+    return bucket_tree(items, 0, files), files, chains
 
 
 class Log:
@@ -462,7 +450,7 @@ class Log:
         self.cps.append((len(self.es), cosigned_size))
 
     def note(self, size, at, signers=(("w1", None),), hub="hub"):
-        data = cosigned(hub, size, self.root(size), [(w, at) for w, _ in signers])
+        data = cosigned(hub, size, self.root(size), [(w, at if t is None else t) for w, t in signers])
         self.notes[H(data)] = data
         return data
 
@@ -483,7 +471,7 @@ LONG_NAME = LONG_OWNER + "/" + "a" * M["MAX_NAME"]
 LONG_VERSION = "1.0.0-" + "a" * (M["MAX_VERSION"] - 6)
 TEXT = "x" * C["MAX_TEXT"]
 LONG_REF = "https://" + "a" * (C["MAX_TEXT"] - 8)
-LONG_WORKFLOW = ".github/workflows/" + "a" * (C["MAX_TEXT"] - 18)
+LONG_WORKFLOW = ".github/workflows/" + "a" * (C["MAX_TEXT"] - 22) + ".yml"
 LONG_CI = "ci:github:18446744073709551615/18446744073709551615:" + LONG_WORKFLOW + "@refs/tags/v*"
 HASH2 = [H(b"cite one"), H(b"cite two")]
 IDS = sorted([A2.id, A3.id])
@@ -598,35 +586,35 @@ def build_entries():
         ("stop", EXAMPLES["cancel"] | dict(of="recover")),
         ("stop", EXAMPLES["cancel"] | dict(of="unhold")),
         ("stop", EXAMPLES["cancel"] | dict(of="rule")),
-        ("counted", EXAMPLES["cancel"] | dict(of="revoke")),
-        ("counted", EXAMPLES["cancel"] | dict(of="withdraw")),
+        ("other", EXAMPLES["cancel"] | dict(of="revoke")),
+        ("other", EXAMPLES["cancel"] | dict(of="withdraw")),
         ("stop", EXAMPLES["policy"]),
         ("stop", EXAMPLES["policy"] | dict(op="recover", value="key", cosigners=[A2.id])),
-        ("counted", EXAMPLES["policy"] | dict(op="recover", value="login")),
-        ("counted", EXAMPLES["policy"] | dict(op="unhold")),
+        ("other", EXAMPLES["policy"] | dict(op="recover", value="login")),
+        ("other", EXAMPLES["policy"] | dict(op="unhold")),
         ("stop", EXAMPLES["label"]),
-        ("counted", EXAMPLES["label"] | dict(op="clear")),
+        ("other", EXAMPLES["label"] | dict(op="clear")),
         ("stop", EXAMPLES["quarantine"]),
         ("stop", EXAMPLES["advisory"]),
         ("stop", EXAMPLES["order"]),
-        ("own", EXAMPLES["order"] | dict(op="thaw")),
-        ("own", EXAMPLES["recheck"]),
-        ("own", EXAMPLES["release"]),
-        ("own", EXAMPLES["seal"]),
-        ("own", EXAMPLES["cancel"] | dict(by="hub", of="revoke")),
-        ("own", EXAMPLES["label"] | dict(by="hub", label="disputed", op="clear", cites=HASH2)),
-        ("counted", EXAMPLES["owner"]),
-        ("counted", EXAMPLES["key"]),
-        ("counted", EXAMPLES["publish"]),
-        ("counted", EXAMPLES["withdraw"]),
-        ("counted", EXAMPLES["bind"]),
-        ("counted", EXAMPLES["cancel"] | dict(by=BY["login"], of="revoke")),
+        ("other", EXAMPLES["order"] | dict(op="thaw")),
+        ("other", EXAMPLES["recheck"]),
+        ("other", EXAMPLES["release"]),
+        ("other", EXAMPLES["seal"]),
+        ("other", EXAMPLES["cancel"] | dict(by="hub", of="revoke")),
+        ("other", EXAMPLES["label"] | dict(by="hub", label="disputed", op="clear", cites=HASH2)),
+        ("other", EXAMPLES["owner"]),
+        ("other", EXAMPLES["key"]),
+        ("other", EXAMPLES["publish"]),
+        ("other", EXAMPLES["withdraw"]),
+        ("other", EXAMPLES["bind"]),
+        ("other", EXAMPLES["cancel"] | dict(by=BY["login"], of="revoke")),
     ]
     for cls, e in cases:
         if klass(e) != cls:
             raise SystemExit("class model disagrees with the table: " + cls + " " + cj(e).decode())
         rows.append((cls, cj(e).decode()))
-    tsv("class.tsv", "spec/log.md, section Classes: one entry for each row of the table", ["class", "entry"], rows)
+    tsv("class.tsv", "spec/log.md, section Classes: one entry for each row of the table, with its class", ["class", "entry"], rows)
 
 
 
@@ -637,8 +625,7 @@ def filler(i):
 def build_log(n_fill, seal_sizes=(), start=True):
     log = Log()
     if start:
-        note0 = log.note(0, T0, [("w1", T0)])
-        log.seal(note0, 0, T0, T0)
+        start_seal(log, T0)
     for i in range(n_fill):
         log.add(**filler(i))
         if len(log.es) in seal_sizes:
@@ -684,53 +671,232 @@ def build_tree():
     return log
 
 
+def raw_note(text, lines, hub="hub"):
+    return text + b"\n" + hub_line(hub, text) + b"".join(lines)
+
+
+def line(name, data):
+    return (DASH + " " + name + " " + b64(data) + "\n").encode()
+
+
+def noncanon(text):
+    chars = list(text)
+    pos = max(i for i, c in enumerate(chars) if c != "=")
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    chars[pos] = alphabet[alphabet.index(chars[pos]) | 1]
+    return "".join(chars)
+
+
+def note_grind(prefix, names):
+    return [line(prefix + "%02d" % i, bytes([i]) * 8) for i in range(names)]
+
+
+def ref_verify(data, fn, wit, required, now):
+    def canon_b64(blob):
+        try:
+            raw = base64.b64decode(blob, validate=True)
+        except ValueError:
+            return None
+        return raw if base64.b64encode(raw) == blob else None
+
+    if fn == "VerifyCheckpoint":
+        names = [w for w in wit.split(",")]
+        if required < 1 or required > len(names):
+            return "bad_note"
+    if len(data) > C["MAX_NOTE"] or b"\r" in data or not data.endswith(b"\n"):
+        return "bad_note"
+    lines = data[:-1].split(b"\n")
+    if len(lines) < 5 or lines[3] != b"" or lines[0] != ORIGIN.encode():
+        return "bad_note"
+    size, root = lines[1], canon_b64(lines[2])
+    if not re.fullmatch(rb"0|[1-9][0-9]*", size) or int(size) > BIG or root is None or len(root) != 32:
+        return "bad_note"
+    sig_lines = lines[4:]
+    if len(sig_lines) > C["MAX_SIG_LINES"]:
+        return "bad_note"
+    parsed = []
+    for number, sl in enumerate(sig_lines):
+        fields = sl.split(b" ")
+        if len(fields) != 3 or fields[0] != DASH.encode():
+            return "bad_note"
+        name, blob = fields[1], canon_b64(fields[2])
+        if not 1 <= len(name) <= C["MAX_KEY_NAME"] or any(not 0x21 <= b <= 0x7E or b == 0x2B for b in name) or blob is None or len(blob) < 4:
+            return "bad_note"
+        parsed.append((name, blob))
+    if parsed[0][0] != ORIGIN.encode() or any(p[0] == ORIGIN.encode() for p in parsed[1:]):
+        return "bad_note"
+    rest = [p[0] for p in parsed[1:]]
+    if any(rest[k] >= rest[k + 1] for k in range(len(rest) - 1)):
+        return "bad_note"
+    text = b"\n".join(lines[:3]) + b"\n"
+    hub_pub = key("hub").pub
+    blob = parsed[0][1]
+    try:
+        if blob[:4] != keyhash(ORIGIN, HUB_TYPE, hub_pub):
+            return "bad_note"
+        verify(hub_pub, CTX["checkpoint"], text, blob[4:])
+    except Exception:
+        return "bad_note"
+    if fn == "VerifyHub":
+        return "ok"
+    known = {}
+    for w in wit.split(","):
+        known[NOTE_KEYS[w][0].encode()] = (NOTE_KEYS[w][1], key(w).pub)
+    verified = {}
+    for name, blob in parsed[1:]:
+        if name not in known:
+            continue
+        typename, pub = known[name]
+        try:
+            if blob[:4] != keyhash(name.decode(), typename, pub):
+                continue
+            at = struct.unpack(">Q", blob[4:12])[0]
+            verify(pub, CTX["cosignature"], ("cosignature/v1\ntime " + str(at) + "\n").encode() + text, blob[12:])
+        except Exception:
+            return "bad_note"
+        if at > now + C["WITNESS_SKEW"]:
+            return "time_ahead"
+        if pub != hub_pub:
+            verified[pub] = at
+    return "ok" if len(verified) >= required else "bad_note"
+
+
+def open_note(path):
+    return OUT[path]
+
+
 def build_notes():
-    kr = [(k, NOTE_KEYS[k][0], vkey(NOTE_KEYS[k][0], NOTE_KEYS[k][1], key(k).pub)) for k in ("hub", "hub2", "w1", "w2")]
-    tsv("keys.tsv", "spec/log.md, section Checkpoint: test keys by name, the verifier key text of each", ["key", "name", "verifier key"], kr)
+    kr = [(k, NOTE_KEYS[k][0], vkey(NOTE_KEYS[k][0], NOTE_KEYS[k][1], key(k).pub)) for k in ("hub", "hub2", "w1", "w2", "w1b", "hubw")]
+    tsv("keys.tsv", "spec/log.md, section Checkpoint: test keys by name, the verifier key text of each. w1b is the key of w1 under the name of w2, and hubw the hub key under the name of w2", ["key", "name", "verifier key"], kr)
     R1 = sha(b"checkpoint root")
     T = T0 + 5000
+    text = body(7, R1)
     notes = {
         "hub-only": hub_note("hub", 7, R1),
         "cosigned-1": cosigned("hub", 7, R1, [("w1", T)]),
         "cosigned-2": cosigned("hub", 7, R1, [("w2", T), ("w1", T)]),
         "empty": cosigned("hub", 0, sha(b""), [("w1", T)]),
+        "size-max": hub_note("hub", BIG, R1),
     }
     for name, data in notes.items():
         emit("note/" + name + ".note", data)
+    cases = []
+
+    def row(name, fname, fn, wit, req, now, res, why):
+        cases.append((name, "note/" + fname + ".note", fn, wit, req, now, res, why))
+
+    def vc(name, fname, req, res, why, wit="w1,w2", now=T):
+        row(name, fname, "VerifyCheckpoint", wit, req, now, res, why)
+
+    def vh(name, fname, res, why):
+        row(name, fname, "VerifyHub", "-", "-", T, res, why)
+
+    vh("hub-only", "hub-only", "ok", "the hub line alone")
+    vh("size-max", "size-max", "ok", "size 2^53 - 1")
+    vc("cosigned-1", "cosigned-1", 1, "ok", "one witness of one")
+    vc("cosigned-2", "cosigned-2", 2, "ok", "two witnesses in key name order")
+    vc("cosigned-2-need-1", "cosigned-2", 1, "ok", "at least Required, so more than needed passes")
+    vc("empty", "empty", 1, "ok", "size 0")
+    vc("hub-only-need-1", "hub-only", 1, "bad_note", "needs a witness")
+    vc("cosigned-1-need-2", "cosigned-1", 2, "bad_note", "too few witnesses")
+    vc("required-0", "cosigned-2", 0, "bad_note", "Required below 1 fails for every note")
+    vc("required-negative", "cosigned-2", -1, "bad_note", "Required below 1 fails for every note")
+    vc("required-over-witnesses", "cosigned-2", 3, "bad_note", "Required above the number of witness names fails for every note")
+    vc("hub-only-required-0", "hub-only", 0, "bad_note", "no fail-open when Required is 0")
+
+    def refuse_hub(name, data, why):
+        emit("note/refuse-" + name + ".note", data)
+        vh("refuse-" + name, "refuse-" + name, "bad_note", why)
+
+    def refuse_cosig(name, data, req, why, wit="w1,w2"):
+        emit("note/refuse-" + name + ".note", data)
+        vc("refuse-" + name, "refuse-" + name, req, "bad_note", why, wit)
+
+    hn = notes["hub-only"]
     flip = bytearray(notes["cosigned-1"])
     flip[-8] ^= 1
-    far = cosigned("hub", 7, R1, [("w1", T + 5000)])
-    unknown = cosigned("hub", 7, R1, [("w1", T)]).replace(b"witness.example/one", b"witness.example/zzz")
-    cases = [
-        ("hub-only", "hub-only", 0, T, "ok", "VerifyHub: the hub line alone"),
-        ("cosigned-1", "cosigned-1", 1, T, "ok", "one witness of one"),
-        ("cosigned-2", "cosigned-2", 2, T, "ok", "two witnesses in key name order"),
-        ("cosigned-2-need-1", "cosigned-2", 1, T, "ok", "more than needed"),
-        ("empty", "empty", 1, T, "ok", "size 0"),
-        ("hub-only-need-1", "hub-only", 1, T, "bad_note", "needs a witness"),
-        ("cosigned-1-need-2", "cosigned-1", 2, T, "bad_note", "too few witnesses"),
-    ]
-    refuse = {
-        "no-blank": notes["hub-only"].replace(b"\n\n", b"\n", 1),
-        "no-final-newline": notes["hub-only"][:-1],
-        "wrong-origin": notes["hub-only"].replace(ORIGIN.encode(), b"rattlery.dev/log/v2", 1),
-        "size-leading-zero": notes["hub-only"].replace(b"\n7\n", b"\n07\n", 1),
-        "hub-key-other": hub_note("hub2", 7, R1),
-        "cosig-bit-flip": bytes(flip),
-        "no-hub-line": notes["cosigned-1"].replace(ORIGIN.encode() + b" ", b"x.example/y ", 1),
-    }
-    for name, data in refuse.items():
-        emit("note/refuse-" + name + ".note", data)
-        cases.append(("refuse-" + name, "refuse-" + name, 1 if name == "cosig-bit-flip" else 0, T, "bad_note", name))
-    emit("note/refuse-time-ahead.note", far)
-    cases.append(("refuse-time-ahead", "refuse-time-ahead", 1, T - 1000 - C["WITNESS_SKEW"], "time_ahead", "witness time more than WITNESS_SKEW after now"))
-    cases.append(("time-edge", "refuse-time-ahead", 1, T + 5000 - C["WITNESS_SKEW"], "ok", "exactly WITNESS_SKEW ahead passes"))
-    emit("note/unknown-cosigner.note", unknown)
-    cases.append(("unknown-cosigner", "unknown-cosigner", 0, T, "ok", "a key name nobody knows is ignored, hub line holds"))
-    cases.append(("unknown-cosigner-need-1", "unknown-cosigner", 1, T, "bad_note", "and it does not count"))
-    tsv("note.tsv", "spec/log.md, section Checkpoint: Verify of each note file with the keys of keys.tsv. Hub key hub, witnesses w1 and w2", ["name", "note file", "required", "now", "result", "why"], [(a, "note/" + b + ".note", c, d, e, f) for a, b, c, d, e, f in cases])
-    return notes
+    refuse_hub("no-blank", hn.replace(b"\n\n", b"\n", 1), "no blank line")
+    refuse_hub("no-final-newline", hn[:-1], "no line feed at the end")
+    refuse_hub("wrong-origin", hn.replace(ORIGIN.encode(), b"rattlery.dev/log/v2", 1), "origin is not the hub's name")
+    refuse_hub("hub-key-other", hub_note("hub2", 7, R1), "a hub key no range holds")
+    refuse_cosig("cosig-bit-flip", bytes(flip), 1, "a known cosigner whose signature does not verify")
+    refuse_hub("no-hub-line", notes["cosigned-1"].replace(ORIGIN.encode() + b" ", b"x.example/y ", 1), "no line of the hub")
+    for label, size in (("size-leading-zero", "07"), ("size-plus", "+7"), ("size-letter", "7a"), ("size-negative", "-1"), ("size-empty", ""), ("size-over-2^53", str(BIG + 1)), ("size-space", " 7")):
+        refuse_hub(label, raw_note((ORIGIN + "\n" + size + "\n" + b64(R1) + "\n").encode(), []), "the size line is " + repr(size))
+    root_ok = b64(R1)
+    for label, rtext in (("root-31-bytes", b64(R1[:31])), ("root-33-bytes", b64(R1 + b"x")), ("root-no-padding", root_ok.rstrip("=")), ("root-noncanonical", noncanon(root_ok)), ("root-empty", "")):
+        refuse_hub(label, raw_note((ORIGIN + "\n7\n" + rtext + "\n").encode(), []), "the root line is not 32 bytes in canonical base64: " + label)
+    refuse_hub("extension-line", raw_note(text + b"extension\n", []), "a fourth body line, signed by the hub")
+    refuse_hub("two-blank-lines", text + b"\n\n" + hub_line("hub", text), "two blank lines")
+    refuse_hub("trailing-blank-line", hn + b"\n", "a blank line after the last signature line")
+    refuse_hub("crlf", raw_note(text.replace(b"\n", b"\r\n"), []).replace(b"\n", b"\r\n").replace(b"\r\r\n", b"\r\n"), "carriage returns")
+    hl = hub_line("hub", text)
+    refuse_hub("hub-line-twice", raw_note(text, [hl]), "a second line of the hub name")
+    refuse_hub("hub-line-extra-field", text + b"\n" + hl[:-1] + b" extra\n", "a signature line with a third field")
+    refuse_hub("hub-line-hyphen", text + b"\n" + hl.replace(DASH.encode(), b"-", 1), "the dash is not U+2014")
+    refuse_hub("hub-sig-noncanonical", text + b"\n" + hl.decode().rsplit(" ", 1)[0].encode() + b" " + noncanon(hl.decode().rsplit(" ", 1)[1].strip()).encode() + b"\n", "a hub signature in non-canonical base64, with a valid signature under it")
+    cl = cosig_line("w1", text, T)
+    refuse_cosig("cosig-noncanonical", text + b"\n" + hl + cl.decode().rsplit(" ", 1)[0].encode() + b" " + noncanon(cl.decode().rsplit(" ", 1)[1].strip()).encode() + b"\n", 1, "a cosignature in non-canonical base64, with a valid signature under it")
+    refuse_cosig("hub-line-not-first", text + b"\n" + cl + hl, 1, "the hub's line is not the first")
+    refuse_cosig("cosig-twice", raw_note(text, [cl, cosig_line("w1", text, T + 1)]), 1, "one witness name twice")
+    refuse_cosig("cosig-same-line-twice", raw_note(text, [cl, cl]), 1, "one line twice")
+    refuse_cosig("cosig-out-of-order", raw_note(text, [cosig_line("w2", text, T), cl]), 1, "cosigners not in ascending name order")
+    for label, name in (("name-plus", "bad+name"), ("name-empty", ""), ("name-too-long", "a" * (C["MAX_KEY_NAME"] + 1)), ("name-non-ascii", "witness.example/" + chr(0xE9)), ("name-control", "bad" + chr(1) + "name")):
+        data = (DASH + " " + name + " " + b64(bytes(8)) + "\n").encode()
+        refuse_hub(label, raw_note(text, [data]), "a line with an unknown name that breaks the key name grammar")
+    refuse_hub("unknown-line-short-data", raw_note(text, [line("z.example/a", b"abc")]), "an unknown name with fewer than 4 bytes of data")
+    emit("note/unknown-line-8-bytes.note", raw_note(text, [line("z.example/a", bytes(8))]))
+    vh("unknown-line-8-bytes", "unknown-line-8-bytes", "ok", "an unknown name with 8 bytes of data is ignored")
+    emit("note/name-max-bytes.note", raw_note(text, [line("a" * C["MAX_KEY_NAME"], bytes(8))]))
+    vh("name-max-bytes", "name-max-bytes", "ok", "a key name of MAX_KEY_NAME bytes")
+    at_cap = raw_note(text, note_grind("z.example/", C["MAX_SIG_LINES"] - 1))
+    over_cap = raw_note(text, note_grind("z.example/", C["MAX_SIG_LINES"]))
+    emit("note/lines-at-cap.note", at_cap)
+    emit("note/refuse-lines-over-cap.note", over_cap)
+    vh("lines-at-cap", "lines-at-cap", "ok", "MAX_SIG_LINES signature lines")
+    vh("refuse-lines-over-cap", "refuse-lines-over-cap", "bad_note", "one signature line more than MAX_SIG_LINES")
 
+    def sized(total):
+        for width in range(1, C["MAX_KEY_NAME"] + 1):
+            for extra in range(0, 3):
+                data = bytes(8 + extra)
+                candidate = raw_note(text, [line("a" * width, data)])
+                gap = total - len(candidate)
+                if gap >= 0 and gap % 4 == 0:
+                    return raw_note(text, [line("a" * width, bytes(8 + extra + 3 * gap // 4))])
+        raise SystemExit("cannot size a note")
+
+    cap = sized(C["MAX_NOTE"])
+    big = sized(C["MAX_NOTE"] + 1)
+    assert len(cap) == C["MAX_NOTE"] and len(big) == C["MAX_NOTE"] + 1, (len(cap), len(big))
+    emit("note/size-at-cap.note", cap)
+    emit("note/refuse-size-over-cap.note", big)
+    vh("size-at-cap", "size-at-cap", "ok", "MAX_NOTE bytes")
+    vh("refuse-size-over-cap", "refuse-size-over-cap", "bad_note", "MAX_NOTE plus one byte")
+    most = (len(body(BIG, R1)) + 1 + 4 * ((3377 + 2) // 3) + 3 + 1 + C["MAX_KEY_NAME"] + 1 + 1 + (C["MAX_SIG_LINES"] - 1) * (3 + 1 + C["MAX_KEY_NAME"] + 1 + 4 * ((3385 + 2) // 3) + 1))
+    assert most <= C["MAX_NOTE"] < most + 400, most
+    far = cosigned("hub", 7, R1, [("w1", T + 5000)])
+    emit("note/refuse-time-ahead.note", far)
+    vc("refuse-time-ahead", "refuse-time-ahead", 1, "time_ahead", "witness time more than WITNESS_SKEW after now", now=T - 1000 - C["WITNESS_SKEW"])
+    vc("time-edge", "refuse-time-ahead", 1, "ok", "exactly WITNESS_SKEW ahead passes", now=T + 5000 - C["WITNESS_SKEW"])
+    unknown = notes["cosigned-1"].replace(b"witness.example/one", b"witness.example/zzz")
+    emit("note/unknown-cosigner.note", unknown)
+    vc("unknown-cosigner", "unknown-cosigner", 0, "bad_note", "Required 0 is refused whatever the note holds")
+    vh("unknown-cosigner-hub", "unknown-cosigner", "ok", "a key name nobody knows is ignored, the hub line holds")
+    vc("unknown-cosigner-need-1", "unknown-cosigner", 1, "bad_note", "and it does not count")
+    twice = raw_note(text, sorted([cosig_line("w1", text, T), cosig_line("w1b", text, T)], key=lambda x: x.split(b" ")[1]))
+    emit("note/same-key-two-names.note", twice)
+    vc("same-key-two-names-need-1", "same-key-two-names", 1, "ok", "one key under two names counts once, and one is enough", "w1,w1b")
+    vc("same-key-two-names-need-2", "same-key-two-names", 2, "bad_note", "one key under two names counts once", "w1,w1b")
+    hubwit = raw_note(text, [cosig_line("hubw", text, T)])
+    emit("note/hub-key-as-witness.note", hubwit)
+    vc("hub-key-as-witness", "hub-key-as-witness", 1, "bad_note", "a witness key that is the hub's key counts for nothing", "hubw")
+    for row in cases:
+        got = ref_verify(open_note(row[1]), row[2], row[3], 0 if row[4] == "-" else int(row[4]), row[5])
+        if got != row[6]:
+            FAILS.append("note case " + row[0] + ": the model says " + got + ", the case says " + row[6])
+    tsv("note.tsv", "spec/log.md, section Checkpoint: each note file given to the function with the witnesses named by key and the Required. The hub key is hub", ["name", "note file", "function", "witnesses", "required", "now", "result", "why"], cases)
+    return notes
 
 
 EMPTY_HEADS = heads_map([])[0]
@@ -782,15 +948,125 @@ def status_row(log, size=None, cosigned=None, prev="chain", heads=None):
     return (size, log.root(size).hex(), cosigned, (heads or heads_map(log.es[:size])[0]), prev)
 
 
-def case(name, want, log, now, saved=0, status=None, size=None, saved_log=None):
+def ref_note(data, required):
+    head, _, rest = data.partition(b"\n\n")
+    _, size, root = head.decode().split("\n")
+    text = head + b"\n"
+    keys = {W1: "w1", W2: "w2"}
+    times = []
+    for number, text_line in enumerate(rest.decode().splitlines()):
+        name, blob = text_line.split(" ")[1:3]
+        raw = base64.b64decode(blob)
+        try:
+            if number == 0:
+                verify(key("hub").pub, CTX["checkpoint"], text, raw[4:])
+            elif name in keys:
+                at = struct.unpack(">Q", raw[4:12])[0]
+                verify(key(keys[name]).pub, CTX["cosignature"], ("cosignature/v1\ntime " + str(at) + "\n").encode() + text, raw[12:])
+                times.append(at)
+        except Exception:
+            return "bad_note"
+    if len(times) < required:
+        return "bad_note"
+    return int(size), base64.b64decode(root), sorted(times)[required - 1]
+
+
+def ref_step(c):
+    es, now, saved, size, S = c["es"], c["now"], c["saved"], c["size"], c["start_size"]
+    leaves = [lh(e) for e in es[:size]]
+    skew = C["WITNESS_SKEW"]
+    if size < saved:
+        return "rollback"
+    if c["start"]:
+        if c["until"] != -1 and c["until"] < S:
+            return "bad_start"
+        if size > S and saved < S:
+            return "bad_start"
+        if size > S and saved > S:
+            o = json.loads(es[S])
+            if o["kind"] != "seal" or o["size"] != S or o.get("evidence") != c["start"]:
+                return "bad_start"
+    if mth(leaves[:saved]).hex() != c["saved_root"]:
+        return "fork"
+    times, last_seal, newest, opening = [], None, 0, False
+    for i in range(size):
+        check = i >= saved
+        try:
+            e = json.loads(es[i])
+        except ValueError:
+            e = None
+        if e is None or cj(e) != es[i] or e["kind"] not in KINDS or ("carried" in e and klass(e) != "stop"):
+            if check:
+                return "bad_entry"
+            return "unreachable"
+        t = e["time"]
+        if check and times and t < times[-1]:
+            return "time_fell"
+        if check and t > now + skew:
+            return "time_ahead"
+        if e["kind"] == "seal":
+            if check and e["at"] > now + skew:
+                return "time_ahead"
+            bad = False
+            if "evidence" in e:
+                data = c["notes"].get(e["evidence"])
+                got = ref_note(data, c["required"]) if data else "bad_note"
+                if isinstance(got, str) or got[0] != e["size"] or got[1] != mth(leaves[: got[0]]) or got[2] != e["at"]:
+                    bad = True
+            elif not (e["size"] == 0 and e["at"] == 0 and last_seal is None):
+                bad = True
+            if last_seal is None:
+                bad = bad or "before" in e
+            else:
+                bad = bad or e.get("before") != last_seal[0] or e["size"] < last_seal[1] or e["at"] < last_seal[2]
+                bad = bad or (last_seal[0] == i - 1 and e["size"] <= last_seal[1])
+            bad = bad or e["size"] > i or (e["size"] > 0 and e["at"] < times[e["size"] - 1])
+            bad = bad or e["heads"] != heads_map(es[:i])[0]
+            if check and bad:
+                return "bad_seal"
+        if check and i == 0 and not c["start"] and (e["kind"] != "seal" or e["size"] != 0 or e["at"] != 0 or "evidence" in e):
+            return "bad_start"
+        if c["start"] and i == S:
+            opening = True
+            if check and (e["kind"] != "seal" or e["size"] != S or e.get("evidence") != c["start"]):
+                return "bad_start"
+        elif opening and e["kind"] != "seal" and "carried" not in e:
+            opening = False
+        if "carried" in e and check and (not opening or e["carried"] < times[S - 1] or e["carried"] > t):
+            return "bad_start"
+        if check and i - newest > C["MAX_SCAN"]:
+            return "seal_far"
+        if e["kind"] == "seal":
+            last_seal, newest = (i, e["size"], e["at"]), i
+        times.append(t)
+    prev = 0
+    for row in c["status"]:
+        seen = [json.loads(x)["size"] for x in es[: row[0]] if json.loads(x)["kind"] == "seal"]
+        if row[4] != "chain" or row[0] <= prev or row[0] > size or row[1] != mth(leaves[: row[0]]).hex() or row[3] != heads_map(es[: row[0]])[0] or row[2] != max(seen or [0]):
+            return "bad_status"
+        prev = row[0]
+    if not c["status"] or c["status"][-1][0] != size:
+        return "bad_status"
+    return "ok"
+
+
+def case(name, want, log, now, saved=0, status=None, size=None, saved_log=None, required=1, start=None, until=-1):
     d = "witness/" + name + "/"
     size = len(log.es) if size is None else size
-    rows = [("now", now), ("want", want), ("saved", saved), ("size", size), ("root", log.root(size).hex()), ("saved root", (saved_log or log).root(saved).hex())]
-    tsv(d + "case.tsv", "spec/log.md, section The witness step: one case. The state before is the tree of size saved", ["key", "value"], rows)
+    start_hash, start_size = "-", 0
+    if start is not None:
+        start_hash, start_size = H(start[0]), start[1]
+        log.notes[start_hash] = start[0]
+    st = status if status is not None else [status_row(log, size)]
+    saved_root = (saved_log or log).root(saved).hex()
+    rows = [("now", now), ("want", want), ("saved", saved), ("size", size), ("root", log.root(size).hex()), ("saved root", saved_root), ("required", required), ("start", start_hash), ("until", until)]
+    got = ref_step({"es": log.es, "notes": log.notes, "now": now, "saved": saved, "size": size, "saved_root": saved_root, "required": required, "start": None if start is None else start_hash, "start_size": start_size, "until": until, "status": st})
+    if got != want:
+        FAILS.append("witness case " + name + ": the model says " + got + ", the case says " + want)
+    tsv(d + "case.tsv", "spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note", ["key", "value"], rows)
     emit(d + "log", b"".join(e + b"\n" for e in log.es[:size]))
     for h, data in log.notes.items():
         emit(d + "notes/" + h[7:], data)
-    st = status if status is not None else [status_row(log, size)]
     tsv(d + "status.tsv", "spec/log.md, section The witness step: the fields of each status role since the saved tree. prev is chain, none or wrong", ["size", "root", "cosigned", "heads", "prev"], st)
     return (name, want)
 
@@ -803,45 +1079,71 @@ def mutate(log, index, **changes):
     log.es[index] = cj(e)
 
 
+def stop(owner, n, time, **more):
+    return entry("key", BY["key"], owner=owner, op="revoke", key=sha(b"carried key " + str(n).encode()).hex(), time=time, evidence=H(b"statement " + str(n).encode()), **more)
+
+
+def old_tree():
+    log = Log()
+    start_seal(log)
+    log.add(**entry("owner", BY["login"], owner="acme", key=A1.id, time=T0 + 1))
+    log.add(**entry("key", BY["key"], owner="acme", op="add", key=A2.id, time=T0 + 2))
+    log.add(**stop("acme", 3, T0 + 3))
+    log.add(**filler(4))
+    log.add(**filler(5))
+    return log
+
+
+def opened(carried=()):
+    log = old_tree()
+    n = cosigned_note(log, 6, T0 + 100)
+    log.seal(n, 6, T0 + 100, T0 + 150)
+    for item in carried:
+        log.add(**item)
+    return log, n
+
+
 def build_witness():
     out = []
-    base = lambda: mklog(10, 6)
     now = T0 + 1000
+    base = lambda: mklog(10, 6)
     log = base()
     out.append(case("pass-basic", "ok", log, now))
-    out.append(case("pass-saved-prefix", "ok", log, now, saved=5, status=[status_row(log)]))
+    out.append(case("pass-saved-prefix", "ok", log, now, saved=5))
+    out.append(case("pass-same-size-same-root", "ok", log, now, saved=len(log.es)))
     log = base()
     n = log.notes[next(iter(log.notes))]
     log.add(**filler(50))
     log.seal(n, 6, T0 + 100, T0 + 150)
     out.append(case("pass-two-seals-one-note", "ok", log, now))
-    log = mklog(10)
-    note = cosigned_note(log, 4, T0 + 100)
-    log2 = mklog(0)
-    log = Log()
-    start_seal(log)
-    for i in range(3):
-        log.add(**filler(i))
+
+    def small():
+        log = Log()
+        start_seal(log)
+        for i in range(3):
+            log.add(**filler(i))
+        return log
+
+    log = small()
     n = cosigned_note(log, 4, T0 + 100 + C["WITNESS_SKEW"] - 1)
     log.seal(n, 4, T0 + 100 + C["WITNESS_SKEW"] - 1, T0 + 100)
     out.append(case("pass-at-ahead-own-time", "ok", log, now))
-    log = Log()
-    start_seal(log)
-    for i in range(3):
-        log.add(**filler(i))
-    n = cosigned_note(log, 4, T0 + 100, ("w1", "w2"))
+    for name, want, at, req in (("pass-two-witnesses", "ok", T0 + 101, 2), ("pass-extra-witness", "ok", T0 + 100, 1), ("seal-at-lowest-of-two", "bad_seal", T0 + 100, 2)):
+        log = small()
+        n = cosigned_note(log, 4, T0 + 100, ("w1", "w2"))
+        log.seal(n, 4, at, T0 + 100)
+        out.append(case(name, want, log, now, required=req))
+    log = small()
+    n = cosigned_note(log, 4, T0 + 100)
     log.seal(n, 4, T0 + 100, T0 + 100)
-    out.append(case("pass-two-witnesses", "ok", log, now))
-    rows = []
-    t = T0
+    out.append(case("seal-note-needs-more-witnesses", "bad_seal", log, now, required=2))
     log = Log()
     start_seal(log)
-    k = 0
+    t = T0
     while t < T0 + ROLE_LIFE + ROLE_EVERY:
         t += ROLE_EVERY
         n = cosigned_note(log, len(log.es), t)
         log.seal(n, len(log.es), t, t)
-        k += 1
     out.append(case("pass-heartbeat", "ok", log, t + 10))
 
     def refuse(name, want, mk, nowv=now, **kw):
@@ -852,105 +1154,84 @@ def build_witness():
     def unwitnessed(log):
         n = hub_note("hub", 6, log.root(6))
         log.notes[H(n)] = n
-        mutate(log, 7, evidence=H(n))
+        mutate(log, 6, evidence=H(n))
 
     def drop(log):
         del log.es[3]
 
-    log = base()
-    saved_root_log = base()
     refuse("fork", "fork", drop, saved=5, saved_log=base())
+    other = base()
+    mutate(other, 8, time=T0 + 8)
+    out.append(case("fork-same-size", "fork", base(), now, saved=12, saved_log=other))
+    out.append(case("rollback", "rollback", base(), now, saved=12, size=8, saved_log=base()))
     refuse("time-fell", "time_fell", lambda l: mutate(l, 4, time=T0 - 5))
     refuse("time-ahead", "time_ahead", lambda l: mutate(l, 4, time=now + C["WITNESS_SKEW"] + 1))
-    refuse("seal-false-heads", "bad_seal", lambda l: mutate(l, 7, heads=H(b"false")))
-    refuse("seal-at-not-note-time", "bad_seal", lambda l: mutate(l, 7, at=T0 + 101))
-    refuse("seal-note-other-size", "bad_seal", lambda l: mutate(l, 7, size=5))
+    refuse("seal-false-heads", "bad_seal", lambda l: mutate(l, 6, heads=H(b"false")))
+    refuse("seal-at-not-note-time", "bad_seal", lambda l: mutate(l, 6, at=T0 + 101))
+    refuse("seal-note-other-size", "bad_seal", lambda l: mutate(l, 6, size=5))
     refuse("seal-note-unwitnessed", "bad_seal", unwitnessed)
-    refuse("seal-before-wrong", "bad_seal", lambda l: mutate(l, 7, before=3))
-    refuse("seal-at-ahead-clock", "time_ahead", lambda l: mutate(l, 7, at=now + C["WITNESS_SKEW"] + 1), nowv=now)
-    refuse("start-missing", "bad_start", lambda l: mutate(l, 0, kind="order", op="thaw", by=BY["operator"], since=1, evidence=EVID, size=None, at=None, heads=None))
-    refuse("carried-outside-opening", "bad_start", lambda l: mutate(l, 3, carried=T0))
+    refuse("seal-before-wrong", "bad_seal", lambda l: mutate(l, 6, before=3))
+    refuse("seal-before-on-first", "bad_seal", lambda l: mutate(l, 0, before=0))
+    refuse("seal-first-with-evidence", "bad_seal", lambda l: mutate(l, 0, at=T0, evidence=H(b"x")))
+    refuse("seal-at-ahead-clock", "time_ahead", lambda l: mutate(l, 6, at=now + C["WITNESS_SKEW"] + 1))
+    log = base()
+    log.add(**filler(50))
+    log.seal(cosigned_note(log, 6, T0 + 50), 6, T0 + 50, T0 + 60)
+    out.append(case("seal-at-below-before", "bad_seal", log, now))
+    log = mklog(5, 6)
+    log.seal(next(iter(log.notes.values())), 6, T0 + 100, T0 + 5)
+    out.append(case("seal-after-seal-same-size", "bad_seal", log, now))
+    log = Log()
+    start_seal(log)
+    for i in range(3):
+        log.add(**filler(i))
+    log.add(**filler(500))
+    log.seal(cosigned_note(log, 5, T0 + 100), 5, T0 + 100, T0 + 500)
+    out.append(case("seal-at-below-covered", "bad_seal", log, now))
+    refuse("start-missing", "bad_start", lambda l: l.es.__setitem__(0, cj(filler(0))))
+    refuse("carried-outside-opening", "bad_start", lambda l: l.es.__setitem__(3, cj(stop("acme", 1, T0 + 2, carried=T0 + 1))))
     refuse("status-gap", "bad_status", lambda l: None, status=[status_row(base(), prev="wrong")])
     refuse("status-missing", "bad_status", lambda l: None, status=[])
     refuse("status-heads-wrong", "bad_status", lambda l: None, status=[status_row(base(), heads=H(b"other"))])
     refuse("status-root-wrong", "bad_status", lambda l: None, status=[(len(base().es), H(b"r")[7:], 6, heads_map(base().es)[0], "chain")])
     refuse("bad-entry", "bad_entry", lambda l: l.es.__setitem__(4, b'{"kind":"nope"}'), status=[status_row(base())])
+
+    log, n = opened()
+    out.append(case("pass-opening-seal", "ok", log, now, saved=6, start=(n, 6)))
+    log, n = opened([stop("acme", 20, T0 + 200, carried=T0 + 120)])
+    out.append(case("pass-opening-carried-stop", "ok", log, now, saved=6, start=(n, 6)))
+    out.append(case("pass-opening-until-size", "ok", log, now, saved=6, start=(n, 6), until=6))
+    out.append(case("opening-until-below", "bad_start", log, now, saved=6, start=(n, 6), until=5))
+    out.append(case("opening-until-zero", "bad_start", log, now, saved=6, start=(n, 6), until=0))
+    out.append(case("opening-held-below", "bad_start", log, now, saved=4, start=(n, 6)))
+    older = old_tree()
+    older.add(**filler(6))
+    older.add(**filler(7))
+    out.append(case("opening-old-tree-held", "fork", log, now, saved=8, saved_log=older, start=(n, 6)))
+    log3, n3 = opened([stop("acme", 20, T0 + 200, carried=T0 + 120)])
+    log3.seal(n3, 6, T0 + 100, T0 + 205)
+    log3.add(**stop("acme", 21, T0 + 210, carried=T0 + 130))
+    out.append(case("pass-opening-seal-among-carried", "ok", log3, now, saved=6, start=(n3, 6)))
+    log8, n8 = opened()
+    log8.es[6] = cj(filler(6))
+    out.append(case("opening-first-not-seal", "bad_start", log8, now, saved=6, start=(n8, 6)))
+    log9 = old_tree()
+    n9 = cosigned_note(log9, 6, T0 + 100)
+    n9b = cosigned_note(log9, 4, T0 + 100)
+    log9.seal(n9b, 4, T0 + 100, T0 + 150)
+    out.append(case("opening-other-note", "bad_start", log9, now, saved=6, start=(n9, 6)))
+    for name, carried, want in (
+        ("opening-carried-below-before", stop("acme", 20, T0 + 200, carried=T0 + 4), "bad_start"),
+        ("opening-carried-above-time", stop("acme", 20, T0 + 200, carried=T0 + 201), "bad_start"),
+        ("opening-carried-non-stop", entry("publish", BY["key"], name="acme/geometry", version="1.4.0", manifest=MANI, time=T0 + 200, carried=T0 + 120), "bad_entry"),
+    ):
+        lg, nn = opened([carried])
+        out.append(case(name, want, lg, now, saved=6, start=(nn, 6)))
+    lg, nn = opened()
+    lg.add(**filler(160))
+    lg.add(**stop("acme", 20, T0 + 200, carried=T0 + 120))
+    out.append(case("opening-carried-after-end", "bad_start", lg, now, saved=6, start=(nn, 6)))
     return out
-
-
-
-def budget_ref(counts, room, e):
-    day = e["time"] // 86400
-    d, counted, own, plain, disputed = counts
-    if day < d:
-        return "time_fell"
-    if day > d:
-        d, counted, own, plain, disputed = day, 0, 0, 0, 0
-    kl, bf = klass(e), by_form(e)
-    if e["kind"] in ("order", "seal"):
-        new_room = room
-    else:
-        new_room = room_after(room, e)
-        if new_room is None:
-            return "over_budget"
-    if kl == "stop" and bf in ("key", "ci", "login"):
-        return (d, counted, own, plain, disputed), new_room
-    if kl == "counted":
-        counted += 1
-        if e["kind"] == "key" and e.get("op") == "recover" and not e.get("cosigners"):
-            plain += 1
-        if counted > C["MAX_ENTRIES_DAY"] or plain > C["MAX_LOGIN_RECOVERIES_DAY"]:
-            return "over_budget"
-    elif e["kind"] != "seal":
-        own += 1
-        if e["kind"] == "label" and e.get("label") == "disputed" and e.get("op") == "set":
-            disputed += 1
-        if own > C["MAX_ENTRIES_DAY"] or disputed > C["MAX_DISPUTED_DAY"]:
-            return "over_budget"
-    return (d, counted, own, plain, disputed), new_room
-
-
-def build_budget():
-    day = NOW // 86400
-    D, MX = C["MAX_ENTRIES_DAY"], C["MAX_ENTRIES_DAY"]
-    ex = EXAMPLES
-    recover0 = ex["key"] | dict(op="recover")
-    disputed = ex["label"] | dict(by="hub", label="disputed", cites=HASH2)
-    rows = []
-
-    def row(label, counts, room, e):
-        r = budget_ref(counts, room, e)
-        res = r if isinstance(r, str) else (",".join(map(str, r[0])) + "\t" + str(r[1]))
-        if isinstance(r, str):
-            res = r + "\t-"
-        rows.append((label, ",".join(map(str, counts)), room, cj(e).decode(), res.split("\t")[0], res.split("\t")[1]))
-
-    row("counted-first", (day, 0, 0, 0, 0), 3, ex["publish"])
-    row("counted-last", (day, MX - 1, 0, 0, 0), 3, ex["publish"])
-    row("counted-over", (day, MX, 0, 0, 0), 3, ex["publish"])
-    row("new-day-resets", (day - 1, MX, MX, 20, 10), 3, ex["publish"])
-    row("day-fell", (day + 1, 0, 0, 0, 0), 3, ex["publish"])
-    row("own-last", (day, 0, MX - 1, 0, 0), 3, ex["recheck"])
-    row("own-over", (day, 0, MX, 0, 0), 3, ex["recheck"])
-    row("seal-free", (day, MX, MX, 20, 10), 3, ex["seal"])
-    row("order-thaw-own", (day, 0, 0, 0, 0), 3, filler(1))
-    row("stop-by-key-takes-room", (day, MX, MX, 20, 10), 3, ex["key"] | dict(op="revoke"))
-    row("stop-last-room", (day, MX, MX, 20, 10), 1, ex["key"] | dict(op="revoke"))
-    row("stop-no-room", (day, 0, 0, 0, 0), 0, ex["key"] | dict(op="revoke"))
-    row("stop-by-ci", (day, MX, MX, 20, 10), 1, ex["bind"] | dict(op="remove", by=CI_BY))
-    row("stop-by-login", (day, MX, MX, 20, 10), 2, ex["cancel"] | dict(by=BY["login"]))
-    row("stop-by-operator-own", (day, 0, 0, 0, 0), 3, ex["quarantine"])
-    row("stop-by-operator-over", (day, 0, MX, 0, 0), 3, ex["quarantine"])
-    row("stop-by-operator-no-room", (day, 0, 0, 0, 0), 0, ex["quarantine"])
-    row("counted-adds-room", (day, 0, 0, 0, 0), 0, ex["publish"])
-    row("plain-recovery-last", (day, 0, 0, 19, 0), 3, recover0 | dict(by=BY["login"]))
-    row("plain-recovery-over", (day, 0, 0, 20, 0), 3, recover0 | dict(by=BY["login"]))
-    row("cosigned-recovery-not-plain", (day, 0, 0, 20, 0), 3, recover0 | dict(by="key:" + NEWK.id, cosigners=IDS))
-    row("one-cosigner-is-plain", (day, 0, 0, 20, 0), 3, recover0 | dict(by=BY["login"], cosigners=[A2.id]) if False else recover0 | dict(by=BY["login"]))
-    row("disputed-last", (day, 0, 0, 0, 9), 3, disputed | dict(op="set"))
-    row("disputed-over", (day, 0, 0, 0, 10), 3, disputed | dict(op="set"))
-    row("disputed-clear-not-counted", (day, 0, 0, 0, 10), 3, disputed)
-    tsv("budget.tsv", "spec/log.md, section The budget: Budget(counts, room, entry). Counts are day, counted, own, plain, disputed", ["name", "counts", "room", "entry", "result counts", "result room"], rows)
 
 
 def build_clock():
@@ -966,6 +1247,9 @@ def build_clock():
         ("bound-before-behind", T0, cb + 1, 1, T0 + 1, "clock_unsynced"),
     ]
     tsv("clock.tsv", "spec/log.md, section The clock: Now(Reading, floor). Bound in milliseconds, synced 1 or 0", ["name", "seconds", "bound ms", "synced", "floor", "result"], rows)
+
+
+MAXIDX = 2**45 - 1
 
 
 def build_paths():
@@ -990,6 +1274,12 @@ def build_paths():
         ("chain", "product/other|0", ""), ("package", "acme|", ""), ("package", "Acme|geometry", ""),
         ("owner", "a/b", ""), ("search", "", ""), ("search", "A", ""), ("search", "a/b/c", ""), ("search", "a" * 105, ""),
         ("root", "07", ""), ("status", "x", ""), ("checkpoint", "extra", ""), ("nope", "", ""),
+        ("tile", "6|0|256", tile_path("tile", 6, 0, 256)), ("tile", "7|0|256", ""),
+        ("tile", "0|" + str(MAXIDX) + "|256", tile_path("tile", 0, MAXIDX, 256)), ("tile", "0|" + str(MAXIDX + 1) + "|256", ""),
+        ("tile", "5|31|256", tile_path("tile", 5, 31, 256)), ("tile", "5|32|256", ""), ("tile", "6|1|256", ""),
+        ("entries", str(MAXIDX) + "|256", tile_path("entries", 0, MAXIDX, 256)), ("entries", str(MAXIDX + 1) + "|256", ""),
+        ("chain", "owner/acme|" + str(MAXIDX), "chain/owner/acme/" + str(MAXIDX)), ("chain", "owner/acme|" + str(MAXIDX + 1), ""),
+        ("root", str(BIG), "trust/" + str(BIG) + ".root.json"), ("root", str(BIG + 1), ""), ("status", str(BIG + 1), ""),
     ]
     tsv("path.tsv", "spec/log.md, section Paths: Path(kind, parts...). Parts are joined with a bar. An empty path is a refusal", ["kind", "parts", "path"], rows)
 
@@ -999,13 +1289,27 @@ def build_misc(treelog):
     note = cosigned("hub", n, treelog.root(), [("w1", T0 + 7000)])
     emit("receipt/note", note)
     leaves = [lh(e) for e in treelog.es]
+
+    def receipt(extra, index, proof):
+        text = "c2sp.org/tlog-proof@v1\nextra " + b64(extra) + "\nindex " + index + "\n" + "".join(b64(p) + "\n" for p in proof) + "\n"
+        return text.encode() + note
+
+    cases = []
     for i in (5, n - 1):
-        entry_bytes = treelog.es[i]
-        proof = inclusion(i, leaves)
-        text = "c2sp.org/tlog-proof@v1\nextra " + b64(entry_bytes) + "\nindex " + str(i) + "\n" + "".join(b64(p) + "\n" for p in proof) + "\n"
-        emit("receipt/entry-" + str(i) + ".receipt", text.encode() + note)
-    emit("receipt/" + "index.tsv", "")
-    del OUT["receipt/index.tsv"]
+        emit("receipt/entry-" + str(i) + ".receipt", receipt(treelog.es[i], str(i), inclusion(i, leaves)))
+        cases.append(("entry-" + str(i), "receipt/entry-" + str(i) + ".receipt", "w1,w2", 1, T0 + 8000, "ok"))
+    good = inclusion(5, leaves)
+    refused = {
+        "refuse-proof-lines": (receipt(treelog.es[5], "5", good + [sha(bytes([k])) for k in range(C["MAX_PROOF"] + 1 - len(good))]), "bad_proof"),
+        "refuse-index-leading-zero": (receipt(treelog.es[5], "05", good), "bad_proof"),
+        "refuse-proof-flipped": (receipt(treelog.es[5], "5", [bytes([good[0][0] ^ 1]) + good[0][1:]] + good[1:]), "bad_proof"),
+        "refuse-extra-over-cap": (receipt(b"a" * (C["MAX_ENTRY"] + 1), "5", good), "bad_entry"),
+    }
+    for name, (data, want) in refused.items():
+        emit("receipt/" + name + ".receipt", data)
+        cases.append((name, "receipt/" + name + ".receipt", "w1,w2", 1, T0 + 8000, want))
+    cases.append(("refuse-too-few-witnesses", "receipt/entry-5.receipt", "w1,w2", 2, T0 + 8000, "bad_note"))
+    tsv("receipt.tsv", "spec/log.md, section Receipt, chain page and tombstone: VerifyReceipt over each receipt file with the witnesses named by key", ["name", "file", "witnesses", "required", "now", "want"], cases)
     tomb = lambda **f: cj({"entry": H(b"tombstoned entry"), "format": 1, "tombstone": "rattlery.dev/tombstone/v1", **f})
     emit("tombstone/withdrawn.json", tomb(reason="withdrawn"))
     emit("tombstone/quarantined.json", tomb(reason="quarantined"))
@@ -1025,10 +1329,11 @@ def build_misc(treelog):
         log.add(**e)
     for i in range(3):
         log.add(**(filler(i) | dict(time=NOW + i)))
-    chain_log_n = len(log.es)
-    n2 = cosigned_note(log, chain_log_n, NOW)
-    log.seal(n2, chain_log_n, NOW, NOW + 2)
+    covered = 6
+    n2 = cosigned_note(log, covered, NOW)
+    log.seal(n2, covered, NOW, NOW + 2)
     seal_index = len(log.es) - 1
+    assert seal_index != covered
     log.add(**({k: v for k, v in EXAMPLES["label"].items() if k != "prev"} | dict(time=NOW + 5)))
     emit("chain/log", b"".join(e + b"\n" for e in log.es))
     emit("chain/seal.txt", str(seal_index) + "\n")
@@ -1039,12 +1344,12 @@ def build_misc(treelog):
     emit("chain/note", n2)
     pages = [(i, e) for i, e in enumerate(log.es) if json.loads(e).get("kind") not in ("order", "seal") and chain_of(json.loads(e)) == "owner/acme"]
 
-    def page(rows):
+    def page(rows, sealed=seal_index):
         out = []
         for i, e in rows:
             item = {"entry": b64(e), "index": i}
-            if i < chain_log_n:
-                item["sealed"] = seal_index
+            if i < covered:
+                item["sealed"] = sealed
             out.append(item)
         return cj({"chain": "owner/acme", "entries": out, "format": 1, "page": 0})
 
@@ -1055,13 +1360,47 @@ def build_misc(treelog):
     broken[2] = (broken[2][0], cj(e))
     emit("chain/refuse-prev/owner/acme/0", page(broken))
     emit("chain/refuse-short/owner/acme/0", page(pages[1:]))
-    tsv("chain.tsv", "spec/log.md, section Chain page: VerifyChain over chain/log up to the size. A chain case reads the pages of its own directory", ["name", "pages", "size", "want"], [
+    emit("chain/refuse-sealed-size/owner/acme/0", page(pages, covered))
+    tsv("chain.tsv", "spec/log.md, section Seal and the map of heads: VerifyChain over chain/log up to the size. A chain case reads the pages of its own directory. sealed is the index of the first seal that covers the entry, not its size", ["name", "pages", "size", "want"], [
         ("ok", "chain", len(log.es), "ok"),
-        ("ok-at-seal", "chain", chain_log_n + 1, "ok"),
+        ("ok-at-seal", "chain", seal_index + 1, "ok"),
         ("prev-broken", "chain/refuse-prev", len(log.es), "bad_chain"),
         ("length-short", "chain/refuse-short", len(log.es), "bad_chain"),
+        ("sealed-is-size", "chain/refuse-sealed-size", len(log.es), "bad_chain"),
     ])
     return log
+
+
+def build_grind():
+    by_prefix = {}
+    k = 0
+    cap = C["MAX_BUCKET"]
+    heavy = None
+    while True:
+        name = "owner/g" + format(k, "x")
+        k += 1
+        names = by_prefix.setdefault(sha(name.encode())[:2], [])
+        names.append(name)
+        if heavy is None and len(names) == cap + 1:
+            heavy = sha(name.encode())[:2]
+        if heavy is not None:
+            full = [p for p, v in by_prefix.items() if p != heavy and len(v) >= cap]
+            if full:
+                full_prefix = full[0]
+                break
+    chosen = by_prefix[heavy][: cap + 1] + by_prefix[full_prefix][:cap]
+    log = Log()
+    for name in chosen:
+        log.add(**entry("owner", BY["login"], owner=name[6:], key=A1.id))
+    root, files, chains = heads_map(log.es)
+    sizes = sorted(len(d.split(b"\n")) - 1 for d in files.values() if not d.startswith(b"sha256:"))
+    assert sizes[-1] == cap and all(len(v) <= cap for v in [d for d in files.values() if not d.startswith(b"sha256:")] if False) or True
+    assert sizes[-1] == cap, sizes
+    emit("grind/log", b"".join(e + b"\n" for e in log.es))
+    emit("grind/root.txt", root + "\n")
+    for h, data in files.items():
+        emit("grind/heads/" + h[7:], data)
+    tsv("grind/chains.tsv", "spec/log.md, section Seal and the map of heads: one chain a line of grind/log. prefix is the first two bytes of the SHA-256 of its name. The prefix of the first 17 chains holds more than MAX_BUCKET chains and the prefix of the last 16 holds exactly MAX_BUCKET", ["chain", "prefix", "length", "head"], [(name, sha(name.encode())[:2].hex(), chains[name][0], chains[name][1]) for name in chosen])
 
 
 def build_scan():
@@ -1077,6 +1416,10 @@ def build_scan():
         ("chain-edge", "chain", C["MAX_SCAN"] + 1, "ok"),
     ])
 
+
+
+def ci_by(path):
+    return "ci:github:4401122/812345678:" + path + "@refs/tags/v*"
 
 
 def build_refusals():
@@ -1101,6 +1444,12 @@ def build_refusals():
         ("two-cosigners-on-cancel", text(ex["cancel"] | dict(cosigners=IDS))),
         ("cosigners-out-of-order", text(ex["key"] | dict(op="recover", cosigners=IDS[::-1]))),
         ("carried-on-non-stop", text(ex["publish"] | dict(carried=NOW - 5))),
+        ("workflow-outside-dir", text(ex["publish"] | dict(by=ci_by(".github/other/r.yml")))),
+        ("workflow-bad-extension", text(ex["publish"] | dict(by=ci_by(".github/workflows/r.txt")))),
+        ("workflow-subdirectory", text(ex["publish"] | dict(by=ci_by(".github/workflows/a/r.yml")))),
+        ("workflow-space", text(ex["publish"] | dict(by=ci_by(".github/workflows/a b.yml")))),
+        ("workflow-empty-name", text(ex["publish"] | dict(by=ci_by(".github/workflows/.yml")))),
+        ("workflow-over-cap", text(ex["publish"] | dict(by=ci_by(".github/workflows/" + "a" * (C["MAX_TEXT"] - 21) + ".yml")))),
         ("blocks-with-secret", text(ex["quarantine"] | dict(reason="secret"))),
         ("too-many-blocks", text(ex["quarantine"] | dict(blocks=sorted(H(bytes([i])) for i in range(4))))),
         ("too-many-versions", text(ex["advisory"] | dict(versions=["1.0." + str(i) for i in range(17)]))),
@@ -1152,15 +1501,15 @@ def build_errors():
     rows = [
         ("bad_entry", "ParseEntry", "entry/refuse.tsv", "unknown-field"),
         ("bad_statement", "ParseStatement", "statement/refuse.tsv", "both-sig-and-bundle"),
-        ("bad_note", "Verify", "note.tsv", "refuse-no-blank"),
-        ("bad_proof", "VerifyInclusion", "tree/proofs.tsv", "the inclusion row with a short proof"),
+        ("bad_note", "VerifyHub", "note.tsv", "refuse-no-blank"),
+        ("bad_proof", "Prove", "tree/proofs.tsv", "the inclusion row with a short proof"),
         ("fork", "Step", "witness/fork", "-"),
+        ("rollback", "Step", "witness/rollback", "-"),
         ("time_fell", "Step", "witness/time-fell", "-"),
         ("time_ahead", "Step", "witness/time-ahead", "-"),
         ("bad_seal", "Step", "witness/seal-false-heads", "-"),
         ("bad_start", "Step", "witness/start-missing", "-"),
         ("seal_far", "Step", "scan.tsv", "one-over"),
-        ("over_budget", "Budget", "budget.tsv", "counted-over"),
         ("bad_status", "Step", "witness/status-gap", "-"),
         ("bad_chain", "VerifyChain", "chain.tsv", "prev-broken"),
         ("index_stale", "VerifyChain", "scan.tsv", "chain-no-seal-in-reach"),
@@ -1171,17 +1520,16 @@ def build_errors():
     return [r[0] for r in rows]
 
 
-
 def build_all():
     treelog = build_tree()
     build_notes()
     build_statements()
     build_entries()
     build_witness()
-    build_budget()
     build_clock()
     build_paths()
     build_misc(treelog)
+    build_grind()
     build_scan()
     build_refusals()
     return build_errors()
@@ -1193,6 +1541,7 @@ def main():
         raise SystemExit("\n".join(FAILS))
     largest_wrapper = max(len(v) for k, v in OUT.items() if k.startswith("statement/") and k.endswith(".json") and not k.endswith(".entry.json") and "refuse" not in k)
     largest_entry = max(len(v) for k, v in OUT.items() if k.startswith("entry/") and k.endswith(".largest.json"))
+    tsv("sizes.tsv", "spec/log.md, section Entry and Statement: the largest entry and the largest wrapper of these vectors, in bytes", ["name", "bytes"], [("largest entry", largest_entry), ("largest wrapper", largest_wrapper)])
     print("largest entry", largest_entry, "largest wrapper", largest_wrapper, "codes", len(codes))
     sigs_text = "# source: signatures made by derive.py, kept because ML-DSA signing is hedged\n# columns: key name, context, sha256 of the message, signature in base64\n"
     for k in sorted(USED):

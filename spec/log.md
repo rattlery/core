@@ -49,15 +49,7 @@ type Checkpoint struct {
 }
 type Head struct {
     Length int64
-    Room   int64
     Hash   string
-}
-type Counts struct {
-    Day      int64
-    Counted  int
-    Own      int
-    Plain    int
-    Disputed int
 }
 type Tombstone struct {
     Entry  string
@@ -72,7 +64,6 @@ type WitnessState struct {
     SealSize int64
     SealAt   int64
     Heads    map[string]Head
-    Day      Counts
     Status   string
 }
 type TileReader interface {
@@ -104,7 +95,6 @@ func VerifyChain(chain string, c Checkpoint, f Fetcher) ([]Entry, error)
 func HeadsRoot(heads iter.Seq2[string, Head]) string
 func ParseTombstone(data []byte) (Tombstone, error)
 func Path(kind PathKind, parts ...string) string
-func Budget(day Counts, room int64, e Entry) (Counts, int64, error)
 
 type Witness struct {
     State     WitnessState
@@ -135,13 +125,13 @@ func Kernel() (Reading, error)
 func Now(r Reading, floor int64) (int64, error)
 ```
 
-- A hub or witness range is over tree sizes: the key signs a checkpoint of size n when From is at most n and n is below To. An operator, release or account key's range is over entry indexes in the same way. To is 0 while a range is open. Start is set only on a hub range that replaced another (A new hub key). Until is 0 when the root gives none.
-- Class is stop, own or counted. Counts.Day is the UTC day as whole days since 1970-01-01. PathKind has one value for each row of the path table.
+- A hub or witness range is over tree sizes: the key signs a checkpoint of size n when From is at most n and n is below To. An operator, release or account key's range is over entry indexes in the same way. To is 0 while a range is open. Start is set only on a hub range that replaced another (A new hub key). Until is -1 when the root gives none, and otherwise a log index at or above the size of the Start note.
+- Class is stop or other. PathKind has one value for each row of the path table.
 - Role is the role of a key in the trust bundle: account, operator, release or job. Verify records the role of the wrapper's key, and Entry refuses a statement that Verify has not accepted. Resume takes the bytes of the status role of the checkpoint's size, since nothing else tells it where that file is.
 - Statement.Entry is the one place that turns a statement into an entry. It gives every field but prev, with by from the signature that verified, or from tag when a login asked.
 - Parts is declared here and nowhere else. CIPublisher is the one builder of the publisher string.
-- Path is the one place that builds a path of the read API. Budget is the one rule for the counts of the log. Class is the one list of which entries stop something.
-- note builds and checks the bytes of signed notes from fixed-size fields. clock is the one reader of time. The key process links these two and no other part of translog.
+- Path is the one place that builds a path of the read API. Class is the one list of which entries stop something.
+- note builds and checks the bytes of signed notes from fixed-size fields. clock is the one reader of time. The hub links these two and no other part of translog.
 
 ## Hashing
 
@@ -177,11 +167,11 @@ Canonical JSON (canon) of at most MAX_ENTRY bytes. Every string is ASCII from 0x
 | Field | Set by | Meaning |
 | --- | --- | --- |
 | format, kind | The asker | 1, and one of the fourteen kinds |
-| carried | The signer | Only on a stop that is logged again after the hub key was replaced: the time of the entry it stands for |
-| time | The signer | Seconds. Never lower than the entry before |
-| evidence | The signer | The hash of the canonical bytes of the statement value that asked for it. For a seal, the hash of the cosigned note it cites. For any other hub entry, the hash of the entry's own canonical bytes without evidence, prev and time |
-| by | The signer, from the evidence it verified | Who asked |
-| prev | The signer | The Hash of the previous entry of the same chain. Absent on the first of a chain, and on order and seal |
+| carried | The hub | Only on a stop that is logged again after the hub key was replaced, and on nothing else: the time of the entry it stands for |
+| time | The hub | Seconds. Never lower than the entry before |
+| evidence | The hub | The hash of the canonical bytes of the statement value that asked for it. For a seal, the hash of the cosigned note it cites. For any other hub entry, the hash of the entry's own canonical bytes without evidence, prev and time |
+| by | The hub, from the evidence it verified | Who asked |
+| prev | The hub | The Hash of the previous entry of the same chain. Absent on the first of a chain, and on order and seal |
 
 There is no effect field. When a delayed entry counts is computed from a seal.
 
@@ -197,7 +187,7 @@ login:<tag>
 hub
 ```
 
-- A key id is 64 lowercase hex digits. A tag is a hash in the hash form. Ids are decimal without a leading zero. The workflow path is 1 to MAX_TEXT bytes of the characters a workflow path may hold.
+- A key id is 64 lowercase hex digits. A tag is a hash in the hash form. Ids are decimal without a leading zero. The workflow path is `.github/workflows/`, then 1 or more letters, digits, dots, underscores and hyphens, then `.yml` or `.yaml`, in 1 to MAX_TEXT bytes in all.
 - A publisher is the first or the second form, whole, so the by of a publish and the publisher string compare as bytes.
 - The tag of an owner is the tag in the by of its owner entry. An owner that the operator reserved has none, and no login can act on it.
 - ParseEntry checks the grammar of by and nothing about which kind may carry which form. That table belongs to the ledger contract.
@@ -239,8 +229,7 @@ Class reads the entry's bytes and nothing else. class.tsv holds one entry for ea
 | Class | Entries |
 | --- | --- |
 | stop | key revoke. bind remove. A cancel whose of is add, recover, unhold or rule. policy hold. policy recover with the value key. A label with set. quarantine. advisory. order freeze |
-| own | Any other entry whose by is hub, a job key, the operator key or the release key |
-| counted | Every other entry |
+| other | Every other entry |
 
 A stop ends a right, a wait or a file. A reader may act on one before the witness has seen it. Nothing else is ever treated so.
 
@@ -284,49 +273,60 @@ rattlery.dev/log/v1
 — <key name> <base64 of key hash, then signature>
 ```
 
-- The body is the three lines, each ending in a line feed. A note is the body, a blank line, and one or more signature lines. A signature line is U+2014, a space, the key name, a space, and the base64 of the line's bytes, then a line feed. No extension line exists.
-- The hub's key name is the origin. Its line holds the 4-byte key hash and the 3373-byte signature over the body, under the checkpoint context of hybrid.
-- A cosignature line holds the 4-byte key hash, an 8-byte big-endian time in seconds, and the 3373-byte signature. It is made over the bytes of the line cosignature/v1, a line feed, the line time and the decimal time, a line feed, and then the body, under the cosignature context of hybrid.
-- A cosigned note is the hub's line first and then the cosignature lines in ascending order of key name by bytes. Assemble builds it.
+Every rule below is strict, and a note that breaks one is bad_note.
+
+- The note is at most MAX_NOTE bytes. It holds no carriage return and ends in a line feed.
+- The body is exactly three lines: the origin, the size and the root. There is no extension line. A blank line follows, then 1 to MAX_SIG_LINES signature lines, and nothing after the last one, not even a blank line.
+- The size is decimal, with no sign and no leading zero, at most 2^53 - 1. The root is the base64 of exactly 32 bytes in the canonical form: padded, and a re-encoding gives the same text.
+- A signature line is U+2014, a space, a key name, a space, the base64 of the line's bytes in the canonical form, then a line feed. The bytes are at least 4. A key name is 1 to MAX_KEY_NAME bytes from 0x21 to 0x7E, without +. A line of another shape, or with a third field, is refused. This holds for the lines of keys nobody knows too.
+- The hub's line is the first line and the only one with the origin as its key name. It holds the 4-byte key hash and the 3373-byte signature over the body, under the checkpoint context of hybrid.
+- A cosignature line holds the 4-byte key hash, an 8-byte big-endian time in seconds, and the 3373-byte signature. The signature is over the line `cosignature/v1`, a line feed, the line `time <decimal>`, a line feed, and then the body, under the cosignature context of hybrid.
+- The cosignature lines follow in strictly ascending order of key name by bytes, so no name stands twice. Assemble builds a note that way.
 - The text form of a key is the key name, +, the key hash as 8 hex digits, +, and the base64 of the byte 0xff, the type name and the public key bytes. The key hash is the first 4 bytes of SHA-256 of the key name, a line feed, the byte 0xff, the type name and the public key. The type names are rattlery.dev/mldsa65-ed25519/v1 for the hub and rattlery.dev/cosignature-mldsa65-ed25519/v1 for a witness. ParseKey refuses any other type name. keys.tsv holds the test keys.
-- Where Rattlery differs from C2SP: the signature algorithm is the hybrid one and not Ed25519 or ML-DSA alone, the type bytes and names are Rattlery's own, and the cosignature message is the text form of C2SP signed under the hybrid contexts.
+
+Witnesses has Required, which must be at least 1 and at most the number of witness key names. Any other Required gives bad_note for every note, so a bad setting never lets a note pass. Witnesses are distinct by key: one key under two names counts once, and a witness key that equals the hub key counts for nothing.
 
 Verify order for VerifyCheckpoint, each step before the next:
 
-1. The note parses: the body, the blank line, at least one line, no extra bytes and a size with no leading zero. Failure is bad_note.
-2. The hub's line is present and verifies under a hub key whose range holds the size. Failure is bad_note.
-3. Each cosignature line whose key hash and name match a known witness key whose range holds the size is verified. A known key with a signature that does not verify is bad_note. A line of a key nobody knows is ignored.
-4. A verified cosignature with a time above now plus WITNESS_SKEW is time_ahead.
-5. Fewer than Required distinct witnesses is bad_note.
+1. Required is valid.
+2. The note parses by the rules above.
+3. The hub's line verifies under a hub key whose range holds the size.
+4. Each cosignature line whose key name and key hash match a known witness key whose range holds the size is verified. A known key with a signature that does not verify is bad_note. A line of a key nobody knows is ignored.
+5. A verified cosignature with a time above now plus WITNESS_SKEW is time_ahead.
+6. Fewer than Required distinct witnesses is bad_note. More than Required pass.
 
-VerifyHub does steps 1 and 2 only. note.tsv holds each note with the number of witnesses it needs and now.
+VerifyHub does steps 2 and 3 only. note.tsv holds each note with the function, the witnesses, Required and now.
 
 When a hub key is replaced at the cosigned size S, the old range ends at S + 1 and the new one starts there. So the checkpoint of size S stays valid under the old key.
+
+Where Rattlery differs from C2SP: the signature algorithm is the hybrid one and not Ed25519 or ML-DSA alone, the type bytes and names are Rattlery's own, the cosignature message is the C2SP text form signed under the hybrid contexts, the origin is the hub's key name, a note has no extension line and no blank line but the one, a receipt must hold its entry in the extra line, a tile has levels 0 to 6 only, and the C2SP forms for a cosigned subtree and for ML-DSA-44 are not used.
 
 ## Seal and the map of heads
 
 A seal tells a reader the head of a chain from the witnessed log, and carries the witness's time into the log.
 
-- heads is the root of a map from chain name to the chain's length, its room for stops and the Hash of its head, over every entry before the seal itself.
-- The map has two fixed levels of 256. A chain's bucket is the first two bytes of the SHA-256 of its name, the first byte for the root node and the second for the child. A bucket file has one line for each chain: the chain, a space, the length, a space, the room, a space, the Hash, a line feed. Lines are in bytewise order of the chain name. A node file has 256 lines, each the hash of one child in the hash form, in order of the byte. A bucket with no chain has no file, and its hash is the hash of zero bytes. A child node whose 256 hashes are all that one has no file, and its hash is the hash of the file of 256 such lines. Each file is named by the hash of its own bytes. heads is the hash of the root node's file, and with no chain at all it is the hash of a root node file whose 256 lines are all the hash of the empty child node.
-- The length of a chain is its number of entries, and its room is STOP_ROOM plus its counted entries less the stops of keys, publishers and logins taken from it (The budget).
-- size and at are the tree size and the time of one cosigned note, and evidence is the hash of that note's bytes. The note holds the hub's line and the cosignature lines of exactly Required witnesses, and at is the lowest of their times.
-- Before the first cosignature a seal has size 0, at 0, and no evidence. Its heads is the root of the empty map.
-- size and at are never below those of the seal before, and size is at most the seal's own index. Two seals may name one note.
+- heads is the root of a map from chain name to the chain's length and the Hash of its head, over every entry before the seal itself. The length of a chain is its number of entries.
+- The map is a radix tree on the SHA-256 of the chain name. A node file has 256 lines, each the hash of one child in the hash form, in the order of the next byte of that SHA-256. The root node reads byte 0 and a child of it reads byte 1, so the first two levels are always node files.
+- The child for a prefix of two bytes or more is a bucket file when at most MAX_BUCKET chains share that prefix. When more share it, it is a node file that reads the next byte, and so on. Two names cannot share the whole hash, so the tree ends. Grinding names into one prefix therefore never makes a file larger than MAX_BUCKET lines or a node of 256 lines.
+- A bucket file has one line for each chain: the chain, a space, the length, a space, the Hash, a line feed, in bytewise order of the chain name. A file below the second level is a node file when its first line starts with sha256: and a bucket file otherwise.
+- A bucket with no chain has no file, and its hash is the hash of zero bytes. A one-byte child with no chain has no file, and its hash is the hash of the file of 256 such empty hashes. Each file is named by the hash of its own bytes. heads is the hash of the root node's file, and with no chain at all it is the hash of a root file whose 256 lines are all the hash of the empty one-byte child.
+- size and at are the tree size and the time of one cosigned note, and evidence is the hash of that note's bytes. The note holds the hub's line and at least Required witnesses, and at is the Required-th lowest of their verified times. The lowest of several is wrong when Required is above 1.
+- The first entry of every log is the first seal. It has size 0, at 0, no evidence and no before, and its heads is the root of the empty map.
+- A later seal has evidence and a before, the log index of the seal before it. Its size and at are never below those of the seal before. Its size is at most its own index. Its at is at least the time of the entry at index size - 1, when size is above 0. A seal right after a seal has a higher size. Two seals may name one note.
 - A seal covers the entries below its size. A wait counts from the lower of at and the seal's own time. The first seal covering an entry is the one whose size is above the entry's index while the size of the seal its before names is not.
 - No tree holds more than MAX_SCAN entries after its newest seal. A seal comes after an entry that is not a seal, or has a higher size than the seal before.
-- A reader proves a chain against a checkpoint of size N with VerifyChain: take the newest seal below N and prove it, walk the map to the chain's line, read the chain's pages and check each prev link from the head back to the first entry and the length, then read the entries from the seal to N from the bundles, proved against the checkpoint, and append those that extend the chain. A source with no seal within MAX_SCAN entries of N is index_stale. A page that does not link or does not give the length is bad_chain.
-- The chain vectors are in chain/: the log, a note, the heads files, the pages, and chain.tsv for the cases.
+- A reader proves a chain against a checkpoint of size N with VerifyChain: take the newest seal below N and prove it, walk the map to the chain's line, read the chain's pages and check each prev link from the head back to the first entry and the length, then read the entries from the seal to N from the bundles, proved against the checkpoint, and append those that extend the chain. A source with no seal within MAX_SCAN entries of N is index_stale. A page that does not link, does not give the length or has a sealed that is not the log index of the first covering seal is bad_chain.
+- The chain vectors are in chain/: the log, a note, the heads files, the pages, and chain.tsv for the cases. The seal there stands at index 8 and covers a size of 6, so a page that gives the size as sealed is refused. grind/ holds a log of 33 chains: 17 whose hashes share their first two bytes, which split the bucket, and 16 that share theirs and fill one bucket. It has the heads files, the root and chains.tsv.
 
 ## Receipt, chain page and tombstone
 
-- A receipt is the C2SP tlog-proof: the line c2sp.org/tlog-proof@v1, the line extra and the base64 of the entry, the line index and the index, the proof hashes in base64 one to a line, a blank line, and then the cosigned note.
-- A chain page is canonical JSON: chain, entries (each with entry as base64, index, and sealed when a seal covers it), format 1 and page. A page holds PAGE_SIZE entries, and its name is Path with the chain and the page number. index and sealed are hints that a reader proves.
+- A receipt is the C2SP tlog-proof: the line c2sp.org/tlog-proof@v1, the line extra and the base64 of the entry, the line index and the index, the proof hashes in base64 one to a line, a blank line, and then the cosigned note. The index has no leading zero. The proof has at most MAX_PROOF lines, the cap of C2SP. A receipt that does not parse, or has more lines, is bad_proof. An extra that decodes to more than MAX_ENTRY bytes is bad_entry. The note is checked as VerifyCheckpoint does. receipt.tsv holds the cases.
+- A chain page is canonical JSON: chain, entries (each with entry as base64, index, and sealed when a seal covers it), format 1 and page. A page holds PAGE_SIZE entries, and its name is Path with the chain and the page number. index and sealed are hints that a reader proves. sealed is the log index of the first seal that covers the entry, not that seal's size.
 - A tombstone is canonical JSON with entry, format, reason, tombstone (the text rattlery.dev/tombstone/v1) and, for blocked only, index. reason is withdrawn, quarantined or blocked. ParseTombstone refuses anything else.
 
 ## Paths
 
-Path builds the path of a read file, with parts as decimal or text arguments, and gives the empty string for a part that does not fit. A hash part is 64 lowercase hex digits. A number is decimal without a leading zero.
+Path builds the path of a read file, with parts as decimal or text arguments, and gives the empty string for a part that does not fit. A hash part is 64 lowercase hex digits. A number is decimal without a leading zero and below 2^53.
 
 | Kind | Parts | Path |
 | --- | --- | --- |
@@ -346,46 +346,39 @@ Path builds the path of a read file, with parts as decimal or text arguments, an
 | search | prefix | `search/<prefix>.json` |
 
 - owner and name follow the manifest forms. The prefix is 1 to 104 bytes of a-z 0-9 and the hyphen with at most one slash.
-- path.tsv holds each kind and the refusals.
+- A tile has a level from 0 to 6. Its index is at most (2^53 - 1) shifted right by 8L + 8 for level L, so 2^45 - 1 on level 0, 31 on level 5 and 0 on level 6. An entry bundle index is at most 2^45 - 1, and so is a chain page number. A part outside its bound gives the empty string.
+- path.tsv holds each kind, the refusals and the edge of each bound.
 
 ## The clock
 
 - Kernel reads the kernel's clock with its own state: whether it holds the clock synchronised, and its bound on the error.
 - Now gives the time only when the kernel holds it synchronised, the bound is at most CLOCK_BOUND, and the time is not below the floor. Otherwise it gives clock_unsynced for the first two and clock_behind for the third, checked in that order.
-- The floor is the newest entry time the caller has cosigned or appended.
-
-## The budget
-
-Budget takes the day's counts, the room of the entry's chain and the entry. It gives the new counts and the new room, or over_budget. The day is the UTC day of the entry's time. An entry of a later day starts the counts from zero, and an entry of an earlier day is time_fell.
-
-- At most MAX_ENTRIES_DAY counted entries in a day. At most MAX_ENTRIES_DAY other entries in a day whose by is hub, a job key, the operator key or the release key, seals aside. A stop of hub or the operator key is in that count.
-- At most MAX_LOGIN_RECOVERIES_DAY recoveries with no cosigner, which count as counted ones as well, and at most MAX_DISPUTED_DAY disputed labels set by hub.
-- A stop that a key, a CI identity or a login asks meets no count of a day. It needs a room of at least 1 and takes one. A counted entry adds one to the room. Every other entry leaves it. order and seal have no chain, so no room.
-- A count of N accepts up to N entries, and the next is over_budget. No count is ever given back.
-- budget.tsv holds each rule. A row has the counts as day, counted, own, plain and disputed.
+- The floor is the newest time the caller itself produced: for a witness its last cosignature time, for the hub the time of the last entry it appended. An entry time or a seal's at that the caller only read never counts, since a hostile hub could set it ahead and freeze the witness.
 
 ## The witness step
 
-Step decides whether a witness may cosign. The hub runs it before it copies anything to a public store, and the audit runs it over the log. It is a function of the log, of files named by their hash and of the trust bundle.
+Step decides whether a witness may cosign. A witness runs it before it cosigns, and an audit runs it over the log. It is a function of the log, of files named by their hash and of the trust bundle.
 
 The checks run in this order, and the first to fail gives the code.
 
-1. The saved tree is a prefix of the new one: the root at the saved size equals the saved root. Otherwise fork.
-2. For each new entry in index order:
-   1. It parses. Otherwise bad_entry.
+1. The new tree is smaller than the saved one: rollback. The reader keeps its saved checkpoint.
+2. When the hub range has a Start of size S: an Until that is set and below S is bad_start. A saved size below S, with a new size above S, is bad_start, since the checker never held the size the range starts at. A saved size above S needs the entry at index S to be the opening seal (A new hub key): otherwise bad_start.
+3. The saved tree is a prefix of the new one: the root at the saved size equals the saved root. Otherwise fork. A new tree of the saved size with another root is fork too, and the same root is ok.
+4. For each new entry in index order:
+   1. It parses, and carried stands only on a stop. Otherwise bad_entry.
    2. Its time is not below the entry before: time_fell. Its time is at most Now plus WITNESS_SKEW: time_ahead.
    3. A seal's at is at most Now plus WITNESS_SKEW: time_ahead.
-   4. A seal's note is read by the hash in evidence and checked as VerifyCheckpoint does, with Required witnesses. Its size is the seal's size, its root the tree's root at that size, and its time at. The seal's size and at are not below the seal before, its before is the index of that seal, its size is at most its own index, and its heads is the root the checker computed over the entries before it. A seal right after a seal needs a higher size. Any failure is bad_seal.
-   5. carried is valid only in an opening. Otherwise bad_start. The first entry of a log with no saved tree is the seal with size 0, at 0 and no evidence, and of a range with a Start the seal of its Start. Otherwise bad_start.
-   6. Budget holds, and the chain's room is not spent: over_budget.
+   4. A seal's note is read by the hash in evidence and checked as VerifyCheckpoint does, with Required witnesses. Its size is the seal's size, its root the tree's root at that size, and its time at. The seal's size and at are not below the seal before, its before is the index of that seal, its size is at most its own index, its at is at least the time of the entry at index size - 1, and its heads is the root the checker computed over the entries before it. A seal right after a seal needs a higher size. The first seal has size 0, at 0, no evidence and no before. Any failure is bad_seal.
+   5. The first entry of a log with no saved tree is that first seal, and the entry at S of a range with a Start is the seal of its Start: evidence the Start note and size S. Otherwise bad_start.
+   6. carried is valid only in an opening, at least the time of the entry at index S - 1 and at most the entry's own time. Otherwise bad_start.
    7. The entries after the newest seal are at most MAX_SCAN. Otherwise seal_far.
-3. The status roles since the saved tree form one chain with no gap. The newest has the new size. Each one's root is the tree's root at its size and its heads is the map the checker computed itself at that size. A gap, a missing role of the new size, a wrong root or a wrong map is bad_status. A role that contradicts the tree proves the signer hid an entry.
+5. The status roles since the saved tree form one chain with no gap. The newest has the new size. Each one's root is the tree's root at its size and its heads is the map the checker computed itself at that size. A gap, a missing role of the new size, a wrong root or a wrong map is bad_status. A role that contradicts the tree proves the hub hid an entry.
 
 A role's bytes are the business of trust/role. The vectors hold the fields only: size, root, cosigned, heads and prev. prev is chain when the role names the hash of the role before, none when it names nothing and wrong when it names another. The harness builds the bytes with role.Build.
 
-Every witness case is a directory of `witness/<name>:` case.tsv with now, want, saved, size, root and saved root, log with one entry on each line up to size, `notes/<hex>` for each cosigned note by the hash of its bytes, and status.tsv. scan/log is the log of the scan cases, a seal and then only filler entries, and scan.tsv names the sizes.
+Every witness case is a directory of `witness/<name>`: case.tsv with now, want, saved, size, root, saved root, required, start and until (start is the hash of the Start note, or a hyphen, and until is -1 when unset), log with one entry on each line up to size, `notes/<hex>` for each cosigned note by the hash of its bytes, and status.tsv. scan/log is the log of the scan cases, a seal and then only filler entries, and scan.tsv names the sizes.
 
-The state of Resume equals the state of a replay to the same point. A replay starts at the first entry with an empty state. Resume starts at a seal, proves it, loads every chain's head from its map, counts the day from the entries of the seal's UTC day and takes up the status chain at the role it is given.
+The state of Resume equals the state of a replay to the same point. A replay starts at the first entry with an empty state. Resume starts at a seal, proves it, loads every chain's head from its map and takes up the status chain at the role it is given.
 
 ## A new hub key
 
@@ -395,28 +388,29 @@ A root that replaces the hub key closes the old range at S + 1 and gives the new
 - Right after it come the carried stops: every stop that a key, a publisher or a login asked and that stood above S in the old tree, in their old order, each built again from its evidence with a new time and prev, and with carried set to its old time. Seals may stand among them. The opening ends at the first entry that is neither a seal nor carried. carried is valid nowhere else.
 - carried is at least the time of the entry at index S - 1 and at most the entry's own time.
 - A stop that the ledger refuses on the chain as it stands at S is not carried. A stop at or above Until in the old tree, when Until is set, is not carried.
-- A carried stop meets no count and takes room as any stop does.
 - A checker accepts the opening only at the size it holds itself. A range that starts at another size is bad_start.
+
+The opening cases of the witness vectors use S = 6 over an old tree of six entries. They hold the opening seal alone, a valid carried stop, a seal among carried stops, an Until of -1 and of S, and the refusals for an Until below S or 0, a first entry that is not the seal, a seal of another note, a saved size below S, an old tree held above S, a carried below, above or after the opening and a carried on an entry that is no stop.
 
 ## Errors
 
-Closed, with one meaning each. errors.tsv holds a refusal for each.
+Closed, with one meaning each. errors.tsv holds a refusal for each, with the function that gives it.
 
 | Code | Meaning |
 | --- | --- |
 | bad_entry | Not an entry of format 1: size, canon, a field, a value or a by |
 | bad_statement | Not a statement of format 1, a signature that does not verify, or a life that does not hold |
-| bad_note | A note, a key or a signature line that does not parse or verify, or too few witnesses |
-| bad_proof | An inclusion or consistency proof that does not hold |
-| fork | A tree that does not extend the saved one |
-| time_fell | An entry time below the entry before, or a day below the day of the counts |
+| bad_note | A note, a key or a signature line that does not parse or verify, too few witnesses, or a Required that does not hold |
+| bad_proof | An inclusion or consistency proof that does not hold, or a receipt that does not parse |
+| fork | A tree that does not extend the saved one, or the saved size with another root |
+| rollback | A tree smaller than the saved one |
+| time_fell | An entry time below the entry before |
 | time_ahead | An entry time, a seal's at or a cosignature time more than WITNESS_SKEW ahead of the checker's clock |
 | bad_seal | A seal whose note does not verify, or whose size, at, before or heads is not what the note and the tree give |
-| bad_start | A first entry that is not the seal it must be, a range that starts at another size than the checker's own, or a carried outside an opening |
+| bad_start | A first entry that is not the seal it must be, a range that starts at another size than the checker's own, an Until below the size, or a carried outside an opening or out of its bounds |
 | seal_far | More than MAX_SCAN entries after the newest seal |
-| over_budget | A count of the day or a chain's room is spent |
 | bad_status | A status chain with a gap, no role of the checkpoint's size, or a role the tree contradicts |
-| bad_chain | A chain page, a prev link or a length that does not fit the map |
+| bad_chain | A chain page, a prev link, a sealed or a length that does not fit the map |
 | index_stale | No seal within MAX_SCAN entries of the checkpoint |
 | clock_unsynced | The kernel does not hold the clock synchronised, or its bound is above CLOCK_BOUND |
 | clock_behind | The time is below the floor |
@@ -425,7 +419,7 @@ Closed, with one meaning each. errors.tsv holds a refusal for each.
 
 | Path | Holds |
 | --- | --- |
-| constants.tsv | The constants this contract owns |
+| constants.tsv, sizes.tsv | The constants this contract owns, and the largest entry and wrapper of the vectors |
 | keys.tsv, sigs.tsv | The test keys' verifier texts, and the stored signatures |
 | `entry/<kind>.json`, `entry/<kind>.largest.json`, entry/refuse.tsv | An entry of each kind, the largest of each, and bytes ParseEntry refuses |
 | by.tsv, class.tsv | One by of each form, and one entry for each row of the class table |
@@ -433,17 +427,18 @@ Closed, with one meaning each. errors.tsv holds a refusal for each.
 | hash.tsv, entryhash.tsv | Leaf, node, empty root and Hash |
 | tree/ | The entries of a tree of 300, its tiles under tree/log, root.txt and proofs.tsv |
 | note/, note.tsv | Notes and the result of verifying each |
-| receipt/ | A receipt of two entries of the tree, with its note |
+| receipt/, receipt.tsv | A receipt of two entries of the tree with its note, and the refused receipts |
 | chain/, chain.tsv | A small log with its map files and pages, and the cases |
+| grind/ | A log of 33 chains that fill and split the buckets of the map |
 | tombstone/, tombstone.tsv | A tombstone of each reason, and bytes that are refused |
 | witness/, scan/, scan.tsv | The witness cases |
-| budget.tsv, clock.tsv, path.tsv, errors.tsv | One table each |
+| clock.tsv, path.tsv, errors.tsv | One table each |
 
 Every .tsv starts with a source line and a columns line. A refusal row names the code it gives.
 
 ## Constants
 
-The rows this contract owns. constants.tsv holds the same rows, with durations in seconds.
+The rows this contract owns. constants.tsv holds the same rows, with durations in seconds. These are format bounds that every program must agree on. Rate limits are the hub's own settings and are not here.
 
 | Name | Value | Meaning |
 | --- | --- | --- |
@@ -455,29 +450,55 @@ The rows this contract owns. constants.tsv holds the same rows, with durations i
 | WITNESS_SKEW | 600 s | How far ahead of the checker's clock a time may stand |
 | CLOCK_BOUND | 5 s | The largest error of a clock the kernel may report |
 | SEAL_GAP | 600 s | Time between two seals for a delayed entry |
-| SEAL_BOUND | 2048 | Entries after the newest seal before the signer logs another |
+| SEAL_BOUND | 2048 | Entries after the newest seal before the hub logs another |
 | MAX_SCAN | 4096 | Entries after the newest seal that no tree may exceed |
-| MAX_ENTRIES_DAY | 50000 | Entries of a class in one UTC day |
 | PAGE_SIZE | 256 | Entries in a chain page |
-| STOP_ROOM | 3 | Room for stops a chain starts with |
 | STATEMENT_LIFE | 3600 s | Life of a statement |
 | PUBLISH_LIFE | 86400 s | Life of a publish statement |
-| MAX_LOGIN_RECOVERIES_DAY | 20 | Recoveries with no cosigner in a day |
-| MAX_DISPUTED_DAY | 10 | Disputed labels in a day |
+| MAX_NOTE | 73728 | Bytes of a signed note |
+| MAX_SIG_LINES | 16 | Signature lines of a note, the hub's and the cosignatures |
+| MAX_KEY_NAME | 64 | Bytes of a key name |
+| MAX_PROOF | 63 | Hash lines of a receipt's proof |
+| MAX_BUCKET | 16 | Chains in a bucket file of the map of heads |
 
-It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSION of manifest.
+It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSION of manifest. The largest entry of the vectors is 1709 bytes and the largest wrapper without a bundle 16738, as sizes.tsv says, and both are below their caps.
+
+## Must be refused and must pass
+
+| Rule | Vector |
+| --- | --- |
+| A seal with an at below the seal before, below the covered entry, or that is not the Required-th time | witness/seal-at-below-before, seal-at-below-covered, seal-at-lowest-of-two |
+| A seal right after a seal with the same size, or whose before is wrong | witness/seal-after-seal-same-size, seal-before-wrong |
+| A first seal with evidence or a before | witness/seal-first-with-evidence, seal-before-on-first |
+| carried outside an opening, out of its bounds, or on no stop | witness/carried-outside-opening, opening-carried-below-before, opening-carried-above-time, opening-carried-after-end, opening-carried-non-stop |
+| A range whose first entry is not the Start seal, or that starts below the held size | witness/opening-first-not-seal, opening-other-note, opening-held-below |
+| An Until below S, and an Until of -1 and of S | witness/opening-until-below, opening-until-zero, pass-opening-until-size, pass-opening-carried-stop |
+| A tree smaller than the saved one, and one of the same size with another root | witness/rollback, fork-same-size |
+| Required of 0, below 0 or above the witnesses, and too few witnesses | note.tsv: required-0, required-negative, required-over-witnesses, cosigned-1-need-2 |
+| A note over MAX_NOTE or MAX_SIG_LINES, a duplicate hub or cosigner line, non-canonical base64, a bad key name, an extra body line, a bad size or root, CRLF | note.tsv refuse rows |
+| One key under two names, and the hub key as a witness | note.tsv: same-key-two-names-need-2, hub-key-as-witness |
+| A proof over MAX_PROOF lines, a leading zero in the index, an extra over MAX_ENTRY | receipt.tsv |
+| A bucket of more than MAX_BUCKET chains, and one of exactly that many | grind/ |
+| A tile level above 6, and an index past its bound | path.tsv |
+| A sealed that is the seal's size | chain.tsv: sealed-is-size |
+| A workflow path outside the directory, with another extension, a sub-directory or a space | entry/refuse.tsv |
+| A heartbeat log, many stops with no cosignature, more than MAX_SCAN reservations, two seals naming one note | witness/pass-heartbeat, pass-two-seals-one-note. The large cases are in the tests below |
 
 ## Tests that vectors cannot hold
 
 - A tree of more than 2 times SEAL_BOUND stops with no cosignature, and more than MAX_SCAN reservations before the first cosignature, pass the step. The files are too large for vectors.
-- A day over each budget at its real size, and a chain with one stop more than its room.
+- A chain set that splits the map of heads twice, so a node file stands at the third level.
+- A witness whose clock floor holds a read entry time of now plus WITNESS_SKEW: Now still gives the time, since only its own cosignatures count.
+- A proof of exactly MAX_PROOF lines, since no vector tree is deep enough.
 - The state of Resume equals the state of a replay, on a log built by the test.
-- A hub key range with a Start and its carried stops, a seal whose at is below the seal before, and a seal right after a seal with the same size.
-- derive.py checks the largest entry and statement against the constants.
+- derive.py checks the largest entry and statement against the constants, and holds a model of the witness step and of note parsing that agrees with every case.
 
 ## Decided here
 
-- A tile has width 256 and an entry bundle holds 256 entries. A proof has no length cap of its own: it must be consumed exactly.
+- A tile has width 256 and an entry bundle holds 256 entries. A proof has no length cap of its own beyond MAX_PROOF: it must be consumed exactly.
 - A recovery needs the Role of a key from a table, so Statement has Verify and Role, and Resume takes the status role bytes.
-- A note has no cap of its own beyond the hub's line and the witnesses' lines it holds.
+- A note is at most MAX_NOTE bytes, and every line and name has its own cap.
 - The first seal has size 0, at 0 and no evidence.
+- There are no day budgets in the log. The log checks format and order. The hub's rate limits are its own settings.
+- A tree smaller than the saved one is rollback, and the same size with another root is fork.
+- The map of heads splits a bucket of more than MAX_BUCKET chains by the next byte, so grinding names costs the attacker and nobody else.

@@ -1,0 +1,3 @@
+# source: spec/log.md, section The witness step: the fields of each status role since the saved tree. prev is chain, none or wrong
+# columns: size, root, cosigned, heads, prev
+6	a941d9b89fe63fdd8963ff4a8fe144f743e606180ac682a17f3f87367ce38c94	5	sha256:6eb83c2d4c0d8f7680de90633edb6259507d2c8181c8ae852c9622060cd7d956	chain

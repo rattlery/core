@@ -1,20 +1,65 @@
-# source: spec/log.md, section Checkpoint: Verify of each note file with the keys of keys.tsv. Hub key hub, witnesses w1 and w2
-# columns: name, note file, required, now, result, why
-hub-only	note/hub-only.note	0	1797816200	ok	VerifyHub: the hub line alone
-cosigned-1	note/cosigned-1.note	1	1797816200	ok	one witness of one
-cosigned-2	note/cosigned-2.note	2	1797816200	ok	two witnesses in key name order
-cosigned-2-need-1	note/cosigned-2.note	1	1797816200	ok	more than needed
-empty	note/empty.note	1	1797816200	ok	size 0
-hub-only-need-1	note/hub-only.note	1	1797816200	bad_note	needs a witness
-cosigned-1-need-2	note/cosigned-1.note	2	1797816200	bad_note	too few witnesses
-refuse-no-blank	note/refuse-no-blank.note	0	1797816200	bad_note	no-blank
-refuse-no-final-newline	note/refuse-no-final-newline.note	0	1797816200	bad_note	no-final-newline
-refuse-wrong-origin	note/refuse-wrong-origin.note	0	1797816200	bad_note	wrong-origin
-refuse-size-leading-zero	note/refuse-size-leading-zero.note	0	1797816200	bad_note	size-leading-zero
-refuse-hub-key-other	note/refuse-hub-key-other.note	0	1797816200	bad_note	hub-key-other
-refuse-cosig-bit-flip	note/refuse-cosig-bit-flip.note	1	1797816200	bad_note	cosig-bit-flip
-refuse-no-hub-line	note/refuse-no-hub-line.note	0	1797816200	bad_note	no-hub-line
-refuse-time-ahead	note/refuse-time-ahead.note	1	1797814600	time_ahead	witness time more than WITNESS_SKEW after now
-time-edge	note/refuse-time-ahead.note	1	1797820600	ok	exactly WITNESS_SKEW ahead passes
-unknown-cosigner	note/unknown-cosigner.note	0	1797816200	ok	a key name nobody knows is ignored, hub line holds
-unknown-cosigner-need-1	note/unknown-cosigner.note	1	1797816200	bad_note	and it does not count
+# source: spec/log.md, section Checkpoint: each note file given to the function with the witnesses named by key and the Required. The hub key is hub
+# columns: name, note file, function, witnesses, required, now, result, why
+hub-only	note/hub-only.note	VerifyHub	-	-	1797816200	ok	the hub line alone
+size-max	note/size-max.note	VerifyHub	-	-	1797816200	ok	size 2^53 - 1
+cosigned-1	note/cosigned-1.note	VerifyCheckpoint	w1,w2	1	1797816200	ok	one witness of one
+cosigned-2	note/cosigned-2.note	VerifyCheckpoint	w1,w2	2	1797816200	ok	two witnesses in key name order
+cosigned-2-need-1	note/cosigned-2.note	VerifyCheckpoint	w1,w2	1	1797816200	ok	at least Required, so more than needed passes
+empty	note/empty.note	VerifyCheckpoint	w1,w2	1	1797816200	ok	size 0
+hub-only-need-1	note/hub-only.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	needs a witness
+cosigned-1-need-2	note/cosigned-1.note	VerifyCheckpoint	w1,w2	2	1797816200	bad_note	too few witnesses
+required-0	note/cosigned-2.note	VerifyCheckpoint	w1,w2	0	1797816200	bad_note	Required below 1 fails for every note
+required-negative	note/cosigned-2.note	VerifyCheckpoint	w1,w2	-1	1797816200	bad_note	Required below 1 fails for every note
+required-over-witnesses	note/cosigned-2.note	VerifyCheckpoint	w1,w2	3	1797816200	bad_note	Required above the number of witness names fails for every note
+hub-only-required-0	note/hub-only.note	VerifyCheckpoint	w1,w2	0	1797816200	bad_note	no fail-open when Required is 0
+refuse-no-blank	note/refuse-no-blank.note	VerifyHub	-	-	1797816200	bad_note	no blank line
+refuse-no-final-newline	note/refuse-no-final-newline.note	VerifyHub	-	-	1797816200	bad_note	no line feed at the end
+refuse-wrong-origin	note/refuse-wrong-origin.note	VerifyHub	-	-	1797816200	bad_note	origin is not the hub's name
+refuse-hub-key-other	note/refuse-hub-key-other.note	VerifyHub	-	-	1797816200	bad_note	a hub key no range holds
+refuse-cosig-bit-flip	note/refuse-cosig-bit-flip.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	a known cosigner whose signature does not verify
+refuse-no-hub-line	note/refuse-no-hub-line.note	VerifyHub	-	-	1797816200	bad_note	no line of the hub
+refuse-size-leading-zero	note/refuse-size-leading-zero.note	VerifyHub	-	-	1797816200	bad_note	the size line is '07'
+refuse-size-plus	note/refuse-size-plus.note	VerifyHub	-	-	1797816200	bad_note	the size line is '+7'
+refuse-size-letter	note/refuse-size-letter.note	VerifyHub	-	-	1797816200	bad_note	the size line is '7a'
+refuse-size-negative	note/refuse-size-negative.note	VerifyHub	-	-	1797816200	bad_note	the size line is '-1'
+refuse-size-empty	note/refuse-size-empty.note	VerifyHub	-	-	1797816200	bad_note	the size line is ''
+refuse-size-over-2^53	note/refuse-size-over-2^53.note	VerifyHub	-	-	1797816200	bad_note	the size line is '9007199254740992'
+refuse-size-space	note/refuse-size-space.note	VerifyHub	-	-	1797816200	bad_note	the size line is ' 7'
+refuse-root-31-bytes	note/refuse-root-31-bytes.note	VerifyHub	-	-	1797816200	bad_note	the root line is not 32 bytes in canonical base64: root-31-bytes
+refuse-root-33-bytes	note/refuse-root-33-bytes.note	VerifyHub	-	-	1797816200	bad_note	the root line is not 32 bytes in canonical base64: root-33-bytes
+refuse-root-no-padding	note/refuse-root-no-padding.note	VerifyHub	-	-	1797816200	bad_note	the root line is not 32 bytes in canonical base64: root-no-padding
+refuse-root-noncanonical	note/refuse-root-noncanonical.note	VerifyHub	-	-	1797816200	bad_note	the root line is not 32 bytes in canonical base64: root-noncanonical
+refuse-root-empty	note/refuse-root-empty.note	VerifyHub	-	-	1797816200	bad_note	the root line is not 32 bytes in canonical base64: root-empty
+refuse-extension-line	note/refuse-extension-line.note	VerifyHub	-	-	1797816200	bad_note	a fourth body line, signed by the hub
+refuse-two-blank-lines	note/refuse-two-blank-lines.note	VerifyHub	-	-	1797816200	bad_note	two blank lines
+refuse-trailing-blank-line	note/refuse-trailing-blank-line.note	VerifyHub	-	-	1797816200	bad_note	a blank line after the last signature line
+refuse-crlf	note/refuse-crlf.note	VerifyHub	-	-	1797816200	bad_note	carriage returns
+refuse-hub-line-twice	note/refuse-hub-line-twice.note	VerifyHub	-	-	1797816200	bad_note	a second line of the hub name
+refuse-hub-line-extra-field	note/refuse-hub-line-extra-field.note	VerifyHub	-	-	1797816200	bad_note	a signature line with a third field
+refuse-hub-line-hyphen	note/refuse-hub-line-hyphen.note	VerifyHub	-	-	1797816200	bad_note	the dash is not U+2014
+refuse-hub-sig-noncanonical	note/refuse-hub-sig-noncanonical.note	VerifyHub	-	-	1797816200	bad_note	a hub signature in non-canonical base64, with a valid signature under it
+refuse-cosig-noncanonical	note/refuse-cosig-noncanonical.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	a cosignature in non-canonical base64, with a valid signature under it
+refuse-hub-line-not-first	note/refuse-hub-line-not-first.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	the hub's line is not the first
+refuse-cosig-twice	note/refuse-cosig-twice.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	one witness name twice
+refuse-cosig-same-line-twice	note/refuse-cosig-same-line-twice.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	one line twice
+refuse-cosig-out-of-order	note/refuse-cosig-out-of-order.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	cosigners not in ascending name order
+refuse-name-plus	note/refuse-name-plus.note	VerifyHub	-	-	1797816200	bad_note	a line with an unknown name that breaks the key name grammar
+refuse-name-empty	note/refuse-name-empty.note	VerifyHub	-	-	1797816200	bad_note	a line with an unknown name that breaks the key name grammar
+refuse-name-too-long	note/refuse-name-too-long.note	VerifyHub	-	-	1797816200	bad_note	a line with an unknown name that breaks the key name grammar
+refuse-name-non-ascii	note/refuse-name-non-ascii.note	VerifyHub	-	-	1797816200	bad_note	a line with an unknown name that breaks the key name grammar
+refuse-name-control	note/refuse-name-control.note	VerifyHub	-	-	1797816200	bad_note	a line with an unknown name that breaks the key name grammar
+refuse-unknown-line-short-data	note/refuse-unknown-line-short-data.note	VerifyHub	-	-	1797816200	bad_note	an unknown name with fewer than 4 bytes of data
+unknown-line-8-bytes	note/unknown-line-8-bytes.note	VerifyHub	-	-	1797816200	ok	an unknown name with 8 bytes of data is ignored
+name-max-bytes	note/name-max-bytes.note	VerifyHub	-	-	1797816200	ok	a key name of MAX_KEY_NAME bytes
+lines-at-cap	note/lines-at-cap.note	VerifyHub	-	-	1797816200	ok	MAX_SIG_LINES signature lines
+refuse-lines-over-cap	note/refuse-lines-over-cap.note	VerifyHub	-	-	1797816200	bad_note	one signature line more than MAX_SIG_LINES
+size-at-cap	note/size-at-cap.note	VerifyHub	-	-	1797816200	ok	MAX_NOTE bytes
+refuse-size-over-cap	note/refuse-size-over-cap.note	VerifyHub	-	-	1797816200	bad_note	MAX_NOTE plus one byte
+refuse-time-ahead	note/refuse-time-ahead.note	VerifyCheckpoint	w1,w2	1	1797814600	time_ahead	witness time more than WITNESS_SKEW after now
+time-edge	note/refuse-time-ahead.note	VerifyCheckpoint	w1,w2	1	1797820600	ok	exactly WITNESS_SKEW ahead passes
+unknown-cosigner	note/unknown-cosigner.note	VerifyCheckpoint	w1,w2	0	1797816200	bad_note	Required 0 is refused whatever the note holds
+unknown-cosigner-hub	note/unknown-cosigner.note	VerifyHub	-	-	1797816200	ok	a key name nobody knows is ignored, the hub line holds
+unknown-cosigner-need-1	note/unknown-cosigner.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	and it does not count
+same-key-two-names-need-1	note/same-key-two-names.note	VerifyCheckpoint	w1,w1b	1	1797816200	ok	one key under two names counts once, and one is enough
+same-key-two-names-need-2	note/same-key-two-names.note	VerifyCheckpoint	w1,w1b	2	1797816200	bad_note	one key under two names counts once
+hub-key-as-witness	note/hub-key-as-witness.note	VerifyCheckpoint	hubw	1	1797816200	bad_note	a witness key that is the hub's key counts for nothing

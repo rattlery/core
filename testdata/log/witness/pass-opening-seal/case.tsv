@@ -1,0 +1,11 @@
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note
+# columns: key, value
+now	1797812200
+want	ok
+saved	6
+size	7
+root	45214ca6e6e2bbf41ec6d7d170893e08073475285f56f022e64b3474602c3232
+saved root	3c0dca837db4301e754c99978355762924480e0cf77299c65365e0dd9ddc712e
+required	1
+start	sha256:254ba1aade2e452b3dffb45cbee112810427af27250cff6fb959a424549d9ede
+until	-1

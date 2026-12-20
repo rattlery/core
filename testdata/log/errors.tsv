@@ -2,15 +2,15 @@
 # columns: code, function, file, row
 bad_entry	ParseEntry	entry/refuse.tsv	unknown-field
 bad_statement	ParseStatement	statement/refuse.tsv	both-sig-and-bundle
-bad_note	Verify	note.tsv	refuse-no-blank
-bad_proof	VerifyInclusion	tree/proofs.tsv	the inclusion row with a short proof
+bad_note	VerifyHub	note.tsv	refuse-no-blank
+bad_proof	Prove	tree/proofs.tsv	the inclusion row with a short proof
 fork	Step	witness/fork	-
+rollback	Step	witness/rollback	-
 time_fell	Step	witness/time-fell	-
 time_ahead	Step	witness/time-ahead	-
 bad_seal	Step	witness/seal-false-heads	-
 bad_start	Step	witness/start-missing	-
 seal_far	Step	scan.tsv	one-over
-over_budget	Budget	budget.tsv	counted-over
 bad_status	Step	witness/status-gap	-
 bad_chain	VerifyChain	chain.tsv	prev-broken
 index_stale	VerifyChain	scan.tsv	chain-no-seal-in-reach

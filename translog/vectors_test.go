@@ -1,6 +1,7 @@
 package translog_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -28,8 +29,8 @@ func kinds() []string {
 
 func codes() []string {
 	return []string{
-		"bad_entry", "bad_statement", "bad_note", "bad_proof", "fork", "time_fell", "time_ahead",
-		"bad_seal", "bad_start", "seal_far", "over_budget", "bad_status", "bad_chain",
+		"bad_entry", "bad_statement", "bad_note", "bad_proof", "fork", "rollback", "time_fell",
+		"time_ahead", "bad_seal", "bad_start", "seal_far", "bad_status", "bad_chain",
 		"index_stale", "clock_unsynced", "clock_behind",
 	}
 }
@@ -211,8 +212,69 @@ func TestWitnessCasesAreWhole(t *testing.T) {
 		}
 
 		rows := table(t, path.Join("witness", dir.Name(), "case.tsv")).rows
-		if len(rows) != 6 {
+		if len(rows) != 9 {
 			t.Errorf("%s: %d rows in case.tsv", dir.Name(), len(rows))
+		}
+	}
+}
+
+func TestErrorFunctionsAreInTheAPI(t *testing.T) {
+	t.Parallel()
+
+	spec, err := os.ReadFile("../spec/log.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	head, _, _ := bytes.Cut(spec, []byte("## Hashing"))
+	api := string(head)
+
+	for _, row := range table(t, "errors.tsv").rows {
+		if !strings.Contains(api, row[1]+"(") {
+			t.Errorf("%s: function %s is not in the API", row[0], row[1])
+		}
+	}
+}
+
+func TestSizesAreInTheSpec(t *testing.T) {
+	t.Parallel()
+
+	spec, err := os.ReadFile("../spec/log.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, row := range table(t, "sizes.tsv").rows {
+		if !strings.Contains(string(spec), row[1]) {
+			t.Errorf("%s: %s is not in the spec", row[0], row[1])
+		}
+	}
+}
+
+func TestSpecWitnessVectorsExist(t *testing.T) {
+	t.Parallel()
+
+	spec, err := os.ReadFile("../spec/log.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seen := map[string]bool{}
+
+	pattern := regexp.MustCompile("witness/([a-z0-9-]+)((?:, [a-z0-9-]+)*)")
+
+	for _, found := range pattern.FindAllStringSubmatch(string(spec), -1) {
+		for _, name := range append([]string{found[1]}, strings.Split(strings.TrimPrefix(found[2], ", "), ", ")...) {
+			if name == "" || seen[name] {
+				continue
+			}
+
+			seen[name] = true
+
+			_, statErr := fs.Stat(vectors(), path.Join("witness", name, "case.tsv"))
+			if statErr != nil {
+				t.Errorf("witness/%s: %v", name, statErr)
+			}
 		}
 	}
 }

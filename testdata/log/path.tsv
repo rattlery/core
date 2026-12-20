@@ -51,3 +51,17 @@ root	07
 status	x	
 checkpoint	extra	
 nope		
+tile	6|0|256	log/tile/6/000
+tile	7|0|256	
+tile	0|35184372088831|256	log/tile/0/x035/x184/x372/x088/831
+tile	0|35184372088832|256	
+tile	5|31|256	log/tile/5/031
+tile	5|32|256	
+tile	6|1|256	
+entries	35184372088831|256	log/tile/entries/x035/x184/x372/x088/831
+entries	35184372088832|256	
+chain	owner/acme|35184372088831	chain/owner/acme/35184372088831
+chain	owner/acme|35184372088832	
+root	9007199254740991	trust/9007199254740991.root.json
+root	9007199254740992	
+status	9007199254740992	
