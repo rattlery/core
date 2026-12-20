@@ -1,4 +1,4 @@
-# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note. saved status is the Status of the state, or a hyphen for none. opened is no when the state holds no verified opening of start. A harness builds the state by replaying the log below saved: Open and Floor are what that replay holds, and Openings holds the size of start when opened is yes and saved is above it
 # columns: key, value
 now	1797812200
 want	ok
@@ -9,3 +9,5 @@ saved root	1eaeab3a5d274403a1fcd6f7e9df949fc784a12dca1bd66dfd5c972bd0f829bd
 required	1
 start	-
 until	-1
+saved status	sha256:06b7bf802d3be9b827609347422b49d72f178a2b52a5ef861f4cbef72010822c
+opened	yes

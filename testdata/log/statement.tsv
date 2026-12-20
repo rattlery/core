@@ -16,7 +16,6 @@ policy-recover-login-key	policy	none	sha256:3b167dd1c150a3a379f8e431b8b1da42d559
 policy-recover-login-login	policy	none	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/policy-recover-login-login.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
 key-add-login	key	none	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/key-add-login.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
 key-revoke-login	key	none	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/key-revoke-login.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
-key-recover-login	key	none	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/key-recover-login.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
 publish-key	publish	account	-	1797812200	statement/publish-key.entry.json	key:b1ed5caa86aad1bd17a16b29c1bc4c789ab04e6e094e0e63566e9295977fa786
 publish-ci	publish	bundle	ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*	1797812200	statement/publish-ci.entry.json	ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*
 recheck	recheck	job	-	1797812200	statement/recheck.entry.json	job:f78bf6ddd9d687fb28508c7065c4fe05b43c4b9c5485810bf332be52b29ec235

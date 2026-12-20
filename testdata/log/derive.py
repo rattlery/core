@@ -494,7 +494,7 @@ def largest(kind):
         "recheck": (BY["job"], dict(name=LONG_NAME, version=LONG_VERSION, manifest=MANI, result="differ", job=JOBID, builder="b" * 64, prev=PREV)),
         "label": (LONG_CI, dict(name=LONG_NAME, version=LONG_VERSION, label="impersonation", op="clear", reason=TEXT, ref=LONG_REF, prev=PREV)),
         "withdraw": (BY["key"], dict(name=LONG_NAME, version=LONG_VERSION, roles=["output", "proof"], prev=PREV)),
-        "quarantine": (BY["operator"], dict(name=LONG_NAME, version=LONG_VERSION, reason=TEXT, ref=LONG_REF, blocks=[H(bytes([i])) for i in range(3)], prev=PREV)),
+        "quarantine": (BY["operator"], dict(name=LONG_NAME, version=LONG_VERSION, reason="malware", ref=LONG_REF, blocks=sorted(H(bytes([i])) for i in range(3)), prev=PREV)),
         "advisory": (BY["operator"], dict(name=LONG_NAME, versions=[LONG_VERSION[:-1] + str(i % 10) if i < 10 else LONG_VERSION[:-2] + str(i) for i in range(16)], ref=LONG_REF, prev=PREV)),
         "release": (BY["release"], dict(product="toolchain", version=LONG_VERSION, commit="f" * 64, checksums=H(b"sums"), prev=PREV)),
         "order": (BY["operator"], dict(op="clear", **{"from": BIG - 1, "to": BIG}, reason=TEXT, ref=LONG_REF)),
@@ -547,7 +547,6 @@ STATEMENTS = [
     ("policy-recover-login-login", "policy", dict(owner="acme", op="recover", value="login"), None, (), None, TAG, BY["login"]),
     ("key-add-login", "key", dict(owner="acme", op="add", key=A2.id, pub=PUB(A2)), None, (), None, TAG, BY["login"]),
     ("key-revoke-login", "key", dict(owner="acme", op="revoke", key=A2.id, **{"from": 120}), None, (), None, TAG, BY["login"]),
-    ("key-recover-login", "key", dict(owner="acme", op="recover", key=NEWK.id, pub=PUB(NEWK)), None, (), None, TAG, BY["login"]),
     ("publish-key", "publish", dict(version="1.4.0", manifest=MANI, **ACME), PUBK, (), None, "", "key:" + PUBK.id),
     ("publish-ci", "publish", dict(version="1.4.0", manifest=MANI, **ACME), None, (), b64(b"opaque sigstore bundle bytes"), CI_BY, CI_BY),
     ("recheck", "recheck", dict(version="1.4.0", manifest=MANI, result="match", job=JOBID, builder="builder-a", pub=PUB(JOB), toolchain=H(b"toolchain"), files=FILES, **ACME), JOB, (), None, "", BY["job"]),
@@ -585,6 +584,7 @@ def build_entries():
         emit("entry/" + kind + ".json", cj(EXAMPLES[kind]))
         emit("entry/" + kind + ".largest.json", cj(largest(kind)))
     emit("entry/advisory-product.json", cj(ADVP))
+    emit("entry/advisory-product-both.json", cj(ADVP | dict(versions=["1.2.0"])))
     emit("entry/advisory-product.largest.json", cj(ADVP | {"product": "toolchain", "hashes": sorted(H(bytes([i])) for i in range(C["MAX_LISTED"])), "ref": LONG_REF, "time": BIG, "evidence": EVID}))
     emit("entry/recheck-product.json", cj(entry("recheck", BY["job"], product="rtly", version="1.2.0", manifest=H(b"checksums"), result="match", job=JOBID, builder="builder-a", prev=PREV)))
     tsv("by.tsv", "spec/log.md, section Entry: one by string of each form", ["form", "by"], [(f, BY[f]) for f in ("key", "ci", "operator", "release", "job", "login", "hub")])
@@ -628,7 +628,7 @@ def build_entries():
     for want, e in (("yes", EXAMPLES["cancel"] | dict(of="revoke")), ("yes", EXAMPLES["cancel"] | dict(of="withdraw")), ("yes", EXAMPLES["cancel"] | dict(of="quarantine")), ("yes", EXAMPLES["quarantine"]), ("no", EXAMPLES["publish"]), ("no", EXAMPLES["label"] | dict(op="clear"))):
         assert ("yes" if carryable(e) else "no") == want, cj(e)
         carry.append((want, cj(e).decode()))
-    tsv("carry.tsv", "spec/log.md, section Classes: whether carried may stand on the entry. A stop and a cancel of a revoke, a withdraw or a quarantine may carry", ["carryable", "entry"], carry)
+    tsv("carry.tsv", "spec/log.md, section Classes: whether carried may stand on the entry. Every stop and every cancel may carry", ["carryable", "entry"], carry)
     tsv("class.tsv", "spec/log.md, section Classes: one entry for each row of the table, with its class", ["class", "entry"], rows)
 
 
@@ -685,6 +685,8 @@ def build_tree():
     rows.append(("consistency", 100, n, mth(leaves[:100]).hex(), ",".join(p.hex() for p in pr + [sha(b"x")]), root.hex(), "bad_proof"))
     rows.append(("consistency", 100, n, mth(leaves[:100]).hex(), ",".join(p.hex() for p in pr[:-1]), root.hex(), "bad_proof"))
     rows.append(("consistency", n + 1, n, root.hex(), "", root.hex(), "bad_proof"))
+    rows.append(("consistency", -1, n, root.hex(), "", root.hex(), "bad_proof"))
+    rows.append(("consistency", -1, -1, sha(b"").hex(), "", sha(b"").hex(), "bad_proof"))
     rows.append(("consistency", 1, n, root.hex(), ",".join(p.hex() for p in consistency(1, leaves)), root.hex(), "bad_proof"))
     tsv("tree/proofs.tsv", "spec/log.md, section Proofs: proofs over tree/entries.log. Leaf and root are hex. old size and old root for a consistency row", ["kind", "index or old size", "size", "leaf hash or old root", "proof", "root", "result"], rows)
     hrows = [("empty", "", sha(b"").hex()), ("leaf", es[0].decode(), lh(es[0]).hex()), ("node", "", nh(leaves[0], leaves[1]).hex())]
@@ -971,7 +973,7 @@ def mklog(fill=10, seal_at=None, seals_time=0):
     return log
 
 
-def status_row(log, size=None, cosigned=None, prev="chain", heads=None):
+def status_row(log, size=None, cosigned=None, prev="link", heads=None):
     size = len(log.es) if size is None else size
     if cosigned is None:
         cosigned = max([json.loads(e).get("size", 0) for e in log.es[:size] if json.loads(e)["kind"] == "seal"] or [0])
@@ -1012,13 +1014,11 @@ def ref_step(c):
             return "bad_start"
         if size > S and saved < S:
             return "bad_start"
-        if size > S and saved > S:
-            o = json.loads(es[S])
-            if o["kind"] != "seal" or o["size"] != S or o.get("evidence") != c["start"]:
-                return "bad_start"
+        if saved > S and not c["opened"]:
+            return "bad_start"
     if mth(leaves[:saved]).hex() != c["saved_root"]:
         return "fork"
-    times, last_seal, newest, opening = [], None, 0, False
+    times, last_seal, newest, opening, heads = [], None, 0, False, {}
     for i in range(size):
         check = i >= saved
         try:
@@ -1029,6 +1029,11 @@ def ref_step(c):
             if check:
                 return "bad_entry"
             return "unreachable"
+        name = chain_of(e)
+        if name is not None:
+            if check and e.get("prev") != heads.get(name):
+                return "bad_chain"
+            heads[name] = H(es[i])
         t = e["time"]
         if check and times and t < times[-1]:
             return "time_fell"
@@ -1050,7 +1055,7 @@ def ref_step(c):
             else:
                 bad = bad or e.get("before") != last_seal[0] or e["size"] < last_seal[1] or e["at"] < last_seal[2]
                 bad = bad or (last_seal[0] == i - 1 and e["size"] <= last_seal[1])
-            bad = bad or e["size"] > i or (e["size"] > 0 and e["at"] < times[e["size"] - 1]) or t < e["at"] - skew
+            bad = bad or e["size"] > i or i - e["size"] > C["MAX_SCAN"] or (e["size"] > 0 and e["at"] < times[e["size"] - 1]) or t < e["at"] - skew
             bad = bad or e["heads"] != heads_map(es[:i])[0]
             if check and bad:
                 return "bad_seal"
@@ -1067,12 +1072,17 @@ def ref_step(c):
         if check and i - newest > C["MAX_SCAN"]:
             return "seal_far"
         if e["kind"] == "seal":
-            last_seal, newest = (i, e["size"], e["at"]), i
+            if last_seal is None or e["size"] > last_seal[1]:
+                newest = i
+            last_seal = (i, e["size"], e["at"])
         times.append(t)
+    if len(c["status"]) > C["MAX_STATUS"]:
+        return "bad_status"
     prev = 0
-    for row in c["status"]:
+    for number, row in enumerate(c["status"]):
         seen = [json.loads(x)["size"] for x in es[: row[0]] if json.loads(x)["kind"] == "seal"]
-        if row[4] != "chain" or row[0] <= prev or row[0] > size or row[1] != mth(leaves[: row[0]]).hex() or row[3] != heads_map(es[: row[0]])[0] or row[2] != max(seen or [0]):
+        link = "none" if number == 0 and c["saved_status"] == "-" else "link"
+        if row[4] != link or row[0] <= prev or row[0] < saved or row[0] > size or row[1] != mth(leaves[: row[0]]).hex() or row[3] != heads_map(es[: row[0]])[0] or row[2] != max(seen or [0]):
             return "bad_status"
         prev = row[0]
     if not c["status"] or c["status"][-1][0] != size:
@@ -1080,7 +1090,7 @@ def ref_step(c):
     return "ok"
 
 
-def case(name, want, log, now, saved=0, status=None, size=None, saved_log=None, required=1, start=None, until=-1):
+def case(name, want, log, now, saved=0, status=None, size=None, saved_log=None, required=1, start=None, until=-1, opened="yes", override_root=None):
     d = "witness/" + name + "/"
     size = len(log.es) if size is None else size
     start_hash, start_size = "-", 0
@@ -1088,16 +1098,19 @@ def case(name, want, log, now, saved=0, status=None, size=None, saved_log=None, 
         start_hash, start_size = H(start[0]), start[1]
         log.notes[start_hash] = start[0]
     st = status if status is not None else [status_row(log, size)]
-    saved_root = (saved_log or log).root(saved).hex()
-    rows = [("now", now), ("want", want), ("saved", saved), ("size", size), ("root", log.root(size).hex()), ("saved root", saved_root), ("required", required), ("start", start_hash), ("until", until)]
-    got = ref_step({"es": log.es, "notes": log.notes, "now": now, "saved": saved, "size": size, "saved_root": saved_root, "required": required, "start": None if start is None else start_hash, "start_size": start_size, "until": until, "status": st})
+    if saved == 0 and st and st[0][4] == "link":
+        st = [tuple(st[0][:4]) + ("none",)] + list(st[1:])
+    saved_status = H(b"saved status") if saved > 0 else "-"
+    saved_root = override_root or (saved_log or log).root(saved).hex()
+    rows = [("now", now), ("want", want), ("saved", saved), ("size", size), ("root", log.root(size).hex()), ("saved root", saved_root), ("required", required), ("start", start_hash), ("until", until), ("saved status", saved_status), ("opened", opened)]
+    got = ref_step({"es": log.es, "notes": log.notes, "now": now, "saved": saved, "size": size, "saved_root": saved_root, "required": required, "start": None if start is None else start_hash, "start_size": start_size, "until": until, "status": st, "saved_status": saved_status, "opened": opened == "yes"})
     if got != want:
         FAILS.append("witness case " + name + ": the model says " + got + ", the case says " + want)
-    tsv(d + "case.tsv", "spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note", ["key", "value"], rows)
+    tsv(d + "case.tsv", "spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note. saved status is the Status of the state, or a hyphen for none. opened is no when the state holds no verified opening of start. A harness builds the state by replaying the log below saved: Open and Floor are what that replay holds, and Openings holds the size of start when opened is yes and saved is above it", ["key", "value"], rows)
     emit(d + "log", b"".join(e + b"\n" for e in log.es[:size]))
     for h, data in log.notes.items():
         emit(d + "notes/" + h[7:], data)
-    tsv(d + "status.tsv", "spec/log.md, section The witness step: the fields of each status role since the saved tree. prev is chain, none or wrong", ["size", "root", "cosigned", "heads", "prev"], st)
+    tsv(d + "status.tsv", "spec/log.md, section The witness step: the fields of each status role since the saved tree. prev is link, none or wrong", ["size", "root", "cosigned", "heads", "prev"], st)
     return (name, want)
 
 
@@ -1228,11 +1241,46 @@ def build_witness():
     refuse("status-gap", "bad_status", lambda l: None, status=[status_row(base(), prev="wrong")])
     refuse("status-missing", "bad_status", lambda l: None, status=[])
     refuse("status-heads-wrong", "bad_status", lambda l: None, status=[status_row(base(), heads=H(b"other"))])
-    refuse("status-root-wrong", "bad_status", lambda l: None, status=[(len(base().es), H(b"r")[7:], 6, heads_map(base().es)[0], "chain")])
+    refuse("status-root-wrong", "bad_status", lambda l: None, status=[(len(base().es), H(b"r")[7:], 6, heads_map(base().es)[0], "link")])
     refuse("bad-entry", "bad_entry", lambda l: l.es.__setitem__(4, b'{"kind":"nope"}'), status=[status_row(base())])
+
+    def pair(tamper):
+        def mk(log):
+            log.add(**entry("owner", BY["login"], owner="acme", key=A1.id, time=T0 + 200))
+            log.add(**entry("key", BY["key"], owner="acme", op="add", key=A2.id, time=T0 + 201))
+            tamper(log)
+
+        return mk
+
+    refuse("pass-chain-links", "ok", pair(lambda l: None))
+    refuse("chain-prev-stale", "bad_chain", pair(lambda l: mutate(l, len(l.es) - 1, prev=H(b"stale"))))
+    refuse("chain-prev-missing", "bad_chain", pair(lambda l: mutate(l, len(l.es) - 1, prev=None)))
+    refuse("chain-prev-on-first", "bad_chain", pair(lambda l: mutate(l, len(l.es) - 2, prev=PREV)))
+    out.append(case("fork-saved-zero-wrong-root", "fork", base(), now, override_root=H(b"x")[7:]))
+    refuse("status-first-no-prev", "bad_status", lambda l: None, saved=5, saved_log=base(), status=[status_row(base(), prev="none")])
+    refuse("status-first-wrong", "bad_status", lambda l: None, saved=5, saved_log=base(), status=[status_row(base(), prev="wrong")])
+    refuse("pass-two-status-roles", "ok", lambda l: None, status=[status_row(base(), 8), status_row(base())])
+    refuse("pass-status-cosigned-zero", "ok", lambda l: None, status=[status_row(base(), 6), status_row(base())])
+    refuse("status-descending", "bad_status", lambda l: None, status=[status_row(base(), 10), status_row(base(), 8), status_row(base())])
+    refuse("status-repeated", "bad_status", lambda l: None, status=[status_row(base(), 8), status_row(base(), 8), status_row(base())])
+    refuse("status-below-saved", "bad_status", lambda l: None, saved=5, saved_log=base(), status=[status_row(base(), 4), status_row(base())])
+    refuse("status-above-size", "bad_status", lambda l: None, size=10, status=[status_row(base(), 8), status_row(base(), 12)])
+    refuse("status-cosigned-wrong", "bad_status", lambda l: None, status=[status_row(base(), cosigned=5)])
+    refuse("status-second-wrong", "bad_status", lambda l: None, status=[status_row(base(), 8), status_row(base(), prev="wrong")])
+    big = mklog(70, 6)
+    last = len(big.es)
+    out.append(case("pass-status-at-cap", "ok", big, now, status=[status_row(big, k) for k in range(last - C["MAX_STATUS"] + 1, last + 1)]))
+    out.append(case("status-over-cap", "bad_status", big, now, status=[status_row(big, k) for k in range(last - C["MAX_STATUS"], last + 1)]))
 
     log, n = opened()
     out.append(case("pass-opening-seal", "ok", log, now, saved=6, start=(n, 6)))
+    lg, nn = opened([stop("acme", 20, T0 + 200, carried=T0 + 120)])
+    out.append(case("pass-opening-continued", "ok", lg, now, saved=7, start=(nn, 6)))
+    out.append(case("opening-not-recorded", "bad_start", lg, now, saved=7, start=(nn, 6), opened="no"))
+    lg, nn = opened()
+    lg.add(**filler(160))
+    lg.add(**stop("acme", 20, T0 + 200, carried=T0 + 120))
+    out.append(case("opening-carried-after-end-saved", "bad_start", lg, now, saved=8, start=(nn, 6)))
     log, n = opened([stop("acme", 20, T0 + 200, carried=T0 + 120)])
     out.append(case("pass-opening-carried-stop", "ok", log, now, saved=6, start=(n, 6)))
     out.append(case("pass-opening-until-size", "ok", log, now, saved=6, start=(n, 6), until=6))
@@ -1408,12 +1456,27 @@ def build_misc(treelog):
     emit("chain/refuse-prev/owner/acme/0", page(broken))
     emit("chain/refuse-short/owner/acme/0", page(pages[1:]))
     emit("chain/refuse-sealed-size/owner/acme/0", page(pages, covered))
-    tsv("chain.tsv", "spec/log.md, section Seal and the map of heads: VerifyChain over chain/log up to the size. A chain case reads the pages of its own directory. sealed is the index of the first seal that covers the entry, not its size", ["name", "pages", "size", "want"], [
+    hinted = [n for n, (i, _) in enumerate(pages) if i < covered]
+
+    def page_hints(wrong):
+        out = []
+        for n, (i, e) in enumerate(pages):
+            item = {"entry": b64(e), "index": i}
+            if i < covered:
+                item["sealed"] = 0 if n == wrong else seal_index
+            out.append(item)
+        return cj({"chain": "owner/acme", "entries": out, "format": 1, "page": 0})
+
+    emit("chain/refuse-newest-sealed/owner/acme/0", page_hints(hinted[-1]))
+    emit("chain/older-sealed-wrong/owner/acme/0", page_hints(hinted[0]))
+    tsv("chain.tsv", "spec/log.md, section Seal and the map of heads: VerifyChain over chain/log up to the size. A chain case reads the pages of its own directory. sealed is the index of the first seal that covers the entry, not its size. Only the newest entry with a sealed on the newest page is checked, so a wrong older sealed passes", ["name", "pages", "size", "want"], [
         ("ok", "chain", len(log.es), "ok"),
         ("ok-at-seal", "chain", seal_index + 1, "ok"),
         ("prev-broken", "chain/refuse-prev", len(log.es), "bad_chain"),
         ("length-short", "chain/refuse-short", len(log.es), "bad_chain"),
         ("sealed-is-size", "chain/refuse-sealed-size", len(log.es), "bad_chain"),
+        ("newest-sealed-wrong", "chain/refuse-newest-sealed", len(log.es), "bad_chain"),
+        ("older-sealed-wrong", "chain/older-sealed-wrong", len(log.es), "ok"),
     ])
     return log
 
@@ -1483,6 +1546,7 @@ def build_refusals():
         ("uppercase-hash", text(ex["publish"] | dict(manifest="sha256:" + "A" * 64))),
         ("by-second-prefix", text(ex["publish"] | dict(by="key:key:" + A1.id))),
         ("id-leading-zero", text(ex["publish"] | dict(by="ci:github:0123/4:.github/workflows/r.yml@refs/tags/v*"))),
+        ("id-zero", text(ex["publish"] | dict(by="ci:github:0/4:.github/workflows/r.yml@refs/tags/v*"))),
         ("non-ascii", json.dumps(ex["label"] | dict(reason="caf" + chr(0xE9)), sort_keys=True, separators=(",", ":"), ensure_ascii=False)),
         ("backslash-in-string", text(ex["label"] | dict(reason="a" + chr(92) + "b"))),
         ("quote-in-string", text(ex["label"] | dict(reason='a"b'))),
@@ -1499,11 +1563,17 @@ def build_refusals():
         ("workflow-empty-name", text(ex["publish"] | dict(by=ci_by(".github/workflows/.yml")))),
         ("workflow-over-cap", text(ex["publish"] | dict(by=ci_by(".github/workflows/" + "a" * (C["MAX_TEXT"] - 21) + ".yml")))),
         ("blocks-with-secret", text(ex["quarantine"] | dict(reason="secret"))),
+        ("quarantine-free-reason", text(ex["quarantine"] | dict(reason="broken build"))),
+        ("quarantine-blocks-descending", text(ex["quarantine"] | dict(blocks=sorted([H(b"file one"), H(b"file two")], reverse=True)))),
         ("too-many-blocks", text(ex["quarantine"] | dict(blocks=sorted(H(bytes([i])) for i in range(4))))),
         ("hashes-on-name", text(ex["advisory"] | dict(hashes=[H(b"sums one")]))),
-        ("product-versions-and-hashes", text(ADVP | dict(versions=["1.2.0"]))),
+        ("product-versions-empty", text(ADVP | dict(versions=[]))),
+        ("withdraw-roles-string", text(ex["withdraw"] | dict(roles="both"))),
+        ("withdraw-roles-descending", text(ex["withdraw"] | dict(roles=["proof", "output"]))),
+        ("withdraw-roles-repeated", text(ex["withdraw"] | dict(roles=["output", "output"]))),
+        ("withdraw-roles-empty", text(ex["withdraw"] | dict(roles=[]))),
         ("product-neither", text({k: v for k, v in ADVP.items() if k != "hashes"})),
-        ("hashes-empty", text(ADVP | dict(hashes=[]))),
+        ("hashes-empty", text(ADVP | dict(versions=["1.2.0"], hashes=[]))),
         ("hashes-out-of-order", text(ADVP | dict(hashes=ADVP["hashes"][::-1]))),
         ("hashes-twice", text(ADVP | dict(hashes=[ADVP["hashes"][0]] * 2))),
         ("hashes-too-many", text(ADVP | dict(hashes=sorted(H(bytes([i])) for i in range(17))))),
@@ -1550,7 +1620,29 @@ def build_refusals():
         ("other-kind-with-publish-life", "entry", cj(wrongwide).decode()),
     ]
     srows = [(n, c, NOW, TAG, "bad_statement", t) for n, c, t in srows]
-    tsv("statement/refuse.tsv", "spec/log.md, section Must be refused: parse is ParseStatement, verify is Verify with the key table, entry is Entry(tag, now)", ["name", "check", "now", "tag", "want", "wrapper"], srows)
+    ci = w("publish-ci")
+    owner_other = wrapper(stmt_value("owner", owner="acme", key=A1.id, pub=PUB(A1)), A2)
+    recover_old = wrapper(stmt_value("key", owner="acme", op="recover", key=NEWK.id, pub=PUB(NEWK)), A1)
+    recover_open = {k: v for k, v in w("key-recover0").items() if k not in ("key", "sig")}
+    other_key = wrapper(stmt_value("owner", owner="acme", key=A2.id, pub=PUB(A1)), A1)
+    other_key["key"] = A2.id
+    recover_other = wrapper(stmt_value("key", owner="acme", op="recover", key=A2.id, pub=PUB(NEWK)), NEWK)
+    recover_other["key"] = A2.id
+    srows += [(n, c, NOW, tag, "bad_statement", t) for n, c, tag, t in (
+        ("owner-key-not-id-of-pub", "verify", TAG, cj(other_key).decode()),
+        ("recover-key-not-id-of-pub", "verify", TAG, cj(recover_other).decode()),
+        ("bundle-tag-empty", "entry", "", cj(ci).decode()),
+        ("recover-unsigned", "parse", TAG, cj(recover_open).decode()),
+        ("owner-signed-by-other-key", "verify", TAG, cj(owner_other).decode()),
+        ("recover-signed-by-old-key", "verify", TAG, cj(recover_old).decode()),
+        ("entry-unverified", "entry-unverified", TAG, cj(life).decode()),
+        ("bundle-tag-hub", "entry", "hub", cj(ci).decode()),
+        ("bundle-tag-operator", "entry", BY["operator"], cj(ci).decode()),
+        ("bundle-tag-key", "entry", BY["key"], cj(ci).decode()),
+        ("bundle-tag-login-tag", "entry", TAG, cj(ci).decode()),
+        ("bundle-tag-id-zero", "entry", "ci:github:0/4:.github/workflows/r.yml@refs/tags/v*", cj(ci).decode()),
+    )]
+    tsv("statement/refuse.tsv", "spec/log.md, section Must be refused: parse is ParseStatement, verify is Verify with the key table, entry is Entry(tag, now) after Verify, entry-unverified is Entry(tag, now) on a statement that Verify has not accepted", ["name", "check", "now", "tag", "want", "wrapper"], srows)
 
 
 def build_errors():

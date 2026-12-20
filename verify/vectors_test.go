@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/rattlery/core/canon"
+	"github.com/rattlery/core/verify"
 )
 
 const (
@@ -24,7 +25,7 @@ const (
 
 func codes() []string {
 	return []string{
-		"bad_evidence", "lock_mismatch", "dep_mismatch", "tree_limit", "bad_file",
+		"bad_evidence", "lock_mismatch", "dep_mismatch", verify.CodeTreeLimit, "bad_file",
 		"gone", "bad_tombstone", "unseen_stop", "bad_checksums", "bad_format",
 		"release_refused", "release_wait",
 	}
