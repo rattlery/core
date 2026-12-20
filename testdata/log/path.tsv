@@ -12,15 +12,19 @@ sigstore		sigstore-root.json
 notices		notices.json
 checkpoint		log/checkpoint
 seal		log/seal
-tile	0|0|256	log/tile/0/000
-tile	1|1234067|44	log/tile/1/x001/x234/067.p/44
-tile	2|0|1	log/tile/2/000.p/1
-entries	0|256	log/tile/entries/000
-entries	1000|3	log/tile/entries/x001/000.p/3
+tile	0|0|256	log/tile/0/0
+tile	1|1234067|44	log/tile/1/1234067.p/44
+tile	2|0|1	log/tile/2/0.p/1
+entries	0|256	log/tile/entries/0
+entries	1000|3	log/tile/entries/1000.p/3
 heads	abababababababababababababababababababababababababababababababab	heads/sha256/abababababababababababababababababababababababababababababababab
 evidence	abababababababababababababababababababababababababababababababab	evidence/sha256/abababababababababababababababababababababababababababababababab
 receipt	abababababababababababababababababababababababababababababababab	receipt/sha256/abababababababababababababababababababababababababababababababab
-cache	abababababababababababababababababababababababababababababababab	cache/sha256/abababababababababababababababababababababababababababababababab
+cache	acme|abababababababababababababababababababababababababababababababab	cache/acme/sha256/abababababababababababababababababababababababababababababababab
+cache	abababababababababababababababababababababababababababababababab	
+cache	acme|ab	
+cache	Acme|abababababababababababababababababababababababababababababababab	
+cache	acme|ABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABABAB	
 blob	abababababababababababababababababababababababababababababababab	blob/sha256/abababababababababababababababababababababababababababababababab
 key	abababababababababababababababababababababababababababababababab	key/abababababababababababababababababababababababababababababababab
 tombstone	abababababababababababababababababababababababababababababababab	blob/tombstone/sha256/abababababababababababababababababababababababababababababababab
@@ -57,14 +61,14 @@ root	07
 status	x	
 checkpoint	extra	
 nope		
-tile	6|0|256	log/tile/6/000
+tile	6|0|256	log/tile/6/0
 tile	7|0|256	
-tile	0|35184372088831|256	log/tile/0/x035/x184/x372/x088/831
+tile	0|35184372088831|256	log/tile/0/35184372088831
 tile	0|35184372088832|256	
-tile	5|31|256	log/tile/5/031
+tile	5|31|256	log/tile/5/31
 tile	5|32|256	
 tile	6|1|256	
-entries	35184372088831|256	log/tile/entries/x035/x184/x372/x088/831
+entries	35184372088831|256	log/tile/entries/35184372088831
 entries	35184372088832|256	
 chain	owner/acme|35184372088831	chain/owner/acme/35184372088831
 chain	owner/acme|35184372088832	

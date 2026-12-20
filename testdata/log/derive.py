@@ -277,10 +277,7 @@ def check_consistency(m, n, old, new, proof):
 
 
 def group(n):
-    text = str(n)
-    text = "0" * (-len(text) % 3) + text
-    parts = [text[i : i + 3] for i in range(0, len(text), 3)]
-    return "/".join(["x" + p for p in parts[:-1]] + parts[-1:])
+    return str(n)
 
 
 def tile_path(kind, level, index, width):
@@ -1307,11 +1304,11 @@ def build_paths():
         ("status", "", "trust/status.json"), ("status", "42", "trust/status/42.json"),
         ("trust", "", "trust.json"), ("sigstore", "", "sigstore-root.json"), ("notices", "", "notices.json"),
         ("checkpoint", "", "log/checkpoint"), ("seal", "", "log/seal"),
-        ("tile", "0|0|256", "log/tile/0/000"), ("tile", "1|1234067|44", "log/tile/1/x001/x234/067.p/44"),
-        ("tile", "2|0|1", "log/tile/2/000.p/1"),
-        ("entries", "0|256", "log/tile/entries/000"), ("entries", "1000|3", "log/tile/entries/x001/000.p/3"),
+        ("tile", "0|0|256", "log/tile/0/0"), ("tile", "1|1234067|44", "log/tile/1/1234067.p/44"),
+        ("tile", "2|0|1", "log/tile/2/0.p/1"),
+        ("entries", "0|256", "log/tile/entries/0"), ("entries", "1000|3", "log/tile/entries/1000.p/3"),
         ("heads", h, "heads/sha256/" + h), ("evidence", h, "evidence/sha256/" + h), ("receipt", h, "receipt/sha256/" + h),
-        ("cache", h, "cache/sha256/" + h), ("blob", h, "blob/sha256/" + h),
+        ("cache", "acme|" + h, "cache/acme/sha256/" + h), ("cache", h, ""), ("cache", "acme|ab", ""), ("cache", "Acme|" + h, ""), ("cache", "acme|" + "AB" * 32, ""), ("blob", h, "blob/sha256/" + h),
         ("key", h, "key/" + h), ("tombstone", h, "blob/tombstone/sha256/" + h),
         ("key", "AB" * 32, ""), ("key", "ab", ""), ("tombstone", "ab", ""), ("tombstone", "AB" * 32, ""),
         ("chain", "owner/acme|0", "chain/owner/acme/0"), ("chain", "product/rtly|12", "chain/product/rtly/12"),
@@ -1360,7 +1357,7 @@ def build_misc(treelog):
         cases.append((name, "receipt/" + name + ".receipt", "w1,w2", 1, T0 + 8000, want))
     cases.append(("refuse-too-few-witnesses", "receipt/entry-5.receipt", "w1,w2", 2, T0 + 8000, "bad_note"))
     tsv("receipt.tsv", "spec/log.md, section Receipt, chain page and tombstone: VerifyReceipt over each receipt file with the witnesses named by key", ["name", "file", "witnesses", "required", "now", "want"], cases)
-    tomb = lambda **f: cj({"entry": H(b"tombstoned entry"), "format": 1, "tombstone": "rattlery.dev/tombstone/v1", **f})
+    tomb = lambda **f: cj({"entry": H(b"tombstoned entry"), "format": 1, **f})
     emit("tombstone/withdrawn.json", tomb(reason="withdrawn"))
     emit("tombstone/quarantined.json", tomb(reason="quarantined"))
     emit("tombstone/blocked.json", tomb(reason="blocked", index=7311))
@@ -1368,7 +1365,7 @@ def build_misc(treelog):
         ("unknown-reason", tomb(reason="gone").decode()),
         ("blocked-no-index", tomb(reason="blocked").decode()),
         ("withdrawn-with-index", tomb(reason="withdrawn", index=1).decode()),
-        ("wrong-marker", tomb(reason="withdrawn").decode().replace("v1", "v2")),
+        ("marker-field", tomb(reason="withdrawn", tombstone="rattlery.dev/tombstone/v1").decode()),
         ("unknown-field", tomb(reason="withdrawn", extra=1).decode()),
     ])
 

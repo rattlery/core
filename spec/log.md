@@ -146,8 +146,8 @@ func Now(r Reading, floor int64) (int64, error)
 
 The tiles are the C2SP tlog-tiles with height 8, so a full tile holds 256 hashes of 32 bytes, with these Rattlery choices.
 
-- The paths sit under log/. A hash tile of level L and index N is log/tile/L/N. An entry bundle is log/tile/entries/N. A partial tile with W entries, W from 1 to 255, adds .p/W after N. A full tile has no suffix.
-- N is written in groups of three digits, each group but the last with an x in front: 0 is 000, 1234067 is x001/x234/067. There is no other zero padding, and a level has no leading zero.
+- The paths sit under log/. A hash tile of level L and index N is log/tile/L/N, with N in plain decimal. An entry bundle is log/tile/entries/N. A partial tile with W entries, W from 1 to 255, adds .p/W after N. A full tile has no suffix.
+- N is plain decimal with no zero padding and no leading zero, so 0 is 0 and 1234067 is 1234067. A level has no leading zero either. This differs from the C2SP grouping, which the hub does not use.
 - A tile of level L holds hashes of subtrees of height 8L. For tree size s, level L has s shifted right by 8L hashes, in tiles of 256, and the last tile holds the rest as a partial one. A level with no hash has no tile.
 - An entry bundle holds up to 256 entries, each as a big-endian uint16 length and the entry's bytes. A partial bundle holds the rest.
 - A tile is never rewritten after it is full. A reader asks for a partial tile only at the size of its checkpoint.
@@ -213,7 +213,7 @@ hub
 
 Closed values and units:
 
-- owner is valid when manifest.ParseName accepts owner and "/x" joined. name and version are the manifest forms. product is rtly, toolchain, checker or rattleryd.
+- owner is valid when manifest.ParseName accepts owner and "/x" joined. name and version are the manifest forms. product is rtly, toolchain or checker.
 - reason of a quarantine is secret, privacy, legal, malware, illegal or not-a-package. Any other reason is 1 to MAX_TEXT bytes.
 - ref is an https:// address of at most MAX_TEXT bytes from `a-z A-Z 0-9 . _ ~ / : - % # ? = &`.
 - manifest, checksums, heads and target are hashes. blocks is at most MAX_BLOCKS file hashes, ascending, and is empty unless the reason is privacy, legal, malware or illegal. A quarantine always has blocks, an empty list when it blocks nothing. A quarantine of a whole owner has none.
@@ -327,7 +327,7 @@ A seal tells a reader the head of a chain from the witnessed log, and carries th
 
 - A receipt is the C2SP tlog-proof: the line c2sp.org/tlog-proof@v1, the line extra and the base64 of the entry, the line index and the index, the proof hashes in base64 one to a line, a blank line, and then the cosigned note. The index has no leading zero. The proof has at most MAX_PROOF lines, the cap of C2SP. A receipt that does not parse, has more lines, or is longer than MAX_RECEIPT bytes is bad_proof. A proof line decodes to exactly 32 bytes. An extra that decodes to more than MAX_ENTRY bytes is bad_entry. The note is checked as VerifyCheckpoint does. receipt.tsv holds the cases.
 - A chain page is canonical JSON: chain, entries (each with entry as base64, index, and sealed when a seal covers it), format 1 and page. A page holds PAGE_SIZE entries, and its name is Path with the chain and the page number. index and sealed are hints that a reader proves. sealed is the log index of the first seal that covers the entry, not that seal's size.
-- A tombstone is canonical JSON with entry, format, reason, tombstone (the text rattlery.dev/tombstone/v1) and, for blocked only, index. reason is withdrawn, quarantined or blocked. ParseTombstone refuses anything else.
+- A tombstone is canonical JSON with entry, format, reason and, for blocked only, index. reason is withdrawn, quarantined or blocked. ParseTombstone refuses anything else.
 
 ## Paths
 
@@ -344,7 +344,8 @@ Path builds the path of a read file, with parts as decimal or text arguments, an
 | checkpoint, seal | none | log/checkpoint, log/seal |
 | tile | level, index, width | the tile path, the width from 1 to 256 and 256 is a full tile |
 | entries | index, width | the bundle path |
-| heads, evidence, receipt, cache, blob | hash | `<kind>/sha256/<hex>` |
+| heads, evidence, receipt, blob | hash | `<kind>/sha256/<hex>` |
+| cache | owner, hash | `cache/<owner>/sha256/<hex>` |
 | key | hash | `key/<hex>` |
 | tombstone | hash | `blob/tombstone/sha256/<hex>` |
 | chain | chain, page | `chain/<chain>/<page>`, with a chain of `owner/<owner>` or `product/<product>` |
