@@ -6,9 +6,9 @@ bad_trust	A trust.json that breaks the grammar or the root, or a hash that is no
 bad_state	A saved state that is not whole
 role_rollback	A role or an epoch older than what the state already held
 trust_expired	The roles ran out, or the newest cosignature is older than ROLE_LIFE
-clock_skew	A clock that is behind the build, or a file dated further ahead than it may be
+clock_skew	A clock that is behind the build or the saved fresh, or a role dated further ahead than it may be
+time_ahead	A cosignature dated further ahead than WITNESS_SKEW
 fork	A checkpoint of the saved size with another root, or a saved tree that the new one does not extend
-rollback	A checkpoint smaller than the saved one
 bad_note	A checkpoint that translog refuses
 bad_status	A status role that does not agree with the checkpoint or the timestamp
 not_found	A file the walk needs is not there

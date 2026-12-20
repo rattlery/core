@@ -31,6 +31,7 @@ release-starts-before-end	trustjson/release-starts-before-end.json	root-a	bad_tr
 witness-range-overlap	trustjson/witness-range-overlap.json	root-a	bad_trust
 witness-first-range-open	trustjson/witness-first-range-open.json	root-a	bad_trust
 witness-to-not-above-from	trustjson/witness-to-not-above-from.json	root-a	bad_trust
+witness-required-closed	trustjson/witness-required-closed.json	root-a	bad_trust
 release-first-open	trustjson/release-first-open.json	root-a	bad_trust
 workflow-empty	trustjson/workflow-empty.json	root-a	bad_trust
 source-write-second	trustjson/source-write-second.json	root-a	bad_trust

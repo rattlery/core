@@ -23,7 +23,7 @@ const (
 func codes() []string {
 	return []string{
 		"bad_root", "bad_role", "bad_trust", "bad_state", "role_rollback", "trust_expired",
-		"clock_skew", "fork", "rollback", "bad_note", "bad_status", "not_found", "root_stale",
+		"clock_skew", "time_ahead", "fork", "bad_note", "bad_status", "not_found", "root_stale",
 	}
 }
 
@@ -180,6 +180,10 @@ func checkOverrides(t *testing.T, name, cell string) {
 	}
 
 	for item := range strings.SplitSeq(cell, ",") {
+		if strings.HasPrefix(item, "@") && !strings.Contains(item, "=") {
+			continue
+		}
+
 		target, file, found := strings.Cut(item, "=")
 		if strings.HasPrefix(target, "@") {
 			_, target, _ = strings.Cut(target, ":")

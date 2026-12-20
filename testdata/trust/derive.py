@@ -32,7 +32,7 @@ def read_tsv(path):
 
 
 C = {name: int(value) for name, value in read_tsv(HERE / "constants.tsv")}
-WITNESS_SKEW = 600
+WITNESS_SKEW = C["WITNESS_SKEW"]
 NOW = 1797811200
 BUILT = NOW - 30 * 86400
 
@@ -483,6 +483,7 @@ def parse_trust(data, root):
     w = t["witnesses"]
     bad(isinstance(w, dict) and set(w) == {"keys", "required"} and isinstance(w["keys"], list) and w["keys"])
     names = []
+    open_names = {}
     last = None
     for o in w["keys"]:
         bad(isinstance(o, dict) and {"from", "key", "name"} <= set(o) and set(o) <= {"from", "key", "name", "to"})
@@ -495,8 +496,10 @@ def parse_trust(data, root):
             bad(ok)
         if o["name"] not in names:
             names.append(o["name"])
+        open_names[o["name"]] = "to" not in o
         last = o
     bad(len(names) <= C["MAX_WITNESSES"] and is_int(w["required"], 1, len(names)))
+    bad(w["required"] <= sum(open_names.values()))
     bad(len(w["keys"]) <= C["MAX_WITNESSES"] * C["MAX_RANGES"])
     allkeys = [o["key"] for o in hub_ranges + op_ranges + rel_ranges + w["keys"]]
     bad(len(allkeys) == len(set(allkeys)) and b64(root["rpub"]) not in allkeys)
@@ -556,7 +559,7 @@ def verify_checkpoint(data, tr, now):
         ensure(len(blob) == 4 + 8 + 3373, "bad_note")
         at = struct.unpack(">Q", blob[4:12])[0]
         ensure(verify_sig(pub, "cosignature", ("cosignature/v1\ntime " + str(at) + "\n").encode() + text, blob[12:]), "bad_note")
-        ensure(at <= now + WITNESS_SKEW, "clock_skew")
+        ensure(at <= now + WITNESS_SKEW, "time_ahead")
         if pub != hub_pub:
             verified[pub] = at
     ensure(len(verified) >= tr["required"], "bad_note")
@@ -596,6 +599,7 @@ def parse_state(data):
             c = o["checkpoint"]
             ensure(isinstance(c, dict) and set(c) == {"root", "size"} and is_int(c["size"]) and unb64(c["root"], 32) is not None, "bad_state")
             st["checkpoint"] = {"root": unb64(c["root"]), "size": c["size"]}
+            ensure(o["cosigned"] == c["size"], "bad_state")
         try:
             root = parse_root(st["root"])
             if st["trust"]:
@@ -609,13 +613,10 @@ def parse_state(data):
 
 def rebase(st, root_bytes):
     st = dict(st)
+    if parse_root(st["root"])["hid"] != parse_root(root_bytes)["hid"]:
+        st["trust"] = b""
+        st["status"] = b""
     st["root"] = root_bytes
-    if st["trust"]:
-        try:
-            parse_trust(st["trust"], parse_root(root_bytes))
-        except Refuse:
-            st["trust"] = b""
-            st["status"] = b""
     return st
 
 
@@ -657,11 +658,18 @@ def mth(leaves):
 def extends(saved, nxt, srcs):
     path = "log/tile/0/000.p/%d" % nxt["size"]
     ensure(1 <= nxt["size"] <= 255, "bad_proof")
-    tile = next((s[path] for s in srcs if path in s), None)
-    ensure(tile is not None, "not_found")
-    ensure(len(tile) == 32 * nxt["size"], "bad_proof")
-    leaves = [tile[i:i + 32] for i in range(0, len(tile), 32)]
-    ensure(mth(leaves) == nxt["root"], "bad_proof")
+    seen, leaves = False, None
+    for s in srcs:
+        tile = s.get(path)
+        if tile is None:
+            continue
+        seen = True
+        got = [tile[i:i + 32] for i in range(0, len(tile), 32)]
+        if len(tile) == 32 * nxt["size"] and mth(got) == nxt["root"]:
+            leaves = got
+            break
+    ensure(seen, "not_found")
+    ensure(leaves is not None, "bad_proof")
     ensure(mth(leaves[:saved["size"]]) == saved["root"], "fork")
 
 
@@ -671,7 +679,7 @@ def check_meta(raw, f):
 
 def update(st, srcs, now):
     def valid(path, kind, kid, pub):
-        found, last = False, "not_found"
+        found, first = False, None
         out = []
         for s in srcs:
             data = s.get(path)
@@ -683,9 +691,9 @@ def update(st, srcs, now):
                 check_role_sig(sig, sb, kid, pub)
                 out.append((f, data))
             except Refuse as e:
-                last = e.code
+                first = first or e.code
         ensure(found, "not_found")
-        ensure(out, last)
+        ensure(out, first)
         return max(out, key=lambda c: c[0]["version"])
 
     def named(path, f, limit, code):
@@ -709,8 +717,6 @@ def update(st, srcs, now):
         found = [s[path] for s in srcs if path in s]
         if not found:
             break
-        if steps == C["MAX_ROOT_STEPS"]:
-            return rebase(st, cur), "more"
         taken = None
         for data in found:
             try:
@@ -720,6 +726,8 @@ def update(st, srcs, now):
             except Refuse:
                 pass
         ensure(taken is not None, "bad_root")
+        if steps == C["MAX_ROOT_STEPS"]:
+            return rebase(st, cur), "more"
         root, cur = taken
         steps += 1
     ts, raw_ts = valid("trust/timestamp.json", "timestamp", root["hid"], root["hpub"])
@@ -754,31 +762,29 @@ def update(st, srcs, now):
     ensure(ts["version"] >= floor and tg["version"] >= st["targets"] and ts["cosigned"] >= saved_cosigned, "role_rollback")
     cps = [s["log/checkpoint"] for s in srcs if "log/checkpoint" in s]
     ensure(cps, "not_found")
-    vc, err = None, "bad_status"
+    vc, err = None, None
     for data in cps:
         try:
             got = verify_checkpoint(data, tr, now)
-        except Refuse as e:
-            err = e.code
-            continue
-        if got["size"] == ts["cosigned"]:
+            ensure(got["size"] == ts["cosigned"], "bad_status")
             vc = got
             break
+        except Refuse as e:
+            err = err or e.code
     if vc is None:
         raise Refuse(err)
     ensure(stt["cosigned"] == ts["cosigned"] and stt["size"] >= vc["size"], "bad_status")
     ensure(stt["size"] > vc["size"] or stt["root"] == b64(vc["root"]), "bad_status")
-    adjacent = st["status"] and st["version"] + 1 == stt["version"] and tr["epoch"] == st["epoch"]
+    adjacent = st["status"] and st["version"] + 1 == stt["version"] and tr["epoch"] == st["epoch"] and start_note == st["start"]
     ensure(not adjacent or stt["prev"] == H(st["status"]), "bad_status")
     if saved_cp:
-        ensure(vc["size"] >= saved_cp["size"], "rollback")
         if vc["size"] == saved_cp["size"]:
             ensure(vc["root"] == saved_cp["root"], "fork")
         else:
             extends(saved_cp, vc, srcs)
     newest = vc["times"][tr["required"] - 1]
     ensure(now - newest <= C["ROLE_LIFE"], "trust_expired")
-    return {"built": st["built"], "checkpoint": {"root": vc["root"], "size": vc["size"]}, "cosigntime": newest, "cosigned": ts["cosigned"], "epoch": tr["epoch"], "expires": ts["expires"], "fresh": now, "root": cur, "start": start_note, "status": raw_status, "targets": tg["version"], "trust": raw_trust, "version": ts["version"]}, "ok"
+    return {"built": st["built"], "checkpoint": {"root": vc["root"], "size": vc["size"]}, "cosigntime": newest, "cosigned": ts["cosigned"], "epoch": tr["epoch"], "expires": ts["expires"], "fresh": max(st["fresh"], now), "root": cur, "start": start_note, "status": raw_status, "targets": tg["version"], "trust": raw_trust, "version": ts["version"]}, "ok"
 
 
 def load(data, now):
@@ -799,7 +805,8 @@ EXP = NOW - 3600 + C["ROLE_LIFE"]
 WORKFLOW = "ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*"
 SIGSTORE = cj({"format": 1, "roots": ["sigstore test root"]})
 NOTICES = cj({"format": 1, "notices": []})
-HEADS = b"heads root node of the trust test log\n"
+EMPTY_CHILD = H(("%s\n" % H(b"")).encode() * 256)
+HEADS = ("%s\n" % EMPTY_CHILD).encode() * 256
 
 
 def fobj(raw):
@@ -979,6 +986,8 @@ def case(name, P, state, now, want, P2=None):
     ov = []
     for n, world in enumerate(worlds, 1):
         prefix = "" if n == 1 else "@%d:" % n
+        if n > 1:
+            ov.append("@%d" % n)
         folder = "update/case/" + name + ("/" if n == 1 else "/%d/" % n)
         for path in sorted(set(world) | set(BASE)):
             if world.get(path) == BASE.get(path) and n == 1:
@@ -999,6 +1008,7 @@ def case(name, P, state, now, want, P2=None):
 
 
 def build_cases():
+    emit("update/heads-root.txt", HEADS)
     for path, data in BASE.items():
         emit("update/base/" + path, data)
     case("first-run", params(), None, NOW, "ok")
@@ -1008,7 +1018,6 @@ def build_cases():
     put_state("s-epoch2", variant(epoch=2))
     put_state("s-targets9", variant(targets=9))
     put_state("s-cosigned50", variant(cosigned=50, checkpoint=None))
-    put_state("s-size50", variant(checkpoint={"root": R1, "size": 50}))
     put_state("s-fork", variant(checkpoint={"root": R2, "size": 40}))
     put_state("s-epoch1-size50", variant(checkpoint={"root": R2, "size": 50}, cosigned=50))
     case("quiet-rerun", params(), "s1", NOW + 3600, "ok")
@@ -1039,7 +1048,7 @@ def build_cases():
     case("clock-before-built", params(), "s1", BUILT - 1, "clock_skew")
     case("expires-too-far", params(exp=NOW + C["ROLE_AHEAD"] + 1), None, NOW, "clock_skew")
     case("expired", params(exp=NOW), None, NOW, "trust_expired")
-    case("cosign-ahead", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", NOW + WITNESS_SKEW + 1), ("w2", T)]}), None, NOW, "clock_skew")
+    case("cosign-ahead", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", NOW + WITNESS_SKEW + 1), ("w2", T)]}), None, NOW, "time_ahead")
     case("cosign-stale", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", NOW - C["ROLE_LIFE"] - 1), ("w2", T)]}), None, NOW, "trust_expired")
     case("timestamp-wrong-signer", params(ts_signer="root"), None, NOW, "bad_role")
     case("snapshot-wrong-signer", params(snap_signer="op"), None, NOW, "bad_role")
@@ -1074,7 +1083,6 @@ def build_cases():
     case("checkpoint-unknown-witness", params(cp={"hub": "hub", "size": 40, "root": R1, "cosign": [("w1", T), ("wx", T)]}), None, NOW, "bad_note")
     case("checkpoint-wrong-hub", params(cp={"hub": "stranger", "size": 40, "root": R1, "cosign": [("w1", T), ("w2", T)]}), None, NOW, "bad_note")
     case("checkpoint-fork", params(), "s-fork", NOW, "fork")
-    case("checkpoint-rollback", params(), "s-size50", NOW, "rollback")
     case("status-size-below", params(st_size=39), None, NOW, "bad_status")
     case("status-root-differs", params(st_root=b64(R2)), None, NOW, "bad_status")
     case("status-cosigned-differs", params(st_cosigned=39), None, NOW, "bad_status")
@@ -1129,6 +1137,16 @@ def new_cases():
     case("trust-length-over-cap", params(lenfix={"trust": C["MAX_TRUST"] + 1}), None, NOW, "bad_trust")
     case("sigstore-length-over-cap", params(lenfix={"sigstore": C["MAX_SIGSTORE"] + 1}), None, NOW, "bad_trust")
     case("trust-longer-than-named", params(post={"trust.json": lambda b: b + b" "}), None, NOW, "bad_trust")
+    bad_tile2 = dict(tile(5))
+    bad_tile2[key0] = flip(bad_tile2[key0], 40)
+    case("grow-bad-tile-first-source", grown(5, tiles=bad_tile2), "s-grow-3", NOW, "ok", P2=grown(5, tiles=tile(5)))
+    case("checkpoint-bad-first-source", params(post={"log/checkpoint": flip}), None, NOW, "ok", P2=params())
+    case("root-bad-first-source", params(roots=[rspec(2, key="root2", signers=["root2"])]), None, NOW, "ok", P2=params(roots=rot))
+    case("root-oversize", params(roots=rot, post={"trust/2.root.json": lambda b: b + b" " * C["MAX_ROOT"]}), None, NOW, "bad_root")
+    case("roots-17th-invalid", params(roots=chain[:C["MAX_ROOT_STEPS"]] + [rspec(C["MAX_ROOT_STEPS"] + 2, signers=["hub"])]), None, NOW, "bad_root")
+    case("roots-over-cap-new-hub", params(roots=[rspec(v, hub="hub2", signers=["root"]) for v in range(2, C["MAX_ROOT_STEPS"] + 3)]), "s1", NOW, "more")
+    for gone in ("trust/snapshot.json", "trust/status.json", "trust/targets.json", "trust.json", "sigstore-root.json"):
+        case("missing-" + gone.replace("/", "-").replace(".json", ""), params(drop=[gone]), None, NOW, "not_found")
     case("checkpoint-oversize", params(post={"log/checkpoint": lambda b: b + b"x" * 74000}), None, NOW, "bad_note")
 
 
@@ -1276,6 +1294,7 @@ def trust_cases():
     mut("witness-range-overlap", A, lambda t: t["witnesses"].update(keys=[{"from": 0, "to": 10, "key": pk("w1"), "name": W1}, {"from": 5, "key": pk("wx"), "name": W1}, {"from": 0, "key": pk("w2"), "name": W2}]))
     mut("witness-first-range-open", A, lambda t: t["witnesses"].update(keys=[{"from": 0, "key": pk("w1"), "name": W1}, {"from": 10, "key": pk("wx"), "name": W1}, {"from": 0, "key": pk("w2"), "name": W2}]))
     mut("witness-to-not-above-from", A, lambda t: t["witnesses"]["keys"][0].update(to=0))
+    mut("witness-required-closed", A, lambda t: t["witnesses"]["keys"][0].update(to=10))
     mut("release-first-open", A, lambda t: t["release"].update(keys=[{"from": 0, "key": pk("rel")}, {"from": 5, "key": pk("rel2")}]))
     mut("workflow-empty", A, lambda t: t["release"].update(workflow=""))
     mut("source-write-second", A, lambda t: t["sources"].append({"blob": "https://b2.example/", "read": "https://r2.example/", "write": "https://w2.example/"}))
@@ -1322,6 +1341,7 @@ def other_tables():
         "s-bad-start": cj(dict(raw, start="abc")),
         "s-negative": cj(dict(raw, version=-1)),
         "s-checkpoint-short-root": cj(dict(raw, checkpoint={"root": b64(b"x" * 31), "size": 40})),
+        "s-checkpoint-size-differs": cj(dict(raw, checkpoint={"root": b64(R1), "size": 50})),
         "s-null-member": s1.replace(b'"epoch":1', b'"epoch":null'),
     }
     for name, data in bad_states.items():
@@ -1396,9 +1416,9 @@ ERRORS = [
     ("bad_state", "A saved state that is not whole"),
     ("role_rollback", "A role or an epoch older than what the state already held"),
     ("trust_expired", "The roles ran out, or the newest cosignature is older than ROLE_LIFE"),
-    ("clock_skew", "A clock that is behind the build, or a file dated further ahead than it may be"),
+    ("clock_skew", "A clock that is behind the build or the saved fresh, or a role dated further ahead than it may be"),
+    ("time_ahead", "A cosignature dated further ahead than WITNESS_SKEW"),
     ("fork", "A checkpoint of the saved size with another root, or a saved tree that the new one does not extend"),
-    ("rollback", "A checkpoint smaller than the saved one"),
     ("bad_note", "A checkpoint that translog refuses"),
     ("bad_status", "A status role that does not agree with the checkpoint or the timestamp"),
     ("not_found", "A file the walk needs is not there"),

@@ -21,4 +21,5 @@ refused-trust-not-for-root	update/state/s-trust-not-for-root.json	1797811200	bad
 refused-bad-start	update/state/s-bad-start.json	1797811200	bad_state
 refused-negative	update/state/s-negative.json	1797811200	bad_state
 refused-checkpoint-short-root	update/state/s-checkpoint-short-root.json	1797811200	bad_state
+refused-checkpoint-size-differs	update/state/s-checkpoint-size-differs.json	1797811200	bad_state
 refused-null-member	update/state/s-null-member.json	1797811200	bad_state
