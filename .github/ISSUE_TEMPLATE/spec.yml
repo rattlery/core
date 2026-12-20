@@ -1,5 +1,5 @@
 name: Spec question
-description: The accept spec is unclear or wrong.
+description: A contract is unclear or wrong.
 labels: [spec]
 body:
   - type: textarea

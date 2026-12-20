@@ -1,18 +1,18 @@
 name: Bug report
-description: The checker accepts or rejects a manifest it should not.
+description: Code does something its contract does not allow.
 labels: [bug]
 body:
   - type: textarea
     id: manifest
     attributes:
-      label: Manifest
-      description: The exact manifest bytes and the policy tier.
+      label: Input
+      description: The exact input bytes and the function that read them.
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
       label: Result
-      description: What you got, and what the spec says you should get.
+      description: What you got, and what the contract says you should get.
     validations:
       required: true

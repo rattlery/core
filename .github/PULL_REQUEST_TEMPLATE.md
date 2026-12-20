@@ -3,4 +3,4 @@
 ## Checks
 
 - [ ] `make gate` passes
-- [ ] A change to the spec comes with a change to the test set
+- [ ] A change to a contract comes with a change to its vectors

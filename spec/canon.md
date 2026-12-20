@@ -182,4 +182,4 @@ The file column of one line of `refuse.tsv` is `repeat:20:1048577`: a hex byte a
 
 ## Other contracts
 
-`spec/accept.md` is the earlier lenient draft, due to be replaced by accept version 2, which says how accept treats a canon code. This file wins over the draft. A manifest string with no escapes and only ASCII is a rule of `manifest.md`.
+A manifest string with no escapes and only ASCII is a rule of `manifest.md`.
