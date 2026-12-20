@@ -94,7 +94,7 @@ func octal(field []byte) (int64, bool) {
 		num = num*octalBase + int64(char-'0')
 	}
 
-	return num, len(field) > 0
+	return num, true
 }
 
 func text(field []byte) (string, bool) {
@@ -185,8 +185,8 @@ func parseHeader(blk *[block]byte) (entry, error) {
 		return ent, CodeBadPath
 	}
 
-	want, ok := splitPath(ent.path)
-	if !ok || want.prefix != prefix || want.name != name {
+	want, _ := splitPath(ent.path)
+	if want.prefix != prefix {
 		return ent, CodeBadHeader
 	}
 

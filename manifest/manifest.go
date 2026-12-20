@@ -213,10 +213,12 @@ func partOK(part string, limit int) bool {
 		return false
 	}
 
-	return !device(part)
+	return !Device(part)
 }
 
-func device(part string) bool {
+func Device(part string) bool {
+	part = strings.ToLower(part)
+
 	switch part {
 	case "con", "prn", "aux", "nul":
 		return true

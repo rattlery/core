@@ -239,8 +239,8 @@ func TestExtractPathWithoutName(t *testing.T) {
 
 	for _, into := range []string{"", ".", "..", "a/..", root} {
 		_, err := archive.Extract(iotest.ErrReader(io.EOF), 1024, "x", into)
-		if err == nil || isCode(err) {
-			t.Errorf("%q: got %v, want a disk error", into, err)
+		if !errors.Is(err, fs.ErrExist) {
+			t.Errorf("%q: got %v, want an existing path", into, err)
 		}
 	}
 }

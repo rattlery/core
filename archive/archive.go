@@ -3,6 +3,8 @@ package archive
 
 import (
 	"strings"
+
+	"github.com/rattlery/core/manifest"
 )
 
 //nolint:errname // the type name is the contract
@@ -33,7 +35,6 @@ const (
 	maxName    = 100
 	maxPrefix  = 155
 	pathChars  = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-+"
-	deviceLen  = 4
 )
 
 func (c Code) Error() string {
@@ -55,7 +56,7 @@ func splitPath(path string) (split, bool) {
 		return split{prefix: "", name: path}, true
 	}
 
-	for idx := min(maxPrefix, len(path)-1); idx >= 0; idx-- {
+	for idx := min(maxPrefix, len(path)-1); idx > 0; idx-- {
 		if path[idx] != '/' {
 			continue
 		}
@@ -95,18 +96,9 @@ func partOK(part string) bool {
 		return false
 	}
 
-	stem, _, _ := strings.Cut(strings.ToLower(part), ".")
-	switch stem {
-	case "con", "prn", "aux", "nul":
-		return false
-	}
+	stem, _, _ := strings.Cut(part, ".")
 
-	if len(stem) != deviceLen ||
-		(!strings.HasPrefix(stem, "com") && !strings.HasPrefix(stem, "lpt")) {
-		return true
-	}
-
-	return stem[3] < '1' || stem[3] > '9'
+	return !manifest.Device(stem)
 }
 
 func under(prev, parent string) bool {

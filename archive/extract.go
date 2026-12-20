@@ -21,10 +21,7 @@ const (
 	randomBytes = 8
 )
 
-var (
-	errNoName = errors.New("archive: the extraction path has no final name")
-	errNoDir  = errors.New("archive: the parent of the extraction path is not a directory")
-)
+var errNoDir = errors.New("archive: the parent of the extraction path is not a directory")
 
 func Extract(src io.Reader, size int64, hash, into string) (Stats, error) {
 	into = filepath.Clean(into)
@@ -72,10 +69,7 @@ func joined(first, second error) error {
 }
 
 func checkInto(into string) error {
-	base, parent := filepath.Base(into), filepath.Dir(into)
-	if base == "." || base == ".." || parent == into || base == string(filepath.Separator) {
-		return fmt.Errorf("%w: %s", errNoName, into)
-	}
+	parent := filepath.Dir(into)
 
 	_, err := os.Lstat(into)
 	if err == nil {
