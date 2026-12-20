@@ -1,6 +1,6 @@
 # Hybrid signature, format 1
 
-The contract for `core/hybrid`. A builder reads this file, the vectors in `testdata/hybrid/` and the Base64 section of `canon.md`, and nothing else. Where the Go signatures here differ by a word from docs/architecture.md or docs/contracts, this file wins. The behaviour is fixed.
+The contract for `core/hybrid`. A builder reads this file, the vectors in `testdata/hybrid/` and the Base64 section of `canon.md`, and nothing else. Where the Go signatures here differ by a word from any other document, this file wins. The behaviour is fixed.
 
 ## Source
 
@@ -124,7 +124,7 @@ Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 a
 
 ## Contexts
 
-Rattlery uses only these six contexts. A signature made under one fails under any other. This table is the one home of the strings. docs/architecture.md and every other contract point here and do not list them again.
+Rattlery uses only these six contexts. A signature made under one fails under any other. This table is the one home of the strings. Every other contract points here and do not list them again.
 
 | Context | Used by | Over |
 | --- | --- | --- |
@@ -215,7 +215,7 @@ A key that is carried with `pub` is compared with a key id, and a reader refuses
 | `key` with `add` or `recover` | The new key | The `key` field of the entry |
 | `bind` with `add`, publisher `key:<key id>` | The publisher key | The key id inside `publisher` |
 | `recheck` (the job key's own claim and result) | The job key | The wrapper's `key`, since the job key signs it |
-| The job claim call, `POST /v1/jobs/claim` | The job key | The key id the API host records for the job. api.md names the field |
+| The job claim call, `POST /v1/jobs/claim` | The job key | The key id the service records for the job |
 
 The reader runs ParsePublicKey on every `pub`, and on the body it reads from `key/<key id>` as well as comparing the id by hashing, so a weak key with a matching id is refused. The comparison only ties the bytes to the id. It says nothing about who holds the key.
 
@@ -300,7 +300,7 @@ More tests are plain Go tests, since a vector cannot say them. The lookup given 
 
 ## Decided here
 
-docs/architecture.md left these open. Each is pinned above.
+The earlier design left these open. Each is pinned above.
 
 - The key id has no `sha256:` prefix, since it is not a hash of a file.
 - The envelope is a fixed byte form and not parsed JSON, so there is one reading of it.

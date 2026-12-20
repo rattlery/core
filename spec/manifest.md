@@ -168,7 +168,7 @@ Applied to an owner name, in this order, each pass over the result of the one be
 
 ## Constants
 
-These come from constants.md and are the same here and in `constants.tsv`.
+These are the same here and in `constants.tsv`.
 
 | Name | Value |
 | --- | --- |

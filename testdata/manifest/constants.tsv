@@ -1,4 +1,4 @@
-# source: docs/constants.md, the rows owned by manifest
+# source: the project's constants, the rows owned by manifest
 # columns: name, value
 MAX_MANIFEST	65536
 MAX_DEPS	256
