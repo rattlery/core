@@ -1,4 +1,4 @@
-# source: spec/read.md Sources; the path is a blob that a verified manifest names
+# source: spec/read.md Sources; the final answers of two sources for a blob that a verified manifest names
 # columns: case, first, second, want
 ok-ok	ok	ok	ok
 ok-404	ok	404	ok

@@ -1,20 +1,23 @@
-# source: spec/read.md Releases
-# columns: case, product, mode, key, bundle, advisory, highest, matches, jobs, builders, delay, want
-rtly-good	rtly	upgrade	1	1	0	1	1	1	1	1	ok
-rtly-no-bundle	rtly	upgrade	1	0	0	1	1	1	1	1	release_refused
-rtly-no-match	rtly	upgrade	1	1	0	1	0	0	0	1	release_wait
-rtly-bad-key	rtly	upgrade	0	1	0	1	1	1	1	1	release_refused
-rtly-advisory	rtly	upgrade	1	1	1	1	1	1	1	1	release_refused
-rtly-not-highest	rtly	upgrade	1	1	0	0	1	1	1	1	release_refused
-rtly-inside-delay	rtly	upgrade	1	1	0	1	1	1	1	0	release_wait
-rtly-urgent	rtly	urgent	1	1	0	1	1	1	1	0	ok
-rtly-urgent-no-bundle	rtly	urgent	1	0	0	1	1	1	1	0	release_refused
-rtly-urgent-advisory	rtly	urgent	1	1	1	1	1	1	1	0	release_refused
-rattleryd-good	rattleryd	upgrade	1	1	0	1	1	1	1	1	ok
-toolchain-good	toolchain	install	1	0	0	0	2	2	2	0	ok
-toolchain-one-match	toolchain	install	1	0	0	0	1	1	1	0	release_wait
-toolchain-one-builder	toolchain	install	1	0	0	0	2	2	1	0	release_wait
-toolchain-one-job	toolchain	install	1	0	0	0	2	1	2	0	release_wait
-toolchain-bad-key	toolchain	install	0	0	0	0	2	2	2	0	release_refused
-toolchain-advisory	toolchain	install	1	0	1	0	2	2	2	0	release_refused
-checker-good	checker	install	1	0	0	0	3	3	2	0	ok
+# source: spec/read.md Releases; keys and builders count the re-checks that count (job key, match, same hash, product and version)
+# columns: case, product, mode, key, bundle, advisory, reused, highest, keys, builders, age, want
+rtly-good	rtly	upgrade	1	1	0	0	1	1	1	86400	ok
+rtly-delay-minus-one	rtly	upgrade	1	1	0	0	1	1	1	86399	release_wait
+rtly-no-bundle	rtly	upgrade	1	0	0	0	1	1	1	86400	release_refused
+rtly-no-match	rtly	upgrade	1	1	0	0	1	0	0	86400	release_wait
+rtly-bad-key	rtly	upgrade	0	1	0	0	1	1	1	86400	release_refused
+rtly-advisory	rtly	upgrade	1	1	1	0	1	1	1	86400	release_refused
+rtly-hash-reused	rtly	upgrade	1	1	0	1	1	1	1	86400	release_refused
+rtly-not-highest	rtly	upgrade	1	1	0	0	0	1	1	86400	release_refused
+rtly-urgent	rtly	urgent	1	1	0	0	1	1	1	0	ok
+rtly-urgent-no-bundle	rtly	urgent	1	0	0	0	1	1	1	0	release_refused
+rtly-urgent-advisory	rtly	urgent	1	1	1	0	1	1	1	0	release_refused
+rtly-install	rtly	install	1	1	0	0	1	1	1	86400	release_refused
+toolchain-upgrade	toolchain	upgrade	1	0	0	0	1	2	2	86400	release_refused
+toolchain-good	toolchain	install	1	0	0	0	0	2	2	0	ok
+toolchain-one-match	toolchain	install	1	0	0	0	0	1	1	0	release_wait
+toolchain-one-builder	toolchain	install	1	0	0	0	0	2	1	0	release_wait
+toolchain-one-key	toolchain	install	1	0	0	0	0	1	2	0	release_wait
+toolchain-bad-key	toolchain	install	0	0	0	0	0	2	2	0	release_refused
+toolchain-advisory	toolchain	install	1	0	1	0	0	2	2	0	release_refused
+toolchain-hash-reused	toolchain	install	1	0	0	1	0	2	2	0	release_refused
+checker-good	checker	install	1	0	0	0	0	3	2	0	ok

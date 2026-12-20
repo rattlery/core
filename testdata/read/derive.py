@@ -9,10 +9,12 @@ import json
 import sys
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.mldsa import MLDSA65PrivateKey
+
 HERE = Path(__file__).resolve().parent
 
 RELEASE_DELAY = 86400
-V1_OVERLAP = 31536000
 MAX_TREE_PACKAGES = 2048
 MAX_TREE_DEPTH = 64
 MAX_TREE_BYTES = 8589934592
@@ -23,13 +25,13 @@ CACHE_BLOB = 86400
 MAX_CACHE_LINES = 32
 MAX_SEARCH_SHARD = 262144
 MAX_CHECKSUMS = 65536
+MAX_RELEASE_WALK = 64
 ROLE_LIFE = 8 * 86400
 STALE_GRACE = 30 * 86400
 WITNESS_SKEW = 600
 
 CONSTANTS = [
     ("RELEASE_DELAY", RELEASE_DELAY),
-    ("V1_OVERLAP", V1_OVERLAP),
     ("MAX_TREE_PACKAGES", MAX_TREE_PACKAGES),
     ("MAX_TREE_DEPTH", MAX_TREE_DEPTH),
     ("MAX_TREE_BYTES", MAX_TREE_BYTES),
@@ -40,11 +42,12 @@ CONSTANTS = [
     ("MAX_CACHE_LINES", MAX_CACHE_LINES),
     ("MAX_SEARCH_SHARD", MAX_SEARCH_SHARD),
     ("MAX_CHECKSUMS", MAX_CHECKSUMS),
+    ("MAX_RELEASE_WALK", MAX_RELEASE_WALK),
 ]
 
 CODES = [
     "bad_evidence", "lock_mismatch", "dep_mismatch", "tree_limit", "bad_file", "gone",
-    "bad_tombstone", "unseen_stop", "bad_checksums", "release_refused", "release_wait",
+    "bad_tombstone", "unseen_stop", "bad_checksums", "bad_format", "release_refused", "release_wait",
 ]
 
 
@@ -65,19 +68,24 @@ def table(source, columns, rows):
     return ("\n".join(lines) + "\n").encode()
 
 
-def fresh_result(now, newest, cosigned, size, saved, locked, max_age):
-    if newest - now > WITNESS_SKEW:
+def test_key(name):
+    seed = hashlib.sha512(b"rattlery hybrid test vector key " + name.encode()).digest()
+    mldsa = MLDSA65PrivateKey.from_seed_bytes(seed[:32])
+    ed = Ed25519PrivateKey.from_private_bytes(seed[32:])
+    pub = mldsa.public_key().public_bytes_raw() + ed.public_key().public_bytes_raw()
+    assert len(pub) == 1984
+    return sha(b"mldsa65-ed25519\n" + pub), pub
+
+
+def fresh_result(now, cosigntime, expires, locked, max_age):
+    if cosigntime - now > WITNESS_SKEW:
         return "clock_skew"
-    age = now - newest
-    if max_age and age > max_age:
+    if max_age and now - cosigntime > max_age:
         return "trust_expired"
-    if size < saved:
-        return "rollback"
-    if size < cosigned:
-        return "older"
-    if age <= ROLE_LIFE:
+    limit = min(expires - 1, cosigntime + ROLE_LIFE)
+    if now <= limit:
         return "ok"
-    if locked and age <= ROLE_LIFE + STALE_GRACE:
+    if locked and now <= limit + STALE_GRACE:
         return "stale"
     return "trust_expired"
 
@@ -91,6 +99,7 @@ def tree_result(packages, depth, size, entries, mismatch):
 
 
 NAME_OK = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+HEX = set("0123456789abcdef")
 
 
 def sums_result(text, source):
@@ -101,7 +110,7 @@ def sums_result(text, source):
     if source:
         first = lines[0]
         digits = first[len("source sha256:"):]
-        if not first.startswith("source sha256:") or len(digits) != 64 or set(digits) - set("0123456789abcdef"):
+        if not first.startswith("source sha256:") or len(digits) != 64 or set(digits) - HEX:
             return "bad_checksums"
         lines = lines[1:]
     if not lines:
@@ -109,7 +118,7 @@ def sums_result(text, source):
     names = []
     for line in lines:
         digest, gap, name = line[:64], line[64:66], line[66:]
-        if len(digest) != 64 or set(digest) - set("0123456789abcdef") or gap != "  ":
+        if len(digest) != 64 or set(digest) - HEX or gap != "  ":
             return "bad_checksums"
         if not 1 <= len(name) <= 100 or set(name) - NAME_OK:
             return "bad_checksums"
@@ -119,56 +128,89 @@ def sums_result(text, source):
     return "ok"
 
 
-def release_result(product, mode, key, bundle, advisory, highest, matches, jobs, builders, delay_passed):
+def release_result(product, mode, key, bundle, advisory, reused, highest, keys, builders, age):
+    if (product == "rtly") != (mode in ("upgrade", "urgent")):
+        return "release_refused"
     if not key:
         return "release_refused"
-    if product in ("rtly", "rattleryd") and not bundle:
+    if product == "rtly" and not bundle:
         return "release_refused"
-    if advisory:
+    if advisory or reused:
         return "release_refused"
     if mode != "install" and not highest:
         return "release_refused"
-    need = 1 if product in ("rtly", "rattleryd") else 2
-    if matches < need or (need == 2 and (jobs < 2 or builders < 2)):
+    need = 1 if product == "rtly" else 2
+    if keys < need or (need == 2 and builders < 2):
         return "release_wait"
-    if mode == "upgrade" and not delay_passed:
+    if mode == "upgrade" and age < RELEASE_DELAY:
         return "release_wait"
     return "ok"
 
 
+def install_result(releases):
+    first_error = ""
+    for outcome in releases[:MAX_RELEASE_WALK]:
+        if outcome in ("unnamed", "missing"):
+            continue
+        if outcome == "ok":
+            return "ok"
+        first_error = first_error or outcome
+    return first_error or "release_refused"
+
+
 def source_result(first, second):
-    bad = ("404", "429", "503", "hash")
     if first == "ok" or second == "ok":
         return "ok"
     if first == "404" and second == "404":
         return "tombstone"
-    if first in bad and second in bad:
-        return "unavailable"
-    return "ok"
+    return "unavailable"
 
 
-def cache_result(own, trusted, setting, proved, tier):
-    if not proved:
+def tomb_result(kind):
+    return {"none": "unavailable", "garbage": "unavailable", "backed": "gone", "unbacked": "bad_tombstone"}[kind]
+
+
+def cache_result(owner, proved, keymatch):
+    if owner not in ("own", "trusted") or not proved or not keymatch:
         return "skip"
-    if own or trusted:
-        return "use"
-    if setting and tier == "rechecked":
-        return "use"
-    return "skip"
+    return "use"
 
 
-def keep_lines(candidates):
-    ordered = sorted(candidates, key=lambda c: (not c[1], c[0]))
-    return sorted(ordered[:MAX_CACHE_LINES])
+def keep_lines(indexes):
+    return sorted(indexes)[:MAX_CACHE_LINES]
+
+
+def serve_row(path, status):
+    never = "sha256/" in path or path.startswith("key/")
+    if status in (429, 503):
+        cache = "no-store"
+    elif status == 404:
+        cache = "public, max-age=%d" % CACHE_MISS if never else "no-store"
+    else:
+        cache = "public, max-age=%d" % (CACHE_BLOB if never else CACHE_CHANGING)
+    if path.startswith("blob/"):
+        kind, disposition = "application/octet-stream", "attachment"
+    else:
+        disposition = "-"
+        if path.endswith(".json"):
+            kind = "application/json"
+        elif path in ("log/checkpoint", "log/seal"):
+            kind = "text/plain; charset=utf-8"
+        else:
+            kind = "application/octet-stream"
+    if status != 200:
+        kind = "-"
+        disposition = "-"
+    return (path, status, cache, kind, disposition)
 
 
 def build():
     files = {}
-    files["constants.tsv"] = table(
-        "spec/read.md constants table", ["name", "value"], CONSTANTS
-    )
+    files["constants.tsv"] = table("spec/read.md constants table", ["name", "value"], CONSTANTS)
 
-    owner_key = "sha256:" + sha(b"manifest acme/geometry 1.4.0")
+    id_one, pub_one = test_key("acme-one")
+    id_two, pub_two = test_key("acme-two")
+    manifest = "sha256:" + sha(b"manifest acme/geometry 1.4.0")
     blob = b"theorem square : 2 + 2 = 4\n"
     blob_hash = sha(blob)
     other = b"-- old proof\n"
@@ -177,9 +219,17 @@ def build():
         "entry": "sha256:" + sha(b"entry that ended the file"),
         "format": 1,
         "reason": "withdrawn",
-        "tombstone": "rattlery.dev/tombstone/v1",
     })
-    heads = ("owner/acme 3 sha256:" + sha(b"head of owner acme") + "\n").encode()
+    bucket = ("owner/acme 3 sha256:" + sha(b"head of owner acme") + "\n").encode()
+    empty0 = "sha256:" + sha(b"")
+    empty1 = "sha256:" + sha((empty0 + "\n").encode() * 256)
+    name_hash = hashlib.sha256(b"owner/acme").digest()
+    level1 = [empty0] * 256
+    level1[name_hash[1]] = "sha256:" + sha(bucket)
+    node = ("\n".join(level1) + "\n").encode()
+    root_lines = [empty1] * 256
+    root_lines[name_hash[0]] = "sha256:" + sha(node)
+    root = ("\n".join(root_lines) + "\n").encode()
     cache_key = sha(b"cache key of acme/geometry")
     tree = {
         "notices.json": canon({
@@ -190,28 +240,30 @@ def build():
             "format": 1,
             "more": False,
             "name": "acme/geometry",
-            "publishers": ["key:acme"],
+            "publishers": ["key:" + id_one],
+            "rule": "key",
             "versions": [{
-                "by": "key",
+                "by": "key:" + id_one,
+                "index": 4,
                 "labels": [],
-                "manifest": owner_key,
-                "publish": 4,
-                "rechecks": 1,
-                "roles": ["proof", "source"],
+                "manifest": manifest,
+                "publish": 1766188900,
                 "state": "available",
                 "version": "1.4.0",
+                "withdrawn": False,
             }],
         }),
         "owner/acme.json": canon({
+            "chain": "owner/acme",
             "format": 1,
             "keys": [
-                {"id": "sha256:" + sha(b"key one"), "index": 1, "login": False},
-                {"id": "sha256:" + sha(b"key two"), "index": 7, "login": True},
+                {"added": 1, "ends": 0, "id": id_one, "origin": "key", "since": 1766188000, "state": "in_force", "via": ""},
+                {"added": 7, "ends": 0, "id": id_two, "origin": "login", "since": 1766188500, "state": "in_force", "via": "login"},
             ],
-            "labels": [],
-            "owner": "acme",
-            "packages": ["geometry"],
-            "rule": "key",
+            "packages": [{"name": "acme/geometry", "rule": "key"}],
+            "released": True,
+            "reserved": False,
+            "tag": "k7q2",
             "waiting": [],
         }),
         "search/ac.json": canon({
@@ -219,12 +271,17 @@ def build():
             "packages": [{"description": "Plane geometry with proofs", "name": "acme/geometry", "version": "1.4.0"}],
             "prefix": "ac",
         }),
-        "cache/sha256/" + cache_key: canon({
+        "cache/acme/sha256/" + cache_key: canon({
             "format": 1,
             "key": "sha256:" + cache_key,
-            "lines": [{"index": 4, "manifest": owner_key, "owner": "acme", "rechecks": 1}],
+            "lines": [{"index": 4, "manifest": manifest}],
+            "owner": "acme",
         }),
-        "heads/sha256/" + sha(heads): heads,
+        "key/" + id_one: pub_one,
+        "key/" + id_two: pub_two,
+        "heads/sha256/" + sha(bucket): bucket,
+        "heads/sha256/" + sha(node): node,
+        "heads/sha256/" + sha(root): root,
         "log/seal": b"8",
         "blob/sha256/" + blob_hash: blob,
         "blob/sha256/" + other_hash: other,
@@ -234,64 +291,68 @@ def build():
         files["tree/" + name] = data
 
     serve = []
-    cases = [
-        ("log/checkpoint", 200, "changing"),
-        ("log/tile/0/000", 200, "changing"),
-        ("chain/owner/acme/0", 200, "changing"),
-        ("package/acme/geometry.json", 200, "changing"),
-        ("heads/sha256/" + sha(heads), 200, "hash"),
-        ("evidence/sha256/" + sha(b"x"), 200, "hash"),
-        ("blob/sha256/" + blob_hash, 200, "blob"),
-        ("blob/tombstone/sha256/" + other_hash, 200, "hash"),
-        ("blob/sha256/" + sha(b"none"), 404, "hash"),
-        ("log/tile/0/001", 404, "changing"),
-        ("chain/owner/new/0", 404, "changing"),
-        ("package/acme/new.json", 404, "changing"),
-    ]
-    for path, status, klass in cases:
-        if status == 200:
-            cache = "public, max-age=%d" % (CACHE_CHANGING if klass == "changing" else CACHE_BLOB)
-        elif klass == "hash":
-            cache = "public, max-age=%d" % CACHE_MISS
-        else:
-            cache = "no-store"
-        kind = "application/octet-stream" if klass == "blob" and status == 200 else "-"
-        disposition = "attachment" if kind != "-" else "-"
-        serve.append((path, status, cache, kind, disposition))
+    for path, status in [
+        ("log/checkpoint", 200),
+        ("log/seal", 200),
+        ("log/tile/0/0", 200),
+        ("log/tile/0/1.p/3", 200),
+        ("chain/owner/acme/0", 200),
+        ("package/acme/geometry.json", 200),
+        ("cache/acme/sha256/" + cache_key, 200),
+        ("heads/sha256/" + sha(root), 200),
+        ("evidence/sha256/" + sha(b"x"), 200),
+        ("receipt/sha256/" + sha(b"y"), 200),
+        ("key/" + id_one, 200),
+        ("blob/sha256/" + blob_hash, 200),
+        ("blob/tombstone/sha256/" + other_hash, 200),
+        ("blob/sha256/" + sha(b"none"), 404),
+        ("key/" + sha(b"none"), 404),
+        ("log/tile/0/2", 404),
+        ("chain/owner/new/0", 404),
+        ("package/acme/new.json", 404),
+        ("cache/acme/sha256/" + sha(b"none"), 404),
+        ("package/acme/geometry.json", 429),
+        ("blob/sha256/" + blob_hash, 503),
+    ]:
+        serve.append(serve_row(path, status))
     files["serve.tsv"] = table(
         "spec/read.md Serving", ["path", "status", "cache_control", "content_type", "disposition"], serve
     )
 
     day = 86400
     now = 1_800_000_000
+    far = now + 100 * day
     fresh = []
-    for case, newest_off, cosigned, size, saved, locked, max_age in [
-        ("new", 0, 0, 100, 100, 0, 0),
-        ("exactly-life", ROLE_LIFE, 0, 100, 100, 0, 0),
-        ("over-life", ROLE_LIFE + 1, 0, 100, 100, 0, 0),
-        ("over-life-locked", ROLE_LIFE + 1, 0, 100, 100, 1, 0),
-        ("exactly-grace", ROLE_LIFE + STALE_GRACE, 0, 100, 100, 1, 0),
-        ("over-grace", ROLE_LIFE + STALE_GRACE + 1, 0, 100, 100, 1, 0),
-        ("over-max-age", 2 * day, 0, 100, 100, 0, day),
-        ("max-age-no-grace", ROLE_LIFE + 1, 0, 100, 100, 1, 2 * day),
-        ("exactly-max-age", day, 0, 100, 100, 0, day),
-        ("ahead-exactly", -WITNESS_SKEW, 0, 100, 100, 0, 0),
-        ("ahead-over", -WITNESS_SKEW - 1, 0, 100, 100, 0, 0),
-        ("below-timestamp", 0, 120, 100, 100, 0, 0),
-        ("below-saved", 0, 0, 90, 100, 0, 0),
-        ("equal-saved", 0, 100, 100, 100, 0, 0),
+    for case, cosign_off, expires, locked, max_age in [
+        ("new", 0, far, 0, 0),
+        ("exactly-life", ROLE_LIFE, far, 0, 0),
+        ("over-life", ROLE_LIFE + 1, far, 0, 0),
+        ("over-life-locked", ROLE_LIFE + 1, far, 1, 0),
+        ("exactly-grace", ROLE_LIFE + STALE_GRACE, far, 1, 0),
+        ("over-grace", ROLE_LIFE + STALE_GRACE + 1, far, 1, 0),
+        ("expires-at-now", 0, now, 0, 0),
+        ("expires-next-second", 0, now + 1, 0, 0),
+        ("expires-early-locked", 0, now - 100, 1, 0),
+        ("max-age-over", 2 * day, far, 0, day),
+        ("max-age-exact", day, far, 0, day),
+        ("max-age-no-grace", ROLE_LIFE + 1, far, 1, 2 * day),
+        ("max-age-above-life", ROLE_LIFE + 1, far, 0, 20 * day),
+        ("ahead-exactly", -WITNESS_SKEW, far, 0, 0),
+        ("ahead-over", -WITNESS_SKEW - 1, far, 0, 0),
+        ("ahead-and-old-max-age", -WITNESS_SKEW - 1, far, 0, 1),
     ]:
-        newest = now - newest_off
-        fresh.append((case, now, newest, cosigned, size, saved, locked, max_age,
-                      fresh_result(now, newest, cosigned, size, saved, locked, max_age)))
+        cosign = now - cosign_off
+        fresh.append((case, now, cosign, expires, locked, max_age,
+                      fresh_result(now, cosign, expires, locked, max_age)))
     files["fresh.tsv"] = table(
         "spec/read.md Freshness",
-        ["case", "now", "newest", "cosigned", "size", "saved", "locked", "max_age", "want"],
+        ["case", "now", "cosigntime", "expires", "locked", "max_age", "want"],
         fresh,
     )
 
     rows = []
     for case, packages, depth, size, entries, mismatch in [
+        ("root-only", 1, 1, 1000, 50, 0),
         ("small", 3, 2, 1000, 50, 0),
         ("packages-at", MAX_TREE_PACKAGES, 5, 1000, 50, 0),
         ("packages-over", MAX_TREE_PACKAGES + 1, 5, 1000, 50, 0),
@@ -344,46 +405,56 @@ def build():
     )
 
     rel = []
-    for case, product, mode, key, bundle, advisory, highest, matches, jobs, builders, delay in [
-        ("rtly-good", "rtly", "upgrade", 1, 1, 0, 1, 1, 1, 1, 1),
-        ("rtly-no-bundle", "rtly", "upgrade", 1, 0, 0, 1, 1, 1, 1, 1),
-        ("rtly-no-match", "rtly", "upgrade", 1, 1, 0, 1, 0, 0, 0, 1),
-        ("rtly-bad-key", "rtly", "upgrade", 0, 1, 0, 1, 1, 1, 1, 1),
-        ("rtly-advisory", "rtly", "upgrade", 1, 1, 1, 1, 1, 1, 1, 1),
-        ("rtly-not-highest", "rtly", "upgrade", 1, 1, 0, 0, 1, 1, 1, 1),
-        ("rtly-inside-delay", "rtly", "upgrade", 1, 1, 0, 1, 1, 1, 1, 0),
-        ("rtly-urgent", "rtly", "urgent", 1, 1, 0, 1, 1, 1, 1, 0),
-        ("rtly-urgent-no-bundle", "rtly", "urgent", 1, 0, 0, 1, 1, 1, 1, 0),
-        ("rtly-urgent-advisory", "rtly", "urgent", 1, 1, 1, 1, 1, 1, 1, 0),
-        ("rattleryd-good", "rattleryd", "upgrade", 1, 1, 0, 1, 1, 1, 1, 1),
-        ("toolchain-good", "toolchain", "install", 1, 0, 0, 0, 2, 2, 2, 0),
-        ("toolchain-one-match", "toolchain", "install", 1, 0, 0, 0, 1, 1, 1, 0),
-        ("toolchain-one-builder", "toolchain", "install", 1, 0, 0, 0, 2, 2, 1, 0),
-        ("toolchain-one-job", "toolchain", "install", 1, 0, 0, 0, 2, 1, 2, 0),
-        ("toolchain-bad-key", "toolchain", "install", 0, 0, 0, 0, 2, 2, 2, 0),
-        ("toolchain-advisory", "toolchain", "install", 1, 0, 1, 0, 2, 2, 2, 0),
-        ("checker-good", "checker", "install", 1, 0, 0, 0, 3, 3, 2, 0),
+    for case, product, mode, key, bundle, advisory, reused, highest, keys, builders, age in [
+        ("rtly-good", "rtly", "upgrade", 1, 1, 0, 0, 1, 1, 1, RELEASE_DELAY),
+        ("rtly-delay-minus-one", "rtly", "upgrade", 1, 1, 0, 0, 1, 1, 1, RELEASE_DELAY - 1),
+        ("rtly-no-bundle", "rtly", "upgrade", 1, 0, 0, 0, 1, 1, 1, RELEASE_DELAY),
+        ("rtly-no-match", "rtly", "upgrade", 1, 1, 0, 0, 1, 0, 0, RELEASE_DELAY),
+        ("rtly-bad-key", "rtly", "upgrade", 0, 1, 0, 0, 1, 1, 1, RELEASE_DELAY),
+        ("rtly-advisory", "rtly", "upgrade", 1, 1, 1, 0, 1, 1, 1, RELEASE_DELAY),
+        ("rtly-hash-reused", "rtly", "upgrade", 1, 1, 0, 1, 1, 1, 1, RELEASE_DELAY),
+        ("rtly-not-highest", "rtly", "upgrade", 1, 1, 0, 0, 0, 1, 1, RELEASE_DELAY),
+        ("rtly-urgent", "rtly", "urgent", 1, 1, 0, 0, 1, 1, 1, 0),
+        ("rtly-urgent-no-bundle", "rtly", "urgent", 1, 0, 0, 0, 1, 1, 1, 0),
+        ("rtly-urgent-advisory", "rtly", "urgent", 1, 1, 1, 0, 1, 1, 1, 0),
+        ("rtly-install", "rtly", "install", 1, 1, 0, 0, 1, 1, 1, RELEASE_DELAY),
+        ("toolchain-upgrade", "toolchain", "upgrade", 1, 0, 0, 0, 1, 2, 2, RELEASE_DELAY),
+        ("toolchain-good", "toolchain", "install", 1, 0, 0, 0, 0, 2, 2, 0),
+        ("toolchain-one-match", "toolchain", "install", 1, 0, 0, 0, 0, 1, 1, 0),
+        ("toolchain-one-builder", "toolchain", "install", 1, 0, 0, 0, 0, 2, 1, 0),
+        ("toolchain-one-key", "toolchain", "install", 1, 0, 0, 0, 0, 1, 2, 0),
+        ("toolchain-bad-key", "toolchain", "install", 0, 0, 0, 0, 0, 2, 2, 0),
+        ("toolchain-advisory", "toolchain", "install", 1, 0, 1, 0, 0, 2, 2, 0),
+        ("toolchain-hash-reused", "toolchain", "install", 1, 0, 0, 1, 0, 2, 2, 0),
+        ("checker-good", "checker", "install", 1, 0, 0, 0, 0, 3, 2, 0),
     ]:
-        rel.append((case, product, mode, key, bundle, advisory, highest, matches, jobs, builders, delay,
-                    release_result(product, mode, key, bundle, advisory, highest, matches, jobs, builders, delay)))
+        rel.append((case, product, mode, key, bundle, advisory, reused, highest, keys, builders, age,
+                    release_result(product, mode, key, bundle, advisory, reused, highest, keys, builders, age)))
     files["release.tsv"] = table(
-        "spec/read.md Releases",
-        ["case", "product", "mode", "key", "bundle", "advisory", "highest", "matches", "jobs", "builders", "delay", "want"],
+        "spec/read.md Releases; keys and builders count the re-checks that count (job key, match, same hash, product and version)",
+        ["case", "product", "mode", "key", "bundle", "advisory", "reused", "highest", "keys", "builders", "age", "want"],
         rel,
     )
 
     inst = []
-    for case, named, release, want in [
-        ("named-and-good", 1, "ok", "ok"),
-        ("not-named", 0, "ok", "release_refused"),
-        ("named-waiting", 1, "release_wait", "release_wait"),
-        ("named-refused", 1, "release_refused", "release_refused"),
-        ("named-hash-differs", 1, "bad_file", "bad_file"),
+    for case, releases in [
+        ("named-and-good", ["ok"]),
+        ("none-names-it", ["unnamed", "unnamed"]),
+        ("empty-chain", []),
+        ("newest-waiting", ["release_wait"]),
+        ("newest-refused", ["release_refused"]),
+        ("newest-refused-older-good", ["release_refused", "ok"]),
+        ("newest-unnamed-older-good", ["unnamed", "ok"]),
+        ("checksums-missing-older-good", ["missing", "ok"]),
+        ("wait-then-refused", ["release_wait", "release_refused"]),
+        ("refused-then-wait", ["release_refused", "release_wait"]),
+        ("walk-cap", ["unnamed"] * MAX_RELEASE_WALK + ["ok"]),
+        ("last-in-walk", ["unnamed"] * (MAX_RELEASE_WALK - 1) + ["ok"]),
     ]:
-        inst.append((case, named, release, want))
+        inst.append((case, ",".join(releases) or "-", install_result(releases)))
     files["install.tsv"] = table(
-        "spec/read.md Toolchain install; release is the result of Release, bad_file is a fetched archive of another hash",
-        ["case", "named", "release", "want"],
+        "spec/read.md Toolchain install; releases newest first, each the result of Release or unnamed or missing",
+        ["case", "releases", "want"],
         inst,
     )
 
@@ -393,40 +464,38 @@ def build():
         for second in states:
             src_rows.append(("%s-%s" % (first, second), first, second, source_result(first, second)))
     files["source.tsv"] = table(
-        "spec/read.md Sources; the path is a blob that a verified manifest names",
+        "spec/read.md Sources; the final answers of two sources for a blob that a verified manifest names",
         ["case", "first", "second", "want"],
         src_rows,
     )
 
+    files["tomb.tsv"] = table(
+        "spec/read.md Sources; every source answered 404 for the blob",
+        ["case", "tombstone", "want"],
+        [(kind, kind, tomb_result(kind)) for kind in ["none", "garbage", "backed", "unbacked"]],
+    )
+
     cache_rows = []
-    for case, own, trusted, setting, proved, tier in [
-        ("own", 1, 0, 0, 1, "published"),
-        ("trusted", 0, 1, 0, 1, "published"),
-        ("stranger-off", 0, 0, 0, 1, "published"),
-        ("stranger-rechecked-off", 0, 0, 0, 1, "rechecked"),
-        ("stranger-rechecked-on", 0, 0, 1, 1, "rechecked"),
-        ("stranger-published-on", 0, 0, 1, 1, "published"),
-        ("own-unproved", 1, 0, 1, 0, "rechecked"),
-        ("trusted-unproved", 0, 1, 1, 0, "published"),
-    ]:
-        cache_rows.append((case, own, trusted, setting, proved, tier, cache_result(own, trusted, setting, proved, tier)))
+    for owner in ["own", "trusted", "stranger"]:
+        for proved in (1, 0):
+            for keymatch in (1, 0):
+                cache_rows.append(("%s-%s-%s" % (owner, "proved" if proved else "unproved", "key" if keymatch else "wrongkey"),
+                                   owner, proved, keymatch, cache_result(owner, proved, keymatch)))
     files["cache.tsv"] = table(
         "spec/read.md Cache hits",
-        ["case", "own", "trusted", "setting", "proved", "tier", "want"],
+        ["case", "owner", "proved", "keymatch", "want"],
         cache_rows,
     )
 
     lists = []
     for case, cands in [
-        ("few", [(5, 0), (2, 1), (9, 0)]),
-        ("at-cap", [(i, i % 2) for i in range(1, MAX_CACHE_LINES + 1)]),
-        ("over-cap-matches-first", [(i, 1 if i > 20 else 0) for i in range(1, MAX_CACHE_LINES + 9)]),
-        ("over-cap-no-match", [(i, 0) for i in range(1, MAX_CACHE_LINES + 4)]),
+        ("few", [5, 2, 9]),
+        ("at-cap", list(range(1, MAX_CACHE_LINES + 1))),
+        ("over-cap", list(range(MAX_CACHE_LINES + 8, 0, -1))),
     ]:
-        want = keep_lines(cands)
-        lists.append((case, ",".join("%d:%d" % c for c in cands), ",".join(str(i) for i, _ in want)))
+        lists.append((case, ",".join(str(i) for i in cands), ",".join(str(i) for i in keep_lines(cands))))
     files["cachelist.tsv"] = table(
-        "spec/read.md Paths; candidates are index:match, want is the kept indexes ascending",
+        "spec/read.md Paths; candidates are the log indexes of one owner, want is the kept indexes ascending",
         ["case", "candidates", "want"],
         lists,
     )
@@ -435,11 +504,15 @@ def build():
         ("evidence-late-entry", "publish entry whose time is after the statement's life", "bad_evidence"),
         ("evidence-wrong-by", "publish evidence signed by a key the entry's by does not name", "bad_evidence"),
         ("lock-other-manifest", "lock names a manifest hash that differs from the entry's", "lock_mismatch"),
-        ("file-wrong-hash", "a file whose bytes hash to another value than the manifest states", "bad_file"),
-        ("tombstone-backed", "no source has the file and an entry stands behind the tombstone", "gone"),
-        ("tombstone-unbacked", "no source has the file and no entry stands behind the tombstone", "bad_tombstone"),
+        ("file-wrong-size", "a file whose bytes hash to the manifest's value and whose size differs", "bad_file"),
         ("stop-above-size", "a stop entry above the cosigned size ends the key that signed the version", "unseen_stop"),
         ("blocked-not-operator", "a blocked tombstone whose entry is not by an operator key", "bad_tombstone"),
+        ("display-unknown-format", "a package file whose format member is 2", "bad_format"),
+        ("delayed-no-seal", "a delayed entry with no proved seal, treated as in force", "refused"),
+        ("wrong-map-file", "a heads file that is not the one the status role names", "refused"),
+        ("cache-line-not-in-chain", "a cache line whose manifest the owner's chain does not hold", "refused"),
+        ("tombstone-while-served", "a file refused for a tombstone while a source serves it with its hash", "refused"),
+        ("recheck-by-release-key", "a recheck asked by the release key counted for a toolchain release", "refused"),
     ]
     files["scenarios.tsv"] = table(
         "spec/read.md Must be refused; a signed log is built by the module's test",
@@ -452,11 +525,12 @@ def build():
         "lock_mismatch": ("Package", "scenarios.tsv", "lock-other-manifest"),
         "dep_mismatch": ("Tree", "tree.tsv", "mismatch"),
         "tree_limit": ("Tree", "tree.tsv", "packages-over"),
-        "bad_file": ("Package", "scenarios.tsv", "file-wrong-hash"),
-        "gone": ("Package", "scenarios.tsv", "tombstone-backed"),
-        "bad_tombstone": ("Package", "scenarios.tsv", "tombstone-unbacked"),
+        "bad_file": ("Package", "scenarios.tsv", "file-wrong-size"),
+        "gone": ("Package", "tomb.tsv", "backed"),
+        "bad_tombstone": ("Package", "tomb.tsv", "unbacked"),
         "unseen_stop": ("Package", "scenarios.tsv", "stop-above-size"),
         "bad_checksums": ("ParseChecksums", "sums.tsv", "no-final-lf"),
+        "bad_format": ("Display", "scenarios.tsv", "display-unknown-format"),
         "release_refused": ("Release", "release.tsv", "rtly-no-bundle"),
         "release_wait": ("Release", "release.tsv", "toolchain-one-match"),
     }

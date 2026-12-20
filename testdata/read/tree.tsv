@@ -1,5 +1,6 @@
 # source: spec/read.md Dependency trees
 # columns: case, packages, depth, bytes, entries, mismatch, want
+root-only	1	1	1000	50	0	ok
 small	3	2	1000	50	0	ok
 packages-at	2048	5	1000	50	0	ok
 packages-over	2049	5	1000	50	0	tree_limit

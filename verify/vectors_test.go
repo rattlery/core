@@ -24,14 +24,15 @@ const (
 
 func codes() []string {
 	return []string{
-		"bad_evidence", "lock_mismatch", "dep_mismatch", "tree_limit", "bad_file", "gone",
-		"bad_tombstone", "unseen_stop", "bad_checksums", "release_refused", "release_wait",
+		"bad_evidence", "lock_mismatch", "dep_mismatch", "tree_limit", "bad_file",
+		"gone", "bad_tombstone", "unseen_stop", "bad_checksums", "bad_format",
+		"release_refused", "release_wait",
 	}
 }
 
 func results() []string {
-	return append(codes(), "ok", "stale", "older", "tombstone", "unavailable", "use", "skip",
-		"clock_skew", "trust_expired", "rollback")
+	return append(codes(), "ok", "stale", "tombstone", "unavailable", "use", "skip",
+		"clock_skew", "trust_expired", "refused")
 }
 
 func vectors() fs.FS { return os.DirFS("../testdata/read") }
@@ -250,5 +251,57 @@ func TestSpecNamesEveryTable(t *testing.T) {
 		if path.Ext(entry.Name()) == ".tsv" && !strings.Contains(text, tick+entry.Name()+tick) {
 			t.Errorf("%s is not in the spec", entry.Name())
 		}
+	}
+}
+
+func TestKeyFilesNameThemselvesByKeyID(t *testing.T) {
+	t.Parallel()
+
+	keys, err := fs.Glob(vectors(), "tree/key/*")
+	if err != nil || len(keys) != 2 {
+		t.Fatalf("keys %v, error %v", keys, err)
+	}
+
+	for _, name := range keys {
+		raw := read(t, name)
+		if len(raw) != 1984 {
+			t.Errorf("%s: %d bytes", name, len(raw))
+		}
+
+		sum := sha256.Sum256(append([]byte("mldsa65-ed25519\n"), raw...))
+		if path.Base(name) != hex.EncodeToString(sum[:]) {
+			t.Errorf("%s: name is not the key id", name)
+		}
+	}
+}
+
+func TestHeadsFilesAreNodeOrBucketFiles(t *testing.T) {
+	t.Parallel()
+
+	names, err := fs.Glob(vectors(), "tree/heads/sha256/*")
+	if err != nil || len(names) != 3 {
+		t.Fatalf("heads %v, error %v", names, err)
+	}
+
+	node := regexp.MustCompile(`^(sha256:[0-9a-f]+\n)+$`)
+	bucket := regexp.MustCompile(`^([^ ]+ \d+ sha256:[0-9a-f]+\n)+$`)
+	nodes := 0
+
+	for _, name := range names {
+		raw := string(read(t, name))
+
+		if node.MatchString(raw) && strings.Count(raw, "\n") == 256 {
+			nodes++
+
+			continue
+		}
+
+		if !bucket.MatchString(raw) {
+			t.Errorf("%s: neither a node file nor a bucket file", name)
+		}
+	}
+
+	if nodes != 2 {
+		t.Errorf("%d node files", nodes)
 	}
 }
