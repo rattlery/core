@@ -1,6 +1,6 @@
 # Hybrid signature, format 1
 
-The contract for `core/hybrid`. A builder reads this file and the vectors in `testdata/hybrid/` and nothing else. Where the Go signatures here differ by a word from the architecture, this file wins. The behaviour is fixed.
+The contract for `core/hybrid`. A builder reads this file, the vectors in `testdata/hybrid/` and the Base64 section of `canon.md`, and nothing else. Where the Go signatures here differ by a word from the architecture, this file wins. The behaviour is fixed.
 
 ## Source
 
@@ -16,7 +16,7 @@ The algorithm is the composite ML-DSA of RFC 10073, "Composite Module-Lattice-Ba
 | Pre-hash PH | SHA-512 |
 | Components | ML-DSA-65 of FIPS 204, and Ed25519 of RFC 8032 |
 
-We use the RFC's key, signature and message encodings. We use none of its X.509 wrapping. The OID is never written into any byte we produce. The name `mldsa65-ed25519` is our one name for the algorithm. It appears in exactly these places: the key id input below, the TUF key object (`keytype` is the name, `scheme` is `mldsa65-ed25519-sha512` and the key is in `keyval.public`), and the two signed-note type names `rattlery.dev/mldsa65-ed25519/v1` and `rattlery.dev/cosignature-mldsa65-ed25519/v1`. The envelope carries no algorithm name. In each of those places the key is the 1984 bytes in the base64 form below, and the formats that carry them name them in their own contracts.
+We use the RFC's key, signature and message encodings. We use none of its X.509 wrapping. The OID is never written into any byte we produce. The name `mldsa65-ed25519` is our one name for the algorithm. It appears in exactly these places: the key id input below, the key file line, the TUF key object (`keytype` is the name, `scheme` is `mldsa65-ed25519-sha512` and the key is in `keyval.public`), the `algorithm` field of `inventory.json`, and the two signed-note type names `rattlery.dev/mldsa65-ed25519/v1` and `rattlery.dev/cosignature-mldsa65-ed25519/v1`. The envelope carries no algorithm name. The public key is the 1984 bytes. It is base64 in JSON (`pub`, `key`, `keyval.public`), and raw in the key id input and in the note's 4-byte key hash. The text form of a key inside a signed note is named by log.md.
 
 ## Sizes
 
@@ -29,7 +29,19 @@ We use the RFC's key, signature and message encodings. We use none of its X.509 
 
 FromSeed makes the ML-DSA key by FIPS 204 ML-DSA.KeyGen_internal from the first 32 bytes, and the Ed25519 key by RFC 8032 section 5.1.5 from the last 32. A seed is never used for anything else. FromSeed takes any 64 bytes, all zeros and equal halves included, since the vectors hold both. A seed gives a key that ParsePublicKey accepts, except with a chance of about 2^-250, which is ignored.
 
-Generate makes a key. It reads 32 bytes for each half, 64 in all, from the operating system's secure random source (`crypto/rand.Reader`), the ML-DSA half first, and returns the seed and the Signer. A failing source is returned as it is. The key file of `rtly key new` stores this seed, and nothing else.
+FromSeed returns its Signer even when ParsePublicKey would refuse the key it makes (the chance is the 2^-250 above).
+
+Generate makes one read of exactly 64 bytes from `crypto/rand.Reader`, the first 32 for the ML-DSA half, then calls FromSeed on them, and returns the seed and the Signer. A short or failing read is returned as it is. The code has an internal `generate(r io.Reader)` that Generate calls with `crypto/rand.Reader`, and a test drives it with a fixed reader.
+
+### Key file
+
+The key file of `rtly key new` holds the seed as an age file, and the age plaintext is exactly one line:
+
+```text
+rattlery-key 1 mldsa65-ed25519 <seed>
+```
+
+The words are separated by one space each. `1` is the format number of the key file. `<seed>` is the 64 seed bytes as base64 (the Base64 section of `canon.md`, 88 characters ending in `==`). The line ends with one line feed (0x0a) and nothing follows it. `FormatKeyFile(seed []byte) ([]byte, error)` writes it, and `ParseKeyFile(text []byte) (Signer, error)` reads it through FromSeed. Any other text is `bad_key_file`, a wrong seed length inside valid base64 included. A new algorithm gets a new name and a new number. The passphrase encryption belongs to the keyfile contract and is not specified here. `keyfile.json` holds the plaintext of the four test keys.
 
 ## Signing
 
@@ -56,6 +68,8 @@ type Signer interface {
 
 func Generate() (seed []byte, s Signer, err error)
 func FromSeed(seed []byte) (Signer, error)
+func FormatKeyFile(seed []byte) ([]byte, error)
+func ParseKeyFile(text []byte) (Signer, error)
 func Sign(s Signer, context string, message []byte) ([]byte, error)
 func Verify(key PublicKey, context string, message, signature []byte) error
 func Seal(s Signer, context string, message []byte) ([]byte, error)
@@ -67,7 +81,7 @@ func (k PublicKey) MarshalText() ([]byte, error)
 func (k *PublicKey) UnmarshalText(text []byte) error
 ```
 
-Sign is SignDigest of the SHA-512 of the message. Seal is Sign, then the envelope below, made with the signer's own key id.
+Sign is SignDigest of the SHA-512 of the message. Before it returns, Sign checks that the Signer's output is 3373 bytes and that Verify accepts it under Public() with the same context and message. A Signer that fails either check gives `bad_signer`, and the output is never returned. Seal is Sign, then the envelope below, made with the signer's own key id.
 
 ## Verifying
 
@@ -79,10 +93,10 @@ Verify returns nil only when both halves verify over the same M'. There is no se
 
 ### The strict Ed25519 check
 
-A signature is 32 bytes R, then 32 bytes S, little-endian. The half verifies only when all of these hold:
+A signature is 32 bytes R, then 32 bytes S, little-endian. The function `verifyEd25519(key, message, signature)` takes 32 bytes, any message and 64 bytes and returns a bool. It owns rules 1 to 6. Verify calls it for the Ed25519 half, and `ed25519.json` drives it. The half verifies only when all of these hold:
 
 1. S is below the group order L. S + L is refused.
-2. The public key A and R are canonical encodings: the y value is below p = 2^255 - 19, and an encoding with y of 1 or p - 1 has its sign bit clear (a sign bit on x = 0 is refused).
+2. The public key A and R are canonical encodings (the code reads the 32 bytes as a little-endian number with the top bit as the sign of x): the y value is below p = 2^255 - 19, and an encoding with y of 1 or p - 1 has its sign bit clear (a sign bit on x = 0 is refused).
 3. A and R are not of small order. The eight small-order points are exactly these 32-byte encodings, in hex:
 
     ```text
@@ -98,12 +112,15 @@ A signature is 32 bytes R, then 32 bytes S, little-endian. The half verifies onl
 
 4. A is a point of the curve. R that is not a point fails the equation below.
 5. The equation is cofactorless: [S]B = R + [k]A with k = SHA-512(R || A || M') mod L, and the point [S]B - [k]A, encoded, equals the 32 bytes of R. There is no multiplication by 8.
+6. A has no torsion component: [L]A is the identity.
 
-A cofactored verifier accepts signatures that this check refuses. A check that skips rules 2 and 3 accepts a key that anyone can forge for.
+Rules 2 and 3 apply to R as well as to A. A cofactored verifier accepts signatures that this check refuses. A check that skips rules 2 and 3 accepts a key that anyone can forge for. A key that is its own point plus a torsion point passes rule 3 and is refused only by rule 6.
 
-ParsePublicKey applies rules 2, 3 and 4 to the Ed25519 half of a key, so a key that fails them is never made. It also refuses a key whose ML-DSA half has `t1` all zero (bytes 32 to 1951), since such a key accepts a forgery from anyone. The zero value of PublicKey is not a key: Verify on it returns `invalid_signature`, Bytes returns nothing and ID returns the empty string. So one key has one encoding and one key id.
+`ed25519.json` has at least one vector that only one rule refuses, so that turning off any one rule changes an answer: S plus L (rule 1), an alias of the identity as A, written with y = p + 1 and with the sign bit set (rule 2 for A), the identity as A with an honest R (rule 3 for A), the identity as R with an honest key (rule 3 for R), A with a torsion part where k is a multiple of 8 (rule 6), and an R with a torsion part, which a cofactored check accepts (rule 5). Two rules have no such vector, and the reason is the contract's own. Rule 2 for R is implied by rule 5, since the encoded point is compared with the bytes of R, so a non-canonical R can never pass. Rule 4 for A cannot be built, since a signature under a point that is not on the curve cannot be made, and rule 4 for R fails the equation. The torsion vectors that rule 3 and rule 6 both refuse are in the file as well.
 
-Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself before it calls Verify, and rule 4 for A when the key is parsed (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
+ParsePublicKey applies rules 2, 3, 4 and 6 to the Ed25519 half of a key (rule 6 needs one scalar multiplication by L), so a key that fails them is never made. It also refuses a key whose ML-DSA half has `t1` all zero (bytes 32 to 1951), since such a key accepts a forgery from anyone. The zero value of PublicKey is not a key: Verify on it returns `invalid_signature`, Bytes returns nothing, ID returns the empty string and MarshalText returns `bad_public_key` and no text. So one key has one encoding and one key id. No honest key is refused: a key made from a seed is in the prime-order subgroup, and an ML-DSA key has `t1` all zero with a chance of 2^-15360.
+
+Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself, for A and for R, before it calls Verify, and rules 4 and 6 for A when the key is parsed (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
 
 ## Contexts
 
@@ -133,13 +150,13 @@ An envelope is a signature beside the key that made it. It is exactly these byte
 ```
 
 - `<id>` is the key id, 64 characters of 0-9 and a-f.
-- `<signature>` is the 3373 signature bytes in standard base64 (RFC 4648 section 4) with padding. That is 4500 characters, ending in `==`. The unused bits of the last data character must be zero. No other alphabet, no line breaks, no spaces.
+- `<signature>` is the 3373 signature bytes as base64 of `canon.md`. That is 4500 characters, ending in `==`.
 - The whole envelope is 4594 bytes. It is also canonical JSON, so a reader needs no JSON parser and refuses anything that is not these bytes.
 - A format number other than 1 is not an envelope of this contract. It gets its own contract, and Open refuses it.
 
 The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as the statement wrapper. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. The wrapper's own `format` number belongs to that format. The rebuilt envelope always has the literal `"format":1` of this contract, so the two numbers do not depend on each other.
 
-Every base64 field follows the Base64 section of `canon.md`. A text it refuses is `bad_envelope` in an envelope and `bad_public_key` in key text.
+Every base64 field follows the Base64 section of `canon.md`, which leaves the length to the caller. So the length is checked first (4500 characters for a signature, 2648 for a key, 88 for a seed), and then the text is decoded. The code `BASE64`, or a wrong length, is `bad_envelope` in an envelope, `bad_public_key` in key text and `bad_key_file` in a key file.
 
 Open checks in this order and stops at the first failure:
 
@@ -155,20 +172,21 @@ Open returns the key it verified with.
 
 A key id is not a key. The public key always travels as its 1984 bytes, in one of these ways:
 
-- In JSON, as the string field `pub` (or `key` inside a trust file, or `keyval.public` in a TUF key object): standard base64 with padding, 2648 characters, unused bits zero. MarshalText and UnmarshalText are this form, and UnmarshalText refuses any other, and any key ParsePublicKey refuses, with `bad_public_key`.
+- In JSON, as the string field `pub` (or `key` inside a trust file, or `keyval.public` in a TUF key object): base64 of `canon.md`, 2648 characters. MarshalText and UnmarshalText are this form, and UnmarshalText refuses any other, and any key ParsePublicKey refuses, with `bad_public_key`.
 - At `key/<key id>` on the hub, as the 1984 raw bytes. A reader checks it by computing the id from the body and comparing.
 - In the trust files, for the hub, witness, operator, release and root keys.
 
-A statement carries `pub` exactly when its entry makes a key known to the log for the first time. The key id of `pub` is then compared with this field, and a reader refuses the statement when they differ:
+A key that is carried with `pub` is compared with a key id, and a reader refuses the statement when they differ. log.md says which statements carry `pub` and when. This file fixes only what `pub` is compared with:
 
-| Statement | The key in `pub` | Compared with |
+| Where | The key in `pub` | Compared with |
 | --- | --- | --- |
 | `owner` (a claim) | The first account key | The `key` field of the entry |
 | `key` with `add` or `recover` | The new key | The `key` field of the entry |
 | `bind` with `add`, publisher `key:<key id>` | The publisher key | The key id inside `publisher` |
 | `recheck` (the job key's own claim and result) | The job key | The wrapper's `key`, since the job key signs it |
+| The job claim call, `POST /v1/jobs/claim` | The job key | The key id the API host records for the job. api.md names the field |
 
-A statement about a key that is already in the log carries no `pub`, and a reader looks the key up by its id. The log contract (log.md) lists the kinds and fields. The comparison only ties the bytes to the id. It says nothing about who holds the key.
+The reader runs ParsePublicKey on every `pub`, and on the body it reads from `key/<key id>` as well as comparing the id by hashing, so a weak key with a matching id is refused. The comparison only ties the bytes to the id. It says nothing about who holds the key.
 
 ## Errors
 
@@ -177,13 +195,15 @@ The error list is closed. Each error is a value whose message is exactly its cod
 | Code | Raised by |
 | --- | --- |
 | `bad_context` | A context over 255 bytes: Sign, Seal, Verify, Open and SignDigest |
-| `bad_seed` | FromSeed and sign with a seed that is not 64 bytes |
-| `bad_public_key` | ParsePublicKey and UnmarshalText with a key that is not exactly 1984 bytes, not canonical base64 (UnmarshalText), or refused by the rules under the strict Ed25519 check |
+| `bad_seed` | FromSeed, FormatKeyFile and the vector op `sign`, with a seed that is not 64 bytes |
+| `bad_public_key` | ParsePublicKey and UnmarshalText with a key that is not exactly 1984 bytes, not canonical base64 (UnmarshalText), or refused by the rules under the strict Ed25519 check. MarshalText on the zero key |
 | `bad_signature` | Verify with a signature that is not 3373 bytes |
 | `bad_envelope` | Open, for any envelope that is not exactly the form above, a format other than 1 included |
 | `unknown_key` | Open, when the lookup has no key for the id |
 | `key_mismatch` | Open, when the key found does not have that id |
 | `invalid_signature` | Verify and Open, when either half fails. The error does not say which |
+| `bad_signer` | Sign and Seal, when the Signer's output is not 3373 bytes or does not verify under its own Public(). No vector holds it, and a Go test does |
+| `bad_key_file` | ParseKeyFile, for any text that is not the one line above |
 
 Verify checks, in order: the context, the signature length, then both halves. The public key is checked when it is made, so Verify has no key error. Nothing else is refused. A seed of any 64 bytes is a key.
 
@@ -193,12 +213,13 @@ Every other failure (a failing random source, a failing key process) is returned
 
 The files are in `testdata/hybrid/`. Each names its source in its `source` field. All binary values are standard base64 unless a field says hex.
 
-| File | Holds |
-| --- | --- |
-| `rfc10073.json` | The RFC's own test case for this algorithm, copied from Appendix E: the message, the context, the key, the seed and two signatures. A verifier must accept `s` with the empty context and `sWithContext` with the given context, and refuse each under the other. A signer made from `sk` must give `pk` and a signature that verifies. The RFC's ML-DSA signatures are hedged, so only the last 64 bytes (Ed25519) are reproducible |
-| `envelope.json` | Four test keys with their ids, and cases for every context, a second key, a key from an all-zero seed, a key from a seed with equal halves, an empty message, all 256 byte values, an empty context and a 255-byte context. Each case has the digest, M' as hex, the signature and the envelope. Every case must verify and open. A signer made from the seed must give the same Ed25519 half, the same public key and the same id |
-| `ed25519.json` | Crafted Ed25519 cases for the strict check: honest, S + L, small-order and non-canonical A and R, an R with a torsion part, and a key with a torsion part under every value of k mod 8. Each has hex `key`, `message`, `signature` and the answer `valid`. They were also checked by a second, independent implementation |
-| `refuse.json` | Inputs that must fail, each with its operation and code |
+| File | Drives | Holds |
+| --- | --- | --- |
+| `rfc10073.json` | Verify, FromSeed | The RFC's own test case for this algorithm, copied from Appendix E: the message, the context, the key, the seed and two signatures. A verifier must accept `s` with the empty context and `sWithContext` with the given context, and refuse each under the other. A signer made from `sk` must give `pk` and a signature that verifies. The RFC's ML-DSA signatures are hedged, so only the last 64 bytes (Ed25519) are reproducible |
+| `envelope.json` | FromSeed, Verify, Open | Four test keys with their ids, and cases for every context, a second key, a key from an all-zero seed, a key from a seed with equal halves, an empty message, all 256 byte values, an empty context and a 255-byte context. Each case has the digest, M' as hex, the signature and the envelope. Every case must verify and open. A signer made from the seed must give the same Ed25519 half, the same public key and the same id |
+| `ed25519.json` | `verifyEd25519` | Crafted Ed25519 cases for the strict check: honest, S + L, small-order and non-canonical A and R, an R with a torsion part, and a key with a torsion part under every value of k mod 8. Each has hex `key`, `message`, `signature` and the answer `valid`. They were also checked by a second, independent implementation |
+| `keyfile.json` | FormatKeyFile, ParseKeyFile | The plaintext line of each of the four test keys, with its seed in hex. FormatKeyFile must give the text exactly, and ParseKeyFile must give a Signer with that seed |
+| `refuse.json` | The call of each case's `op` | Inputs that must fail, each with its operation and code |
 
 The cases in `envelope.json` come from a reference run that is not part of this repo. It used the Go standard library only: crypto/mldsa (new in Go 1.27, so the module needs go 1.27 and no other library) and crypto/ed25519, composed as above, with ML-DSA signed deterministically so the files are stable. The same run verified both signatures of the RFC case and reproduced their Ed25519 halves. A builder that gets the same M' and the same Ed25519 half, and verifies every signature, has the same construction.
 
@@ -212,15 +233,18 @@ Operations in `refuse.json`:
 | `verify` | Verify | `public_key`, `context`, `message`, `signature` |
 | `open` | Open with a lookup from `keys` (id to public key) | `keys`, `context`, `message`, `envelope` (text, not base64) |
 | `unmarshal_text` | UnmarshalText | `text` (the text as given, not base64 of it) |
+| `parse_key_file` | ParseKeyFile | `text` (the text as given) |
 
 The refused inputs include the wrong context, the wrong key, a changed message, either half zeroed, bit flips in each half, the halves swapped, an Ed25519 S plus L, an ML-DSA half made without the Label, an Ed25519 half made over the digest or over the message instead of M', halves taken from another key, the RFC's signature under our key, signature lengths around 3373, seed and public key lengths, and a 256-byte context. Then these groups:
 
 - An Ed25519 half whose R is the identity, a non-canonical identity or an order-8 point, with a valid ML-DSA half.
 - ML-DSA hint encodings made malleable one way at a time: two hint indices swapped, an index repeated, a non-zero byte in an unused slot, and a last count above 55.
+- An Ed25519 half with a torsion part: the key's own point plus a point of order 2, 4 and 8, and two keys made so that a small-order R cancels the torsion.
 - Public keys with each of the eight small-order Ed25519 halves, with non-canonical aliases of the identity and of minus one, with y equal to p, with all bits set, with a half that is not a point, and with `t1` all zero.
 - Key text for UnmarshalText that breaks the form in one place: empty, no padding, one or three padding characters, non-zero trailing bits, a line break, a leading space, a trailing newline, quotes, the URL alphabet, hex, one byte short or long, and a small-order Ed25519 half.
 - Envelopes that break the form in one place each: whitespace, order, an extra or missing field, format 0, 01, 2, "1" and 1.0, an upper-case, short, long, escaped or prefixed key id, base64 without padding, with the wrong padding, with non-zero trailing bits, with the URL alphabet or with a line break.
 - Order of checks: a 256-byte context beside a bad signature length or a bad envelope gives `bad_context`, a bad envelope beside an unknown key gives `bad_envelope`, a wrong signature length beside a wrong key gives `bad_signature`, and a lookup that returns another key's bytes gives `key_mismatch` and not `invalid_signature`.
+- Key file text that breaks the line in one place: empty, no line feed, CRLF, a second line, a leading or doubled space, format 2 and 01 or none, another magic word or algorithm name, base64 without padding, the URL alphabet, hex, 63 and 65 seed bytes, and non-zero trailing bits.
 - An unknown key, and a signature by a key other than the one named.
 
 ## Tests that vectors cannot hold
@@ -231,7 +255,7 @@ Open and UnmarshalText each have a fuzz target. Its seeds are the cases of `refu
 - Open accepts every envelope that Seal makes.
 - Open refuses every envelope that differs from a Seal output in one byte, and refuses the same message with one byte changed.
 
-Three more tests are plain Go tests, since a vector cannot say them. The lookup given to Open is called once, and only after the envelope form is accepted. The zero PublicKey never verifies. A context that is not valid UTF-8 signs and verifies like any other bytes.
+More tests are plain Go tests, since a vector cannot say them. The lookup given to Open is called once, and only after the envelope form is accepted. The zero PublicKey never verifies and does not marshal. A context that is not valid UTF-8 signs and verifies like any other bytes. A Signer that returns a short output, a flipped bit or a signature of another key gives `bad_signer` from Sign and Seal. `generate` reads 64 bytes once from the reader it is given, the ML-DSA half first.
 
 ## Decided here
 
@@ -242,7 +266,9 @@ The architecture left these open. Each is pinned above.
 - The private key is the 64-byte seed pair, as the RFC's own vector shows (`sk`).
 - The API takes any context up to 255 bytes. The six are constants and a test keeps code to them.
 - The ML-DSA half is hedged in production and deterministic only in the vectors.
-- There are eight error codes, and `invalid_signature` does not say which half failed.
+- There are ten error codes, and `invalid_signature` does not say which half failed.
 - The Ed25519 half is checked strictly and in one way, and a key that fails the checks is never made, so one key has one id.
-- Generate and the key file's content are pinned: 64 bytes from the operating system's random source, the seed.
+- Generate and the key file's plaintext are pinned: one read of 64 bytes, and one line with the magic word, a format number, the algorithm name and the seed.
+- A key with a torsion component is refused when it is made, so no key is valid for some signatures only.
+- Sign and Seal verify the Signer's output before they return it.
 - Base64 has one home, `canon.md`, and this contract only maps its refusal to our codes.

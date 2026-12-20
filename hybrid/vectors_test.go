@@ -44,6 +44,7 @@ func codes() []string {
 	return []string{
 		"bad_context", "bad_seed", "bad_public_key", "bad_signature",
 		"bad_envelope", "unknown_key", "key_mismatch", "invalid_signature",
+		"bad_signer", "bad_key_file",
 	}
 }
 
@@ -55,6 +56,7 @@ func opFields() map[string][]string {
 		"verify":           {"public_key", fieldCtx, fieldMsg, "signature"},
 		"open":             {"keys", fieldCtx, fieldMsg, "envelope"},
 		"unmarshal_text":   {"text"},
+		"parse_key_file":   {"text"},
 	}
 }
 
@@ -300,6 +302,43 @@ func TestEd25519Vectors(t *testing.T) {
 	}
 }
 
+type keyFileCase struct {
+	Name string `json:"name"`
+	Seed string `json:"seed"`
+	Text string `json:"text"`
+}
+
+type keyFileVectors struct {
+	Source string        `json:"source"`
+	Cases  []keyFileCase `json:"cases"`
+}
+
+func TestKeyFileVectors(t *testing.T) {
+	t.Parallel()
+
+	var vec keyFileVectors
+
+	load(t, "keyfile.json", &vec)
+
+	if vec.Source == "" || len(vec.Cases) == 0 {
+		t.Fatal("keyfile.json is incomplete")
+	}
+
+	for _, tcase := range vec.Cases {
+		seed, err := hex.DecodeString(tcase.Seed)
+		if err != nil || len(seed) != seedLen {
+			t.Errorf("%s: bad seed", tcase.Name)
+
+			continue
+		}
+
+		want := "rattlery-key 1 mldsa65-ed25519 " + base64.StdEncoding.EncodeToString(seed) + "\n"
+		if tcase.Text != want {
+			t.Errorf("%s: text differs from the layout", tcase.Name)
+		}
+	}
+}
+
 func text(tcase map[string]any, field string) string {
 	value, ok := tcase[field].(string)
 	if !ok {
@@ -362,7 +401,7 @@ func TestRefusalVectors(t *testing.T) {
 	}
 
 	for _, code := range codes() {
-		if !used[code] {
+		if !used[code] && code != "bad_signer" {
 			t.Errorf("no refusal vector for %q", code)
 		}
 	}

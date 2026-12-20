@@ -181,14 +181,14 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "10",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32afc46cff14920729a89fdf092f5a1bfb46730618e5990f6c4a0f4985ac6b5e704",
-      "valid": true
+      "valid": false
     },
     {
       "name": "26 A has torsion, k=0 mod 8",
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "11",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aeddc09614fa7ef123b1287539accff31a292c048d5209210a7b6a94bfd29ab02",
-      "valid": true
+      "valid": false
     },
     {
       "name": "27 A has torsion, k=2 mod 8",
@@ -244,7 +244,7 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "19",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32abb878663bf41d7cc59725325ac1de7beb3175e9b5b389d4f437fe92d7565ef06",
-      "valid": true
+      "valid": false
     },
     {
       "name": "35 A has torsion, k=3 mod 8",
@@ -293,7 +293,7 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "20",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aa9e91c1ac5e85355d7d5c6ed94e9b9682c5d0c18c077abdfae661a87baed040c",
-      "valid": true
+      "valid": false
     },
     {
       "name": "42 A has torsion, k=4 mod 8",
@@ -363,7 +363,7 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "2a",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac4dd6491d2b51222349cc337bd67645fb1c400fcc7abbcbcdf29fbdefaade30b",
-      "valid": true
+      "valid": false
     },
     {
       "name": "52 A has torsion, k=7 mod 8",
@@ -384,7 +384,7 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "2d",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a5607c80e5098ae88280ed65cace22df83421d67cd69239c05a319c1b6061a90b",
-      "valid": true
+      "valid": false
     },
     {
       "name": "55 A has torsion, k=3 mod 8",
@@ -419,7 +419,7 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "32",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ade10fcf2ab3be9de633021ac0b719943b09aa280462c24385c47d6e6c3797404",
-      "valid": true
+      "valid": false
     },
     {
       "name": "60 A has torsion, k=3 mod 8",
@@ -510,6 +510,104 @@
       "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
       "message": "3f",
       "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aad96cd2e64339c10453ef68cc45a5ab9c4d1346b893ffaeddbd6f2687d68e80e",
+      "valid": false
+    },
+    {
+      "name": "73 R identity, honest key, S = k*a (only R small-order refuses)",
+      "key": "43a94b1bb27980a7152e0cdd485281f6d9f4cb41656043e1b68ffaf67f880dcc",
+      "message": "7220736d616c6c206f72646572",
+      "signature": "0100000000000000000000000000000000000000000000000000000000000000c013f3aef4e291cd9bad44efa45028fcb41f6766d919c33bba1ac635bd2c6504",
+      "valid": false
+    },
+    {
+      "name": "74 R identity written y=p+1, honest key, S = k*a",
+      "key": "43a94b1bb27980a7152e0cdd485281f6d9f4cb41656043e1b68ffaf67f880dcc",
+      "message": "7220616c696173",
+      "signature": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7ffa43c5305d36f441be1196ecf564c204ac2322b9c7e96ea00c7c6ab6aea42c0a",
+      "valid": false
+    },
+    {
+      "name": "75 A identity, honest R, S = r (only A small-order refuses)",
+      "key": "0100000000000000000000000000000000000000000000000000000000000000",
+      "message": "6120736d616c6c206f72646572",
+      "signature": "b862409fb5c4c4123df2abf7462b88f041ad36dd6864ce872fd5472be363c5b10700000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "76 A identity written y=p+1, honest R, S = r (only A canonical refuses)",
+      "key": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message": "6120616c696173",
+      "signature": "c0f1225584444ec730446e231390781ffdd2f256e9fcbeb2f40dddc2c2233d7f0900000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "77 A identity with the sign bit set, honest R, S = r (only A canonical refuses)",
+      "key": "0100000000000000000000000000000000000000000000000000000000000080",
+      "message": "61207369676e",
+      "signature": "1337036ac32d8f30d4589c3c1c595812ce0fff40e37c6f5a97ab213f318290ad0b00000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "78 A small order 1, honest R, S = r, k cancels it",
+      "key": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message": "6120746f7273696f6e",
+      "signature": "78021b25eb446235a4af5246fa0f72589a72c7d78f77da0bb35c8cefd541819aea03000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "79 A small order 2, honest R, S = r, k cancels it",
+      "key": "0000000000000000000000000000000000000000000000000000000000000000",
+      "message": "6120746f7273696f6e",
+      "signature": "78021b25eb446235a4af5246fa0f72589a72c7d78f77da0bb35c8cefd541819aea03000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "80 A small order 3, honest R, S = r, k cancels it",
+      "key": "0000000000000000000000000000000000000000000000000000000000000080",
+      "message": "6120746f7273696f6e",
+      "signature": "a6c0381cc655b64838b4b8b4f60b6f074a0ab8ffc7721699704bfd077262d1f3ec03000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "81 A small order 4, honest R, S = r, k cancels it",
+      "key": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+      "message": "6120746f7273696f6e",
+      "signature": "90fd82620079591503dac1a64af2233f4da513e13246ef93d146ba4b53b25c2ded03000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "82 A small order 5, honest R, S = r, k cancels it",
+      "key": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+      "message": "6120746f7273696f6e",
+      "signature": "fa33048df12283d486aab65529390389f3303cff887eba21ade45408df1ca7b60304000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "83 A small order 6, honest R, S = r, k cancels it",
+      "key": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+      "message": "6120746f7273696f6e",
+      "signature": "a6c0381cc655b64838b4b8b4f60b6f074a0ab8ffc7721699704bfd077262d1f3ec03000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "84 A small order 7, honest R, S = r, k cancels it",
+      "key": "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+      "message": "6120746f7273696f6e",
+      "signature": "90fd82620079591503dac1a64af2233f4da513e13246ef93d146ba4b53b25c2ded03000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "85 X1 A has order-2 torsion, R is the order-2 point, S = k*a",
+      "key": "ea5ef8400c31ef41e28f22e718b43f66981b29cf645af2a0e223799bedaace47",
+      "message": "746f7273696f6e2d6b657920736d616c6c2d6f726465722d522032",
+      "signature": "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7fa6da4c39e2297c01329af4634fe52c253496af77894cd030596e10fd5239100c",
+      "valid": false
+    },
+    {
+      "name": "86 X2 A has order-8 torsion, R is a torsion point chosen so the torsion cancels, S = k*a",
+      "key": "b154bd62188ae283dd187fefe8c31f5e276edf083b4cff11c9d5cff856c74440",
+      "message": "746f7273696f6e3820523d2d6b542030",
+      "signature": "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc054695f97ecc839c939fba653f1afdbd05d5ef7761ed2d023a60c2022368e51501",
       "valid": false
     }
   ]
