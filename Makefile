@@ -6,9 +6,7 @@ ZIZMOR := zizmor@1.33.1
 GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 YAMLLINT := yamllint@1.38.0
 
-.PHONY: gate hooks
-
-HQ ?= ..
+.PHONY: gate
 
 gate:
 	golangci-lint run --allow-parallel-runners --config .config/golangci.yml ./...
@@ -26,6 +24,3 @@ gate:
 	uvx $(YAMLLINT) -s -c .config/yamllint.yml .
 	go run $(ACTIONLINT) -shellcheck= .github/workflows/*.yml
 	uvx $(ZIZMOR) --pedantic .github/workflows
-
-hooks:
-	$(MAKE) -C $(HQ) hooks

@@ -23,7 +23,6 @@ A package is built only from its merged contract. The contract wins over the cod
 ## Commands
 
 - `make gate` runs every check.
-- `make hooks` installs the git hooks.
 - `go test -race ./canon` runs one package's tests. `go test ./canon -fuzz FuzzParse` fuzzes it.
 
 ## Hard rules
