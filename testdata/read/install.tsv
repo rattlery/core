@@ -1,0 +1,14 @@
+# source: spec/read.md Toolchain install; releases newest first, each the result of Release or unnamed or missing
+# columns: case, releases, want
+named-and-good	ok	ok
+none-names-it	unnamed,unnamed	release_refused
+empty-chain	-	release_refused
+newest-waiting	release_wait	release_wait
+newest-refused	release_refused	release_refused
+newest-refused-older-good	release_refused,ok	ok
+newest-unnamed-older-good	unnamed,ok	ok
+checksums-missing-older-good	missing,ok	ok
+wait-then-refused	release_wait,release_refused	release_wait
+refused-then-wait	release_refused,release_wait	release_refused
+walk-cap	unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,ok	release_refused
+last-in-walk	unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,unnamed,ok	ok

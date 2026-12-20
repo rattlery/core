@@ -1,0 +1,50 @@
+# source: spec/ledger.md, section Vectors: each replay case, the rule it holds and what it shows
+# columns: case, rule, shows
+claim_publish	owner, bind, publish	the first claim, a bind and a publish at once, and the refusals
+key_add_wait	key add waits DELAY_ADD once a publish exists, counted from the seal	a key added after a publish waits, and acts only once the wait has run
+key_add_before_publish	key add and bind add are at once while no publish exists	before any publish every key act is at once
+key_revoke	key revoke: own key at once, another key waits and is cancelable, the last key stays	revoking a key
+key_revoke_last	the last account key is never revoked	the last key stays
+key_last_waiting	a waiting add whose asker is the target does not count as a key left	a key cannot leave only an add that dies with it
+login_wins	a login revoke ends the waiting revokes of that key	a queued revoke does not block the login
+login_revoke	login adds and revokes at once, the part of from below the entry waits	the login ends a key at once and the older versions it covers wait as pending
+login_revoke_matured	a retro wait that ends revokes the versions and the bindings the key added	the covered versions become revoked
+login_revoke_edge	the wait ends at the second Counts plus DELAY_REVOKE	one second before it ends
+retro_cancel	an own key in force cancels the retro wait, a login cannot	a stolen login cannot revoke the past of a key that still has an owner
+revoke_bindings	a revoke with from ends the bindings the key added and covers their versions	versions of a binding that a revoked key added are revoked with it
+revoked_never_returns	a revoked key never publishes again, strict or not	a strict name set after a revoke does not bring the key back
+recover	key recover by login at once, ends every key, cancels every wait	recovery after a lost key: new key at once, old keys end, waits end
+strict_recovered	a recovered owner has only login keys, so only the login loosens and it waits DELAY_REGAIN	strict mode on, a login key cannot loosen, the login can after 30 days
+strict_recovered_edge	the loosening has not run one second before	a login-asked loosening waits to the second
+strict_regain_cancel	an own key in force cancels a login-asked loosening	a stolen login cannot loosen a strict name that still has an own key
+strict_name	strict name: only own keys count and a login-asked loosening waits	a strict name ignores keys that login added
+stolen_login	on a strict name a login may ask only the loosening	a stolen login cannot end own keys of a strict name and its loosening is cancelled
+strict_owner	strict works per owner: once a name is strict, a login and its keys may only ask the loosening on every name and key of the owner	a loose name of the owner does not free the login or its keys
+strict_loosen	loosening strict waits DELAY_ADD and is asked by an own key	turning strict off waits
+bind_ci	bind add waits once a publish exists, remove is at once	a CI publisher bound, used and removed
+withdraw	withdraw waits DELAY_WITHDRAW per role and is cancelable	a withdraw of the output role matures, one of the proof role is cancelled
+yank	yanked label set and cleared by an account key	yank and unyank
+revoke_pending	versions of a revoking key carry pending, then revoked	versions published while a revoke waits are pending
+revoke_matured	a matured revoke makes the versions revoked	the wait ends and the versions become revoked
+quarantine	quarantine and advisory by the operator, blocked hashes	an operator quarantine blocks its files, an advisory labels a version
+quarantine_cancel	the operator cancels a quarantine, the blocks go	a lifted quarantine frees its files
+quarantine_owner	an owner quarantine covers every version so far	a whole owner quarantined
+lapse_open	an unpublished claim holds for LAPSE_CLAIM	before the lapse the name is taken
+lapse_restart	a lapsed claim is released and a new owner entry restarts the chain	a claim with no publish lapses and a new claim starts clean
+lapse_never_published	a chain with a publish never lapses	a published name is never handed out again
+reserved_owner	an operator reservation has no tag, the operator adds the first key with a wait	a reserved owner is released to a key after DELAY_ADD
+owner_forms	which by may open an owner chain	who may claim
+later_kinds	kinds with no effect yet give later and still chain	kinds that have no effect in this release
+chain_link	prev must be the head, evidence is used once	a broken link and a repeated statement
+never_sealed	a wait with no covering seal never counts	a delayed entry with no seal does not mature
+late_seal	a seal counts only for entries logged after it	validity looks only at seals below the entry
+carried_stop	a carried stop is judged in index order at its carried time, inside an opening	a stop carried at 55 is judged before the revoke carried at 60 and one carried at 70 finds the key ended
+product_release	a release is above all earlier ones and at most one major up	release order on a product chain
+other_chain	an entry of another chain, an order and a seal are not chain entries	facts that belong to no part of this chain change nothing and keep the head
+lapse_boundary	a claim lapses at LAPSE_CLAIM to the second	one second before and on the second
+operator_void	an operator add is void when the operator range ended before it matured	a key added by an operator whose range ended never acts
+operator_rotation	an operator add acts when its operator held the role at the add and at the first entry at or after the wait	a key added by an operator survives a rotation of the operator key
+release_hash	a release may not re-name the checksums of an earlier release or of an advisory	advisories name hashes as well as versions
+release_advised	an advised release is not counted when a release is ordered	a release that was advised no longer blocks the honest ones
+product_recheck	a product chain holds rechecks of a job key and they change no view	only a job key with the role logs a recheck on a product chain
+role_window	a role holds for an index range	a release key replaced at index 150

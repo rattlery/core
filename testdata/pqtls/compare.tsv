@@ -1,0 +1,19 @@
+# source: the nightly measure and the test servers table of inventory.md
+# columns: exchange in the file, the test server, its outcome (a group, an error code, or no_address for a trust.json role with no source), the item it gives (- for none), note
+X25519MLKEM768	X25519MLKEM768	X25519MLKEM768	-	the hybrid as listed
+X25519MLKEM768	X25519	X25519	hops_changed	a fall back to X25519
+X25519MLKEM768	P-256	P-256	hops_changed	a fall back to P-256
+X25519	X25519	X25519	-	classical as listed
+X25519	X25519MLKEM768	X25519MLKEM768	hops_changed	a move to the hybrid is a change too
+X25519	P-256	P-256	hops_changed	one classical group for another
+P-256	P-256	P-256	-	P-256 as listed
+unmeasured	X25519MLKEM768	X25519MLKEM768	hops_changed	a first measure is a change, committed with the file
+unmeasured	X25519	X25519	hops_changed	a first measure that is classical
+unmeasured	closed	unreachable	probe_failed	a name that does not answer yet
+X25519MLKEM768	closed	unreachable	probe_failed	no connection
+X25519MLKEM768	untrusted	bad_certificate	probe_failed	a chain that does not verify
+X25519MLKEM768	tls12	handshake_failed	probe_failed	a version below TLS 1.3
+X25519	tls12	handshake_failed	probe_failed	an error is a failure whatever is listed
+X25519MLKEM768	bad_source	bad_address	probe_failed	a trust.json source that Address refuses
+X25519MLKEM768	none	no_address	hops_unmeasured	a trust.json role with no source to measure
+unmeasured	none	no_address	hops_unmeasured	an unmeasured role with no source

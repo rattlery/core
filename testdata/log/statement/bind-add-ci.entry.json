@@ -1,0 +1,1 @@
+{"by":"key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342","evidence":"sha256:c107bb019b2b3b39beb843b76af6be80ef45484d1ad7cbfedc53eef6d61703d0","format":1,"kind":"bind","name":"acme/geometry","op":"add","publisher":"ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*","time":1797812200}

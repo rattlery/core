@@ -1,0 +1,34 @@
+{
+ "findings": [
+  {
+   "code": "no_right",
+   "entry": "sha256:13e634555c7a7620270e6e037199f5e999ed0441857049667e55522f4962c153",
+   "index": 100
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:edb4a41ba2db1cde480cc0ba97f43a18dc81238f59dd582db8c783632afa0da3",
+   "index": 110
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:0ec6a1b1ccd025fef23dfa44a873030d2bc4b11fe627744c75a300442c19f21e",
+   "index": 120
+  },
+  {
+   "code": "name_taken",
+   "entry": "sha256:5094b7070e1f096c4f182c49e9c432bc440831696dcbe65ecdb1cbf789bbaf6a",
+   "index": 140
+  }
+ ],
+ "view": {
+  "chain": "owner/acme",
+  "keys": [],
+  "lapses": [],
+  "packages": [],
+  "released": false,
+  "reserved": true,
+  "tag": "",
+  "waiting": []
+ }
+}

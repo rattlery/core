@@ -1,0 +1,7 @@
+# source: spec/ledger.md, built by derive.py: a key added by an operator whose range ended never acts
+asof	1798329600
+role	operator	ff10ddb99cd0dcff5f48fa9f9289c242b7c431f9ebcb3b5399a85484467c9371	0	115
+role	release	f9c70922f40023b7643239dd5cdd63d8eea5a46639a7174cfe58f982af0fcadb	0	0
+fact	100	-1	0	{"by":"operator:ff10ddb99cd0dcff5f48fa9f9289c242b7c431f9ebcb3b5399a85484467c9371","evidence":"sha256:e0366f3d69c96320a72dff8f215f3b0efc4be4feb958d9591935b7ecfdcd3111","format":1,"kind":"owner","owner":"acme","time":1797811200}
+fact	110	112	1797811201	{"by":"operator:ff10ddb99cd0dcff5f48fa9f9289c242b7c431f9ebcb3b5399a85484467c9371","evidence":"sha256:27b1f8219f33468c551031d612b5a245c82c64525818930cf5129e88ce4c4f27","format":1,"key":"2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","kind":"key","op":"add","owner":"acme","prev":"sha256:cac675bd77d81f590c54d1a101bd0035e21a7d8ee1848980fdb9917f8613c974","time":1797811201}
+fact	120	-1	0	{"by":"key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","evidence":"sha256:693f2a16c8047ab895ebdb12d6dd261bb0c12a2144e195a20a2f72fd1a26490d","format":1,"kind":"bind","name":"acme/geo","op":"add","prev":"sha256:7723d9c731b2664c0b2ceca577c35a3bcc453fcc1561e28b74316aa854b4def3","publisher":"key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","time":1798070406}

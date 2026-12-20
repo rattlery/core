@@ -1,0 +1,39 @@
+# source: written by hand from the output grammar of spec/accept.md; derive.py parses each line again
+# columns: the line with a line feed written as backslash n and a carriage return as backslash r and a tab as backslash t, ok when ParseResult takes it and String gives the same line back or error, note
+accept signed key	ok	the shortest accept
+accept re-checked ci	ok	tier and evidence
+accept signed key warn yanked	ok	one warning
+accept signed key warn advisory,disputed,impersonation,pending,stale,yanked	ok	all six soft labels
+reject UNSIGNED	ok	a code of accept
+reject NOT_CANONICAL	ok	a code of manifest
+	error	an empty line
+accept signed key\n	error	a line feed is no part of the line
+accept signed key\r	error	a carriage return
+accept signed key 	error	a space at the end
+accept  signed key	error	two spaces
+Accept signed key	error	the word is lower case
+accept signed	error	no evidence
+accept signed none	error	the evidence none is never accepted
+accept signed other	error	no such evidence
+accept rechecked key	error	the tier is re-checked, with a hyphen
+accept expert key	error	no such tier
+accept signed key warn	error	a bare warn
+accept signed key warn 	error	an empty list
+accept signed key warn held	error	a hard label cannot be a warning
+accept signed key warn yanked,advisory	error	labels out of bytewise order
+accept signed key warn yanked,yanked	error	a label twice
+accept signed key warn sticky	error	no such label
+accept signed key warn yanked,	error	an empty label
+accept signed key warn YANKED	error	labels are lower case
+accept signed key warn yanked extra	error	a word after the list
+accept signed key extra	error	a word that is not warn
+reject	error	no code
+reject FOO	error	a code that is in neither list
+reject unsigned	error	codes are upper case
+reject UNSIGNED extra	error	a word after the code
+reject UNSIGNED 	error	a space at the end
+reject yanked	error	a label is no code
+allow signed key	error	no such word
+ accept signed key	error	a space at the start
+accept\tsigned key	error	a tab for a space
+accept signed kéy	error	a byte outside ASCII

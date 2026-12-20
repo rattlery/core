@@ -1,0 +1,23 @@
+# source: the SHA-256 examples of FIPS 180-4 and the hash form of manifest.md
+# columns: hash, the input in hex (- for empty), the text Hash must give, note. parse, the text, ok or refuse, note
+hash	-	sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	empty message
+hash	616263	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	FIPS 180-4 one block example
+hash	6162636462636465636465666465666765666768666768696768696a68696a6b696a6b6c6a6b6c6d6b6c6d6e6c6d6e6f6d6e6f706e6f7071	sha256:248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1	FIPS 180-4 two block example
+parse	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	ok	a hash
+parse	sha256:0000000000000000000000000000000000000000000000000000000000000000	ok	all zero digits
+parse	sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff	ok	all f digits
+parse	SHA256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD	refuse	upper-case prefix and digits
+parse	sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD	refuse	upper-case digits
+parse	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015aA	refuse	one upper-case digit
+parse	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015a	refuse	63 digits
+parse	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad0	refuse	65 digits
+parse	ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	refuse	no prefix
+parse	sha512:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	refuse	another algorithm
+parse	sha256:gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg	refuse	a non-hex digit
+parse	sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015a	refuse	a space
+parse	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad 	refuse	trailing space
+parse	sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n	refuse	a backslash and n after the digits
+parse		refuse	empty
+parse	sha256:	refuse	no digits
+parse	sha256-ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	refuse	a hyphen for the colon
+parse	sha256:١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١١	refuse	non-ASCII digits

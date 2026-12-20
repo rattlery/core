@@ -1,0 +1,43 @@
+# source: RFC 3986 section 3.2 and the rule of Address in inventory.md
+# columns: a trust.json source, the address Address gives or bad_address, note
+https://files.example.com/blob	files.example.com:443	a host and a path
+https://files.example.com	files.example.com:443	a host alone
+https://files.example.com:443/blob	files.example.com:443	port 443 written out
+https://files.example.com?x=1	files.example.com:443	the authority ends at a query
+https://files.example.com#top	files.example.com:443	the authority ends at a fragment
+https://0xfiles.example.com/blob	0xfiles.example.com:443	a label that only starts like hex
+https://0xdead.example.com/blob	0xdead.example.com:443	a label of 0x and hex digits, which names no address when the last label starts with a letter
+https://xn--bcher-kva.example.net/	xn--bcher-kva.example.net:443	a name in its ASCII form
+https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org/	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org:443	a label of 63 bytes
+https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com/	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com:443	a host of 253 bytes
+http://files.example.com/blob	bad_address	not https
+HTTPS://files.example.com/blob	bad_address	the scheme in upper case
+files.example.com	bad_address	no scheme
+https://Files.example.com/blob	bad_address	upper case in the host
+https://user@files.example.com/blob	bad_address	userinfo
+https://user:pass@files.example.com/blob	bad_address	userinfo with a password
+https://192.0.2.1/blob	bad_address	an IPv4 literal
+https://[2001:db8::1]/blob	bad_address	an IPv6 literal
+https://files.example.com./blob	bad_address	a trailing dot
+https://files.example.com:8443/blob	bad_address	a port other than 443
+https://files.example.com:/blob	bad_address	an empty port
+https://files.example.com:0443/blob	bad_address	443 with a leading zero
+https://	bad_address	no host
+https:///blob	bad_address	an empty host
+https://example/blob	bad_address	one label
+https://localhost/blob	bad_address	localhost alone, one label
+https://files.local/blob	bad_address	a last label of local
+https://files.localhost/blob	bad_address	a last label of localhost
+https://files.internal/blob	bad_address	a last label of internal
+https://files.localhost.example.com/blob	files.localhost.example.com:443	localhost as an inner label
+https://-files.example.com/blob	bad_address	a label that starts with a hyphen
+https://files-.example.com/blob	bad_address	a label that ends with a hyphen
+https://files..example.com/blob	bad_address	an empty label
+https://files_1.example.com/blob	bad_address	an underscore
+https://fil%65s.example.com/blob	bad_address	an escape
+https://files.example.123/blob	bad_address	no letter in the last label
+https://files.example.1com/blob	bad_address	a last label that starts with a digit
+https://0x7f.0x1/blob	bad_address	an IPv4 address in hex
+https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.example.org/	bad_address	a label of 64 bytes
+https://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com/	bad_address	a host of 254 bytes
+ https://files.example.com/blob	bad_address	a space first

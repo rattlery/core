@@ -1,0 +1,3 @@
+[files]
+# Test manifests hold deliberately malformed names.
+extend-exclude = ["go.sum", "testdata"]

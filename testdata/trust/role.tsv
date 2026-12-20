@@ -1,0 +1,27 @@
+# source: spec/trust.md, section Roles: each role file, its kind, the result of role.Parse, and for a good file the Fields it holds
+# columns: name, kind, file, want, fields
+timestamp	timestamp	role/timestamp.json	ok	{"cosigned":40,"expires":1798498800,"rootver":1,"snapshot":{"hash":"8c86c541c2c24ea6ce1591994776e0bfe3d669826ff64efbb96fbe5dd9b9c7c6","length":4970,"version":100},"version":100}
+snapshot	snapshot	role/snapshot.json	ok	{"expires":1798498800,"status":{"hash":"4f996b191577b363fb13f66958faefd318c3fab8075f0e1a682207a88e30e7a7","length":5114,"version":100},"targets":{"hash":"9747e0d4b6638b82e69e0e8895c21eef1048a652ce6138eb0e4bc3bf2ee854d8","length":4915,"version":7},"version":100}
+status	status	role/status.json	ok	{"cosigned":40,"expires":1798498800,"heads":{"hash":"6eb83c2d4c0d8f7680de90633edb6259507d2c8181c8ae852c9622060cd7d956","length":18432,"version":null},"notices":{"hash":"7fd27ef0a32910bd5bb122eac413e5e3052b05a6a369507459c569d1661b3f09","length":25,"version":null},"prev":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","root":"rbk8vnjiaSzW1GIxkphdWfrIfgwxfy4Wi1j6JKH8q8Y=","size":40,"version":100}
+targets	targets	role/targets.json	ok	{"sigstore":{"hash":"d0d073fcf6aa6490dc04acc816026454236e63478dcba65c8faa75c76d5176a4","length":43,"version":null},"trust":{"hash":"b97875c2481d9f01c2d57b2c078207b8c78134c58fbcdf18fe240ff3aad76bbc","length":13861,"version":null},"version":7}
+timestamp-version-0	timestamp	role/refuse/timestamp-version-0.json	bad_role	-
+timestamp-hash-upper	timestamp	role/refuse/timestamp-hash-upper.json	bad_role	-
+timestamp-expires-offset	timestamp	role/refuse/timestamp-expires-offset.json	bad_role	-
+timestamp-wrong-type	timestamp	role/refuse/timestamp-wrong-type.json	bad_role	-
+timestamp-no-meta	timestamp	role/refuse/timestamp-no-meta.json	bad_role	-
+timestamp-length-string	timestamp	role/refuse/timestamp-length-string.json	bad_role	-
+timestamp-spec-version	timestamp	role/refuse/timestamp-spec-version.json	bad_role	-
+timestamp-extra-member	timestamp	role/refuse/timestamp-extra-member.json	bad_role	-
+timestamp-two-signatures	timestamp	role/refuse/timestamp-two-signatures.json	bad_role	-
+timestamp-no-signature	timestamp	role/refuse/timestamp-no-signature.json	bad_role	-
+snapshot-missing-targets	snapshot	role/refuse/snapshot-missing-targets.json	bad_role	-
+snapshot-extra-meta	snapshot	role/refuse/snapshot-extra-meta.json	bad_role	-
+status-prev-not-hash	status	role/refuse/status-prev-not-hash.json	bad_role	-
+status-root-not-base64	status	role/refuse/status-root-not-base64.json	bad_role	-
+status-missing-notices	status	role/refuse/status-missing-notices.json	bad_role	-
+targets-extra-file	targets	role/refuse/targets-extra-file.json	bad_role	-
+targets-has-expires	targets	role/refuse/targets-has-expires.json	bad_role	-
+timestamp-spaces	timestamp	role/refuse/timestamp-spaces.json	bad_role	-
+snapshot-spaces	snapshot	role/refuse/snapshot-spaces.json	bad_role	-
+status-spaces	status	role/refuse/status-spaces.json	bad_role	-
+targets-spaces	targets	role/refuse/targets-spaces.json	bad_role	-

@@ -1,0 +1,5 @@
+# source: the groups table of inventory.md, with the code points of the TLS supported groups registry
+# columns: name, code point, class, place in Config, place in ThirdParty, place in Probe (- for not offered)
+X25519MLKEM768	4588	Hybrid	1	1	1
+X25519	29	Classical	-	2	2
+P-256	23	Classical	-	-	3

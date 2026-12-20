@@ -1,0 +1,38 @@
+{
+ "findings": [
+  {
+   "code": "no_right",
+   "entry": "sha256:61d760d45c3ccf7aca03a34aabebf03644cb460b14799b5bc2a2c4d6e78c8d10",
+   "index": 160
+  }
+ ],
+ "view": {
+  "chain": "owner/acme",
+  "keys": [
+   {
+    "added": 100,
+    "ends": 1797811260,
+    "id": "2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+    "origin": "own",
+    "since": 1797811200,
+    "state": "revoked",
+    "via": "login"
+   },
+   {
+    "added": 110,
+    "ends": 0,
+    "id": "48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
+    "origin": "own",
+    "since": 1797811201,
+    "state": "in_force",
+    "via": ""
+   }
+  ],
+  "lapses": [],
+  "packages": [],
+  "released": false,
+  "reserved": false,
+  "tag": "sha256:f792acfd04bf3f63e458aaf3cd8c0a3b531ff5e3dc2a3914d2d44c22340de2fa",
+  "waiting": []
+ }
+}

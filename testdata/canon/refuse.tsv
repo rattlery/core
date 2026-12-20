@@ -1,0 +1,186 @@
+2-pow-53	NUMBER_RANGE	ok	ok	ok	
+2-pow-53-plus-1	NUMBER_RANGE	ok	ok	ok	py keeps 9007199254740993, go and js read 9007199254740992
+2-pow-64	NUMBER_RANGE	ok	ok	ok	py exact, go and js round to a float
+after-array	TRAILING	err	err	err	
+after-number	TRAILING	err	err	err	
+after-object	TRAILING	err	err	err	
+array-close-twice	TRAILING	err	err	err	
+array-exponent	NUMBER	ok	ok	ok	
+array-space-between	WHITESPACE	err	err	err	
+ascii-as-unicode	ESCAPE	ok	ok	ok	all three read A
+backslash-at-end	SYNTAX	err	err	err	
+bad-hex	ESCAPE	err	err	err	
+bare-key	SYNTAX	err	err	err	
+block-comment	SYNTAX	err	err	err	
+block-comment-after	TRAILING	err	err	err	
+bom-alone	BOM	err	err	err	
+bom-object	BOM	err	ok	err	py accepts, go and js refuse
+bom-then-invalid-byte	BAD_UTF8	err	err	err	
+capital-true	SYNTAX	err	err	err	
+capital-u	ESCAPE	err	err	err	
+carriage-return	WHITESPACE	ok	ok	ok	
+comment-after	TRAILING	err	err	err	
+control-01	CONTROL	err	err	err	
+control-1f	CONTROL	err	err	err	
+control-cr	CONTROL	err	err	err	
+control-newline	CONTROL	err	err	err	
+control-tab	CONTROL	err	err	err	
+del-escaped	ESCAPE	ok	ok	ok	
+depth-1000-open	DEPTH	err	err	err	
+depth-9-arrays	DEPTH	ok	ok	ok	all three read it
+depth-9-mixed	DEPTH	ok	ok	ok	all three read it
+depth-9-object-in-arrays	DEPTH	ok	ok	ok	all three read it
+double-zero	NUMBER	err	err	err	
+dup-after-other	DUP_KEY	ok	ok	ok	all three keep the last
+dup-different-value	DUP_KEY	ok	ok	ok	all three keep the last
+dup-empty-key	DUP_KEY	ok	ok	ok	all three keep the last
+dup-in-array	DUP_KEY	ok	ok	ok	all three keep the last
+dup-nested	DUP_KEY	ok	ok	ok	all three keep the last
+dup-same-value	DUP_KEY	ok	ok	ok	all three keep the last
+em-space-outside-string	SYNTAX	err	err	err	
+empty	EMPTY	err	err	err	
+empty-member	SYNTAX	err	err	err	
+escape-before-control-01	ESCAPE	err	err	err	
+escape-before-del	ESCAPE	err	err	err	
+escape-before-newline	ESCAPE	err	err	err	
+escape-before-nul	ESCAPE	err	err	err	
+escape-long-backspace	ESCAPE	ok	ok	ok	
+escape-long-formfeed	ESCAPE	ok	ok	ok	
+escape-long-return	ESCAPE	ok	ok	ok	
+escape-long-space	ESCAPE	ok	ok	ok	
+escape-long-tab	ESCAPE	ok	ok	ok	
+escape-long-uppercase-0b	ESCAPE	ok	ok	ok	
+escape-long-uppercase-1f-in-key	ESCAPE	ok	ok	ok	
+escape-u-at-end	SYNTAX	err	err	err	
+escape-u-then-control	ESCAPE	err	err	err	
+escape-u-then-newline	ESCAPE	err	err	err	
+escape-u-then-nul	ESCAPE	err	err	err	
+escaped-key	ESCAPE	ok	ok	ok	all three read key a
+escaped-single-quote	ESCAPE	err	err	err	
+escaped-space	ESCAPE	err	err	err	
+exponent	NUMBER	ok	ok	ok	
+exponent-capital	NUMBER	ok	ok	ok	
+exponent-negative	NUMBER	ok	ok	ok	
+exponent-no-digits	NUMBER	err	err	err	
+exponent-overflow	NUMBER	err	ok	ok	py reads Infinity, js reads null, go errors
+exponent-sign	NUMBER	ok	ok	ok	
+fraction	NUMBER	ok	ok	ok	
+fraction-zero	NUMBER	ok	ok	ok	
+hex-number-in-array	SYNTAX	err	err	err	
+huge-in-array	NUMBER_RANGE	ok	ok	ok	py exact, go and js round to a float
+infinity	SYNTAX	err	ok	err	py accepts, go and js refuse
+key-non-ascii-bare	SYNTAX	err	err	err	
+key-not-string	SYNTAX	err	err	err	
+leading-dot	SYNTAX	err	err	err	
+leading-space	WHITESPACE	ok	ok	ok	
+leading-tab	WHITESPACE	ok	ok	ok	
+leading-zero	NUMBER	err	err	err	
+line-comment	SYNTAX	err	err	err	
+lone-brace	SYNTAX	err	err	err	
+lone-comma	SYNTAX	err	err	err	
+lone-minus	NUMBER	err	err	err	
+long-form-newline	ESCAPE	ok	ok	ok	all three read a newline
+max-safe-times-ten	NUMBER_RANGE	ok	ok	ok	py exact, go and js round to a float
+member-fraction	NUMBER	ok	ok	ok	
+member-without-value	SYNTAX	err	err	err	
+missing-colon	SYNTAX	err	err	err	
+missing-comma	SYNTAX	err	err	err	
+nan	SYNTAX	err	ok	err	py accepts, go and js refuse
+nbsp-outside-string	SYNTAX	err	err	err	
+negative	NUMBER	ok	ok	ok	
+negative-infinity	NUMBER	err	ok	err	py accepts, go and js refuse
+negative-zero	NUMBER	ok	ok	ok	go reads -0, py and js read 0
+newline-between	WHITESPACE	ok	ok	ok	
+non-ascii-escaped	ESCAPE	ok	ok	ok	
+nul-escaped	NUL	ok	ok	ok	all three read U+0000
+nul-escaped-middle	NUL	ok	ok	ok	all three read U+0000
+nul-key	NUL	ok	ok	ok	all three read U+0000
+nul-outside-string	SYNTAX	err	err	err	
+nul-raw	NUL	err	err	err	
+nul-raw-key	NUL	err	err	err	
+null	NULL	ok	ok	ok	
+null-in-array	NULL	ok	ok	ok	
+null-member	NULL	ok	ok	ok	
+number-16-digits-above	NUMBER_RANGE	ok	ok	ok	
+number-17-digits	NUMBER_RANGE	ok	ok	ok	
+number-5000-digits	NUMBER_RANGE	err	err	ok	
+number-5000-digits-in-array	NUMBER_RANGE	err	err	ok	
+number-leading-zero-long	NUMBER	err	err	err	
+number-long-fraction	NUMBER	ok	ok	ok	
+number-trailing-space	WHITESPACE	ok	ok	ok	
+object-close-twice	TRAILING	err	err	err	
+object-space-between-members	WHITESPACE	err	err	err	
+order-case	KEY_ORDER	ok	ok	ok	
+order-control-keys	KEY_ORDER	ok	ok	ok	
+order-empty-last	KEY_ORDER	ok	ok	ok	
+order-nested	KEY_ORDER	ok	ok	ok	
+order-non-adjacent-duplicate	KEY_ORDER	ok	ok	ok	all three keep the last
+order-prefix	KEY_ORDER	ok	ok	ok	
+order-reversed	KEY_ORDER	ok	ok	ok	all three read it, key order is lost or kept by reader
+order-utf16	KEY_ORDER	ok	ok	ok	js orders keys by UTF-16, go and py by code point
+order-utf8-after-ascii	KEY_ORDER	ok	ok	ok	
+plus-sign	SYNTAX	err	err	err	
+repeat:20:1048577	TOO_LARGE	-	-	-	one byte over the cap
+semicolon	SYNTAX	err	err	err	
+short-unicode	ESCAPE	err	err	err	
+single-quote-string	SYNTAX	err	err	err	
+single-quotes	SYNTAX	err	err	err	
+solidus	ESCAPE	ok	ok	ok	all three read a slash
+space-after-colon	WHITESPACE	ok	ok	ok	
+space-after-comma	WHITESPACE	ok	ok	ok	
+space-before-colon	WHITESPACE	ok	ok	ok	
+space-inside-object	WHITESPACE	ok	ok	ok	
+surrogate-high-then-text	SURROGATE	ok	ok	ok	go reads U+FFFD, py and js keep the lone surrogate
+surrogate-lone-high	SURROGATE	ok	ok	ok	go reads U+FFFD, py and js keep the lone surrogate
+surrogate-lone-low	SURROGATE	ok	ok	ok	go reads U+FFFD, py and js keep the lone surrogate
+surrogate-pair	SURROGATE	ok	ok	ok	all three read U+1F600
+surrogate-reversed-pair	SURROGATE	ok	ok	ok	go reads two U+FFFD, py and js keep two lone surrogates
+surrogate-surrogate-key	SURROGATE	ok	ok	ok	go key is U+FFFD, py and js keep the lone surrogate
+surrogate-uppercase-high	SURROGATE	ok	ok	ok	go reads U+FFFD, py and js keep the lone surrogate
+trailing-comma-array	SYNTAX	err	err	err	
+trailing-comma-object	SYNTAX	err	err	err	
+trailing-dot	NUMBER	err	err	err	
+trailing-newline	WHITESPACE	ok	ok	ok	
+trailing-non-ascii	TRAILING	err	err	err	
+trailing-nul-byte	TRAILING	err	err	err	
+trailing-space	WHITESPACE	ok	ok	ok	
+truncated-true	SYNTAX	err	err	err	
+two-objects	TRAILING	err	err	err	
+unclosed-array	SYNTAX	err	err	err	
+unclosed-object	SYNTAX	err	err	err	
+unicode-backslash-escaped	ESCAPE	ok	ok	ok	
+unicode-quote-escaped	ESCAPE	ok	ok	ok	
+unknown-escape	ESCAPE	err	err	err	
+unterminated-string	SYNTAX	err	err	err	
+uppercase-hex	ESCAPE	ok	ok	ok	all three read U+001F
+utf16-bom	BAD_UTF8	err	ok	err	py decodes UTF-16, go and js refuse
+utf16le-no-bom	SYNTAX	err	ok	err	py decodes UTF-16, go and js refuse
+utf8-above-10ffff	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
+utf8-encoded-surrogate	BAD_UTF8	ok	ok	ok	py reads a lone surrogate, go and js read U+FFFD
+utf8-invalid-outside-string	BAD_UTF8	err	err	err	
+utf8-lone-ff	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
+utf8-overlong-3byte	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
+utf8-overlong-slash	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
+utf8-stray-continuation	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
+utf8-truncated	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
+vertical-tab	SYNTAX	err	err	err	
+word-array-falsey	SYNTAX	err	err	err	
+word-array-null1	NULL	err	err	err	
+word-array-nullx	SYNTAX	err	err	err	
+word-array-true1	SYNTAX	err	err	err	
+word-array-truex	SYNTAX	err	err	err	
+word-falsey	SYNTAX	err	err	err	
+word-key-after-comma-null	SYNTAX	err	err	err	
+word-key-negative	SYNTAX	err	err	err	
+word-key-null	SYNTAX	err	err	err	
+word-key-number	SYNTAX	err	err	err	
+word-key-true	SYNTAX	err	err	err	
+word-key-whitespace	WHITESPACE	ok	ok	ok	
+word-nul	SYNTAX	err	err	err	
+word-nulL	SYNTAX	err	err	err	
+word-null1	NULL	err	err	err	
+word-nullx	SYNTAX	err	err	err	
+word-true-true	SYNTAX	err	err	err	
+word-true1	TRAILING	err	err	err	
+word-truex	SYNTAX	err	err	err	
+zero-exponent	NUMBER	ok	ok	ok	

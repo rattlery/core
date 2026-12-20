@@ -1,0 +1,27 @@
+# source: written by hand from the policy line grammar of spec/accept.md; derive.py parses each line again
+# columns: the line with a line feed written as backslash n, ok when ParsePolicy takes it and String gives the same line back or error, note
+policy signed any -	ok	the default
+policy re-checked key advisory,yanked	ok	every part set
+policy signed none -	ok	the kind none can be written
+policy signed ci stale	ok	one label
+policy re-checked any advisory,disputed,impersonation,pending,stale,yanked	ok	all six soft labels
+policy signed any	error	the labels field is missing
+policy  signed any -	error	two spaces
+policy signed any - 	error	a space at the end
+policy signed any -\n	error	a line feed is no part of the line
+policy signed any - extra	error	a fifth field
+Policy signed any -	error	the keyword is lower case
+policy Signed any -	error	the tier is lower case
+policy rechecked any -	error	the tier is re-checked, with a hyphen
+policy signed all -	error	no such kind
+policy signed any yanked,advisory	error	labels out of bytewise order
+policy signed any yanked,yanked	error	a label twice
+policy signed any revoked	error	a hard label cannot be refused
+policy signed any held	error	a hard label cannot be refused
+policy signed any YANKED	error	labels are lower case
+policy signed any sticky	error	no such label
+policy signed any yanked,	error	an empty label
+policy signed any ,	error	empty labels
+policy signed any -,yanked	error	a hyphen is the whole field
+policy signed any yanked advisory	error	labels are joined by commas
+	error	an empty line

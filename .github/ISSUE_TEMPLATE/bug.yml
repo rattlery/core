@@ -1,0 +1,18 @@
+name: Bug report
+description: Code does something its contract does not allow.
+labels: [bug]
+body:
+  - type: textarea
+    id: manifest
+    attributes:
+      label: Input
+      description: The exact input bytes and the function that read them.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Result
+      description: What you got, and what the contract says you should get.
+    validations:
+      required: true

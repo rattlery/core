@@ -1,0 +1,19 @@
+# source: spec/trust.md, section Adopt: a saved state, the root built into the program, its build time, and the result
+# columns: name, saved, builtin, built, want, state
+fresh	-	adopt/fresh.builtin.json	1795219200	ok	adopt/fresh.want.json
+keeps-saved	adopt/keeps-saved.saved.json	adopt/keeps-saved.builtin.json	1795219200	ok	adopt/keeps-saved.want.json
+newer-builtin	adopt/newer-builtin.saved.json	adopt/newer-builtin.builtin.json	1795305600	ok	adopt/newer-builtin.want.json
+older-builtin	adopt/older-builtin.saved.json	adopt/older-builtin.builtin.json	1795219200	ok	adopt/older-builtin.want.json
+same-version-other-bytes	adopt/same-version-other-bytes.saved.json	adopt/same-version-other-bytes.builtin.json	1795219200	ok	adopt/same-version-other-bytes.want.json
+newer-builtin-new-hub	adopt/newer-builtin-new-hub.saved.json	adopt/newer-builtin-new-hub.builtin.json	1795305600	ok	adopt/newer-builtin-new-hub.want.json
+built-never-lowers	adopt/built-never-lowers.saved.json	adopt/built-never-lowers.builtin.json	1795219195	ok	adopt/built-never-lowers.want.json
+builtin-wrong-signer	-	adopt/builtin-wrong-signer.builtin.json	1795219200	bad_root	-
+builtin-two-signers	-	adopt/builtin-two-signers.builtin.json	1795219200	bad_root	-
+builtin-not-root	-	adopt/builtin-not-root.builtin.json	1795219200	bad_root	-
+corrupt-saved	adopt/corrupt-saved.saved.json	adopt/corrupt-saved.builtin.json	1795219200	bad_state	-
+planted-trust	adopt/planted-trust.saved.json	adopt/planted-trust.builtin.json	1795219200	ok	adopt/planted-trust.want.json
+planted-root	adopt/planted-root.saved.json	adopt/planted-root.builtin.json	1795219200	ok	adopt/planted-root.want.json
+newer-builtin-same-root-key	adopt/newer-builtin-same-root-key.saved.json	adopt/newer-builtin-same-root-key.builtin.json	1795305600	ok	adopt/newer-builtin-same-root-key.want.json
+saved-poisoned	adopt/saved-poisoned.saved.json	adopt/saved-poisoned.builtin.json	1795219200	ok	adopt/saved-poisoned.want.json
+saved-same-key-ahead	adopt/saved-same-key-ahead.saved.json	adopt/saved-same-key-ahead.builtin.json	1795219200	ok	adopt/saved-same-key-ahead.want.json
+saved-rotated-not-adjacent	adopt/saved-rotated-not-adjacent.saved.json	adopt/saved-rotated-not-adjacent.builtin.json	1795219200	ok	adopt/saved-rotated-not-adjacent.want.json

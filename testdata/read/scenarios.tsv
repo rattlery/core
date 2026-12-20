@@ -1,0 +1,14 @@
+# source: spec/read.md Must be refused; a signed log is built by the module's test
+# columns: case, given, want
+evidence-late-entry	publish entry whose time is after the statement's life	bad_evidence
+evidence-wrong-by	publish evidence signed by a key the entry's by does not name	bad_evidence
+lock-other-manifest	lock names a manifest hash that differs from the entry's	lock_mismatch
+file-wrong-size	a file whose bytes hash to the manifest's value and whose size differs	bad_file
+stop-above-size	a stop entry above the cosigned size ends the key that signed the version	unseen_stop
+blocked-not-operator	a blocked tombstone whose entry is not by an operator key	bad_tombstone
+display-unknown-format	a package file whose format member is 2	bad_format
+delayed-no-seal	a delayed entry with no proved seal, treated as in force	refused
+wrong-map-file	a heads file that is not the one the status role names	refused
+cache-line-not-in-chain	a cache line whose manifest the owner's chain does not hold	refused
+tombstone-while-served	a file refused for a tombstone while a source serves it with its hash	refused
+recheck-by-release-key	a recheck asked by the release key counted for a toolchain release	refused

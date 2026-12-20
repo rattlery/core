@@ -1,0 +1,40 @@
+# source: the licence rule of manifest.md over licences.txt (SPDX License List 3.29.0), checked by Parse of valid/minimal.json with license replaced: accepted for ok, LICENSE for refuse
+# columns: license field text, ok or refuse, note
+MIT	ok	one id
+Apache-2.0	ok	one id
+Apache-2.0 OR MIT	ok	two ids by OR
+Apache-2.0 AND MIT	ok	two ids by AND
+MIT OR MIT	ok	a repeated id is allowed
+BSD-3-Clause-No-Nuclear-License-2014 OR Brian-Gladman-3-Clause-no-conversion OR HPND-sell-variant-MIT-disclaimer-rev OR ANTLR-PD	ok	at the byte cap
+BSD-3-Clause-No-Nuclear-License-2014 OR Brian-Gladman-3-Clause-no-conversion OR HPND-sell-variant-MIT-disclaimer-rev OR Aspell-RU	refuse	one byte over the byte cap
+MIT OR MIT OR MIT OR MIT OR MIT	refuse	five ids, one repeated, counted with repeats
+MIT OR 	refuse	trailing operator and space
+MIT OR Apache-2.0 OR BSD-2-Clause OR BSD-3-Clause	ok	four ids
+MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause	ok	four ids by AND
+GPL-2.0-only	ok	a non-deprecated id
+GPL-3.0-or-later	ok	an id that holds or
+LGPL-2.1-only OR GPL-2.0-or-later	ok	ids with hyphens
+0BSD	ok	an id that starts with a digit
+mit	refuse	case
+Mit	refuse	case
+MIT or Apache-2.0	refuse	lower-case operator
+MIT  OR Apache-2.0	refuse	two spaces
+MIT OR	refuse	dangling operator
+OR MIT	refuse	leading operator
+MIT 	refuse	trailing space
+ MIT	refuse	leading space
+	refuse	empty
+MIT OR Apache-2.0 AND ISC	refuse	mixed operators
+Apache-2.0 AND MIT OR ISC	refuse	mixed operators
+(MIT)	refuse	brackets
+GPL-2.0-only WITH Classpath-exception-2.0	refuse	WITH
+GPL-2.0	refuse	a deprecated id
+GPL-2.0+	refuse	a deprecated id
+Nope	refuse	not in the list
+MIT OR Nope	refuse	one id not in the list
+MIT OR Apache-2.0 OR BSD-2-Clause OR BSD-3-Clause OR ISC	refuse	five ids
+BSD-3-Clause-No-Nuclear-License-2014 OR Brian-Gladman-3-Clause-no-conversion OR HPND-sell-variant-MIT-disclaimer-rev OR X11-distribute-modifications-variant	refuse	four long ids over the byte cap
+BSD-3-Clause-No-Nuclear-License-2014 AND Brian-Gladman-3-Clause-no-conversion AND HPND-sell-variant-MIT-disclaimer-rev AND X11-distribute-modifications-variant	refuse	four long ids over the byte cap
+LicenseRef-x	refuse	not in the list
+NONE	refuse	not in the list
+NOASSERTION	refuse	not in the list

@@ -1,0 +1,25 @@
+{
+  "source": "The plaintext inside a key file, one line, for the test keys of envelope.json. FormatKeyFile(seed) must give text exactly, and ParseKeyFile(text) must give a Signer with that seed.",
+  "cases": [
+    {
+      "name": "a",
+      "seed": "e395f680d3f5a717e911fb560361984a469f3597f88d7a20cb14145f19ff833c6f14c90d56076f0583372bd83ea9b9c4557eac25d0627528fd601188098893c4",
+      "text": "rattlery-key 1 mldsa65-ed25519 45X2gNP1pxfpEftWA2GYSkafNZf4jXogyxQUXxn/gzxvFMkNVgdvBYM3K9g+qbnEVX6sJdBidSj9YBGICYiTxA==\n"
+    },
+    {
+      "name": "b",
+      "seed": "72b46d0856c203b67344acb41bde0f65ba359e8268b2a0a86cb028d8dd21a37db5c2d85eb81e067c44fab42aa8570afc212c58eeed105495a0a1c404a10f5775",
+      "text": "rattlery-key 1 mldsa65-ed25519 crRtCFbCA7ZzRKy0G94PZbo1noJosqCobLAo2N0ho321wtheuB4GfET6tCqoVwr8ISxY7u0QVJWgocQEoQ9XdQ==\n"
+    },
+    {
+      "name": "zero-seed",
+      "seed": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "text": "rattlery-key 1 mldsa65-ed25519 AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\n"
+    },
+    {
+      "name": "equal-halves",
+      "seed": "6e319b290ca86b1cdc7f1d5a124f030cdd2097a313f86cf2d7edc8215313deaa6e319b290ca86b1cdc7f1d5a124f030cdd2097a313f86cf2d7edc8215313deaa",
+      "text": "rattlery-key 1 mldsa65-ed25519 bjGbKQyoaxzcfx1aEk8DDN0gl6MT+Gzy1+3IIVMT3qpuMZspDKhrHNx/HVoSTwMM3SCXoxP4bPLX7cghUxPeqg==\n"
+    }
+  ]
+}

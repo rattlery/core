@@ -1,0 +1,168 @@
+# source: written by hand from the rules of archive.md, each input one fault or a stated pair; the files named tar-* are the output of GNU tar 1.35 or bsdtar 3.8.9 run with the options in their note
+# columns: file in refuse/ without .tar, the stated size (= for the length of the file), the code Validate must give, the code of a later step that the input also breaks (- for none), a note
+checksum-all-spaces	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+checksum-blank	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+checksum-leading-spaces	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+checksum-non-octal	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+checksum-off-by-one	=	BAD_HEADER	-	the checksum is one too high
+checksum-seven-digits	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+checksum-space-nul	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+checksum-two-spaces	=	BAD_HEADER	-	the checksum field is not six octal digits, a NUL and a space
+clash-case-dir-and-parent	=	CLASH	-	a directory entry D beside d/f
+clash-case-dirs	=	CLASH	-	two directory entries
+clash-case-far-apart	=	CLASH	-	A and a with an entry between
+clash-case-file-and-parent	=	CLASH	-	a file A beside a/x
+clash-case-pair	=	CLASH	-	A beside a
+clash-case-parents	=	CLASH	-	the parents A and a
+clash-case-three	=	CLASH	-	Makefile beside makefile
+clash-dir-entry-with-child	=	CLASH	-	a directory entry for a path that a later entry needs as a parent
+clash-dir-entry-with-deep-child	=	CLASH	-	two directory entries that each have an entry below
+clash-file-and-child	=	CLASH	-	a file x beside x/y
+clash-file-and-deep-child	=	CLASH	-	a file a beside a/b/c
+clash-file-and-dir-child	=	CLASH	-	a file x beside a directory x/y
+end-blocks-then-byte	2560	TRAILING	-	one byte after the end blocks, in a stream shorter than stated
+end-blocks-then-entry	3072	TRAILING	-	a whole entry after the end blocks
+end-blocks-then-junk	2560	TRAILING	-	a block of text after the end blocks
+end-blocks-then-zero-block	2560	TRAILING	-	a third zero block
+entry-size-one-block-over	=	BAD_SIZE	-	the data of the entry runs past the stated size
+entry-size-overrun	=	BAD_SIZE	-	a size field of 8 GiB less one byte
+header-devmajor-digits	=	BAD_HEADER	-	field devmajor-digits
+header-devminor-1	=	BAD_HEADER	-	field devminor-1
+header-dir-mode-0644	=	BAD_HEADER	-	a directory with mode 0000644
+header-dir-size-1	=	BAD_HEADER	-	a directory with a size
+header-gid-1	=	BAD_HEADER	-	field gid-1
+header-gname-set	=	BAD_HEADER	-	field gname-set
+header-linkname-set	=	BAD_HEADER	-	field linkname-set
+header-magic-blank	=	BAD_HEADER	-	field magic-blank
+header-magic-gnu	=	BAD_HEADER	-	field magic-gnu
+header-magic-space	=	BAD_HEADER	-	field magic-space
+header-mode-0600	=	BAD_HEADER	-	field mode-0600
+header-mode-0664	=	BAD_HEADER	-	field mode-0664
+header-mode-0777	=	BAD_HEADER	-	field mode-0777
+header-mode-no-nul	=	BAD_HEADER	-	field mode-no-nul
+header-mode-setuid	=	BAD_HEADER	-	field mode-setuid
+header-mode-space-terminated	=	BAD_HEADER	-	field mode-space-terminated
+header-mtime-1	=	BAD_HEADER	-	field mtime-1
+header-mtime-space-terminated	=	BAD_HEADER	-	field mtime-space-terminated
+header-name-text-after-nul	=	BAD_HEADER	-	field name-text-after-nul
+header-pad-set	=	BAD_HEADER	-	field pad-set
+header-padding-nonzero	=	BAD_HEADER	-	the last byte of the padding after the data is not NUL
+header-prefix-text-after-nul	=	BAD_HEADER	-	field prefix-text-after-nul
+header-size-base256	=	BAD_HEADER	-	field size-base256
+header-size-digit-8	=	BAD_HEADER	-	field size-digit-8
+header-size-letter	=	BAD_HEADER	-	field size-letter
+header-size-short	=	BAD_HEADER	-	field size-short
+header-size-space-terminated	=	BAD_HEADER	-	field size-space-terminated
+header-size-twelve-digits	=	BAD_HEADER	-	field size-twelve-digits
+header-split-earlier-slash	=	BAD_HEADER	-	a split at the first slash when the last slash that fits is later
+header-split-first-slash	=	BAD_HEADER	-	a split at the first slash, not the last that fits
+header-split-short-path	=	BAD_HEADER	-	a path of 3 bytes split into prefix and name
+header-uid-1	=	BAD_HEADER	-	field uid-1
+header-uid-blank	=	BAD_HEADER	-	field uid-blank
+header-uid-space-terminated	=	BAD_HEADER	-	field uid-space-terminated
+header-uname-set	=	BAD_HEADER	-	field uname-set
+header-version-01	=	BAD_HEADER	-	field version-01
+header-version-blank	=	BAD_HEADER	-	field version-blank
+late-truncated	3584	BAD_SIZE	-	a good entry, then the stream ends inside the next one
+late-unsorted	=	BAD_ORDER	-	two good entries, then one out of order
+no-end-blocks	=	TRAILING	-	the last entry is not followed by zero blocks
+one-end-block	=	TRAILING	-	one zero block, then the end
+order-dir-after-child	=	BAD_ORDER	-	a directory entry after its child
+order-dir-then-file-same-path	=	BAD_ORDER	-	a directory and a file of one path
+order-dir-twice	=	BAD_ORDER	-	one directory entry twice
+order-duplicate	=	BAD_ORDER	-	one path twice
+order-file-then-dir-same-path	=	BAD_ORDER	-	a file and a directory of one path
+order-prefix-after-longer	=	BAD_ORDER	-	a sorts before ab
+order-unsorted	=	BAD_ORDER	-	b before a
+order-upper-after-lower	=	BAD_ORDER	-	B sorts before a
+order-walk-order	=	BAD_ORDER	-	a directory walk order: a/b sorts after a.txt
+pair-checksum-and-type	=	BAD_HEADER	BAD_TYPE	a wrong checksum on a symbolic link
+pair-clash-and-size	=	CLASH	BAD_SIZE	A beside a, the second with a size that overruns
+pair-field-and-path	=	BAD_HEADER	BAD_PATH	mode 0000600 and a path with ..
+pair-order-and-clash	=	BAD_ORDER	CLASH	b before B, which is out of order and equal without case
+pair-padding-and-trailing	=	BAD_HEADER	TRAILING	padding that is not NUL and one zero block only
+pair-path-and-split	=	BAD_PATH	BAD_HEADER	a path with .. split at its only slash
+pair-path-and-split-long	=	BAD_PATH	BAD_HEADER	a device name in a prefix that is also split at the first slash
+pair-shape-and-path	=	BAD_HEADER	BAD_PATH	a name of ../x with text after its NUL
+pair-size-and-trailing	=	BAD_SIZE	TRAILING	a size that overruns and no end blocks
+pair-split-and-order	=	BAD_HEADER	BAD_ORDER	a split of a short path in an entry that is also out of order
+pair-type-and-field	=	BAD_TYPE	BAD_HEADER	a symbolic link with mode 0000777
+path-absolute	=	BAD_PATH	-	path b'/etc/passwd'
+path-absolute-long	=	BAD_PATH	-	an absolute path of more than 100 bytes
+path-absolute-root	=	BAD_PATH	-	path b'/'
+path-at	=	BAD_PATH	-	path b'a@b'
+path-backslash	=	BAD_PATH	-	path b'a\\b'
+path-colon	=	BAD_PATH	-	path b'C:x'
+path-control	=	BAD_PATH	-	path b'a\x01b'
+path-del	=	BAD_PATH	-	path b'a\x7fb'
+path-depth-33	=	BAD_PATH	-	a path that breaks a path rule
+path-device-aux	=	BAD_PATH	-	path b'aux'
+path-device-com9	=	BAD_PATH	-	path b'com9'
+path-device-con-txt	=	BAD_PATH	-	path b'CON.txt'
+path-device-in-prefix	=	BAD_PATH	-	a device name as the first part of a path that is split
+path-device-lpt1	=	BAD_PATH	-	path b'lpt1.x'
+path-device-mixed-case	=	BAD_PATH	-	path b'Prn'
+path-device-nested	=	BAD_PATH	-	path b'a/COM1.tar.gz'
+path-device-nul	=	BAD_PATH	-	path b'nul'
+path-dir-dotdot	=	BAD_PATH	-	a directory entry named ..
+path-dot-inner	=	BAD_PATH	-	path b'a/./b'
+path-dot-only	=	BAD_PATH	-	path b'.'
+path-dot-prefix	=	BAD_PATH	-	path b'./a'
+path-dotdot	=	BAD_PATH	-	path b'../x'
+path-dotdot-inner	=	BAD_PATH	-	path b'a/../b'
+path-dotdot-only	=	BAD_PATH	-	path b'..'
+path-empty	=	BAD_PATH	-	path b''
+path-empty-part	=	BAD_PATH	-	path b'a//b'
+path-high-byte	=	BAD_PATH	-	path b'\xff'
+path-length-241	=	BAD_PATH	-	a path that breaks a path rule
+path-newline	=	BAD_PATH	-	path b'a\nb'
+path-part-101	=	BAD_PATH	-	a path that breaks a path rule
+path-percent	=	BAD_PATH	-	path b'a%2e'
+path-question	=	BAD_PATH	-	path b'a?'
+path-space	=	BAD_PATH	-	path b'a b'
+path-star	=	BAD_PATH	-	path b'a*'
+path-three-dots	=	BAD_PATH	-	path b'...'
+path-tilde	=	BAD_PATH	-	path b'a~1'
+path-trailing-dot	=	BAD_PATH	-	path b'a.'
+path-trailing-dot-dir	=	BAD_PATH	-	path b'a./b'
+path-trailing-slash	=	BAD_PATH	-	path b'a/'
+path-trailing-space	=	BAD_PATH	-	path b'a '
+path-utf8	=	BAD_PATH	-	path b'caf\xc3\xa9'
+size-swallows-end-block	=	TRAILING	-	the size field takes in one end block, so one zero block is left
+stated-512	512	BAD_SIZE	-	the stated size is below two blocks
+stated-cuts-end-blocks	1024	TRAILING	-	the stated size ends before the end blocks
+stated-larger	2048	BAD_SIZE	-	the stream ends before the stated size
+stated-not-block	1025	BAD_SIZE	-	the stated size is not a multiple of 512
+stated-over-cap	4294967808	BAD_SIZE	-	the stated size is MAX_FILE and one block
+stated-zero	0	BAD_SIZE	-	the stated size is 0
+stream-longer	1024	BAD_SIZE	-	the stream goes on after the stated size, which ends at the end blocks
+tar-bsdtar-default-options	=	BAD_HEADER	-	bsdtar 3.8.9 with its default options and an owner of user, uid 1000: tar --uid 1000 --gid 1000 --uname user --gname user -cf o.tar hello.txt
+tar-default-options	=	BAD_HEADER	-	GNU tar 1.35 with its default options and an owner of user, uid 1000, and a fixed time: tar --owner=user:1000 --group=user:1000 --mtime=@1700000000 -cf o.tar hello.txt, whose owner, time and magic are not the single values
+tar-gnu-long-name	=	BAD_TYPE	-	GNU tar 1.35 with --format=gnu over a name of 150 bytes: a GNU long name header comes first
+tar-pax-header	=	BAD_TYPE	-	GNU tar 1.35 with --format=pax over a name of 150 bytes: a pax header comes first
+tar-record-padding	=	TRAILING	-	GNU tar 1.35 with every option of valid.tsv but -b 1, so the zero blocks run to a 10240 byte record
+trailing-before-stated-overrun	2560	TRAILING	-	two end blocks that end below the stated size of 2560, then bytes that run past it
+truncated-data	2560	BAD_SIZE	-	the stream ends inside the data of an entry
+truncated-end-blocks	1024	BAD_SIZE	-	the stream ends after one zero block of the two stated
+truncated-header	2048	BAD_SIZE	-	the stream ends inside a header
+type-block	=	BAD_TYPE	-	typeflag b'4'
+type-char	=	BAD_TYPE	-	typeflag b'3'
+type-contiguous	=	BAD_TYPE	-	typeflag b'7'
+type-fifo	=	BAD_TYPE	-	typeflag b'6'
+type-gnu-dump-dir	=	BAD_TYPE	-	typeflag b'D'
+type-gnu-long-link	=	BAD_TYPE	-	a GNU long header, then the entry it describes
+type-gnu-long-name	=	BAD_TYPE	-	a GNU long header, then the entry it describes
+type-gnu-multivolume	=	BAD_TYPE	-	typeflag b'M'
+type-gnu-rename	=	BAD_TYPE	-	typeflag b'N'
+type-gnu-sparse	=	BAD_TYPE	-	a GNU sparse entry
+type-gnu-volume	=	BAD_TYPE	-	typeflag b'V'
+type-hardlink	=	BAD_TYPE	-	a hard link
+type-nul	=	BAD_TYPE	-	typeflag b'\x00'
+type-pax-extended	=	BAD_TYPE	-	a pax header, then the entry it describes
+type-pax-global	=	BAD_TYPE	-	a pax header, then the entry it describes
+type-symlink	=	BAD_TYPE	-	a symbolic link to an absolute path
+type-symlink-dotdot	=	BAD_TYPE	-	a symbolic link out of the target
+type-symlink-then-file	=	BAD_TYPE	-	a link and then a file through it
+type-unknown	=	BAD_TYPE	-	typeflag b'Z'
+zero-block-then-entry	=	TRAILING	-	one zero block in the middle
+zero-block-then-junk	=	TRAILING	-	a zero block, then a block that is not zero

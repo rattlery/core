@@ -1,0 +1,17 @@
+# source: written by hand from the format of manifest.md; every hash is sha256 of its ASCII label (toolchain of toolchain, a source file of source, an output file of output, a proof file of proof, a dependency of manifest-NAME-VERSION), and every cache_key is the key of manifest.md for the fields of the manifest itself
+# columns: file in valid/ without .json, note
+deps-at-cap	the largest number of dependencies
+deps-hyphen-owner	ascending by the whole name text: acme-b/x before acme/x
+file-at-cap	a file at the size cap
+file-one-byte	a file of one byte
+full	three files, two dependencies, a pre-release version, an OR licence
+licence-128-bytes	a licence field at the byte cap
+licence-four-ids	four identifiers joined by AND
+licence-repeated-id	one identifier twice is not refused
+longest-fields	owner, name and description at their caps, a version at its largest numbers
+minimal	one source file, no dependency
+owner-digit	an owner that starts with a digit, a name with a digit
+prerelease-mixed	numeric and alphanumeric pre-release parts
+size-at-cap	exactly the largest manifest, 65536 bytes
+smallest	version 0.0.0 and a source file of 91204 bytes
+version-64-bytes	a version of the largest length

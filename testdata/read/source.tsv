@@ -1,0 +1,27 @@
+# source: spec/read.md Sources; the final answers of two sources for a blob that a verified manifest names
+# columns: case, first, second, want
+ok-ok	ok	ok	ok
+ok-404	ok	404	ok
+ok-429	ok	429	ok
+ok-503	ok	503	ok
+ok-hash	ok	hash	ok
+404-ok	404	ok	ok
+404-404	404	404	tombstone
+404-429	404	429	unavailable
+404-503	404	503	unavailable
+404-hash	404	hash	unavailable
+429-ok	429	ok	ok
+429-404	429	404	unavailable
+429-429	429	429	unavailable
+429-503	429	503	unavailable
+429-hash	429	hash	unavailable
+503-ok	503	ok	ok
+503-404	503	404	unavailable
+503-429	503	429	unavailable
+503-503	503	503	unavailable
+503-hash	503	hash	unavailable
+hash-ok	hash	ok	ok
+hash-404	hash	404	unavailable
+hash-429	hash	429	unavailable
+hash-503	hash	503	unavailable
+hash-hash	hash	hash	unavailable

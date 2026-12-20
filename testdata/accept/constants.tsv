@@ -1,0 +1,9 @@
+# source: the Constants table of spec/accept.md, the rows that accept owns
+# columns: name, value
+MAX_FACTS_LINE	512
+MAX_COUNT	65537
+MAX_CHECK_OUT	256
+MAX_CHECK_MS	10000
+MAX_PIN_PUBLISHER	320
+MAX_LOCK_PINS	2048
+MAX_LOCK	2097152

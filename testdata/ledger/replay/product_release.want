@@ -1,0 +1,95 @@
+{
+ "findings": [
+  {
+   "code": "bad_version",
+   "entry": "sha256:423aa30ae630cb287c8904b7a535982542edba70551d6ce48bdbf5d5756083a0",
+   "index": 110
+  },
+  {
+   "code": "bad_version",
+   "entry": "sha256:40ad098e1df0e2bd7d498d4bfc61eea3990c60234078045003aea5be779fe4e5",
+   "index": 120
+  },
+  {
+   "code": "bad_version",
+   "entry": "sha256:a155801189ffd067c200a40c21f7adfae857f1d6a9e779a06fa105505d3235a7",
+   "index": 130
+  },
+  {
+   "code": "bad_version",
+   "entry": "sha256:a9162357e780099fc3ba01a922ac1c6abc5ac9c46d0d5f39322ac4639ef98af0",
+   "index": 170
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:c69c42d339b29d160c7d73e1b79d98b9385522d12679722f3f474814f10c7201",
+   "index": 200
+  },
+  {
+   "code": "bad_target",
+   "entry": "sha256:edb5deaeb40fc8b05a3b21de2d543258bc8488858c8f9f1454f8b6aac3041b81",
+   "index": 220
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:a31237b2ce961dc7b1702a28135690dc40a79917abcce78f2f03e82649116fcb",
+   "index": 230
+  }
+ ],
+ "view": {
+  "advisories": [
+   {
+    "entry": "sha256:d6a7b72fdc686b257f0cc9dab16a3a139bc3b1c351021bc0e4b934908d8910c4",
+    "hashes": [],
+    "versions": [
+     "1.0.0"
+    ]
+   }
+  ],
+  "chain": "product/rtly",
+  "releases": [
+   {
+    "checksums": "sha256:ad5bb81c56d864bbd9f9be80b0a8bcacc30e0aadc145896bd66b92f4644540a5",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:bbc8c80c09fcaae41f3eabd787103ec1acc9785131410633c904431e588de9be",
+    "index": 100,
+    "version": "1.0.0"
+   },
+   {
+    "checksums": "sha256:0277052d11053142334998762eea7e835e81d7f40d23a7fe8cf6a5062f8cdd1b",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "hash": "sha256:12dde361ff3fe520ea4c0240a05c09ed1d2d22bdb09fae67195d238d2c1f6d96",
+    "index": 140,
+    "version": "1.1.0-rc.1"
+   },
+   {
+    "checksums": "sha256:f8a3b2a4e1c2d9a9c5b38332c9309bb77bc00eb159dbea5848af4173671703e3",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "hash": "sha256:0b649928e5615673bda94fcb119fd5153c338846a9ef348e61ced286cbfb8103",
+    "index": 150,
+    "version": "1.1.0-rc.2"
+   },
+   {
+    "checksums": "sha256:caed1bc04fb02e134a5616640d1d6988e7f551bd5218b8a46b7ba28703252a40",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "hash": "sha256:ceb96486892c126f1e7025fae94ff47e1070e89767dbb21a876bc9df105c8747",
+    "index": 160,
+    "version": "1.1.0-rc.10"
+   },
+   {
+    "checksums": "sha256:e7c345447dd69a4999dd8322d693d89ca884e631a1329f431d28d6828873ded5",
+    "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "hash": "sha256:f335f146c8d3f022b4396489aa7d6d73074586a06881feb4ba4b902af0ee2a96",
+    "index": 180,
+    "version": "1.1.0"
+   },
+   {
+    "checksums": "sha256:24693a15ca4278fdf387da3577cc20c1ed887c93f3386b3f49a031b556d66763",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "hash": "sha256:f288a1887974834566110a543e2c191de6ae7c9dfab15a0a6a287df2cf3c9d81",
+    "index": 190,
+    "version": "2.0.0"
+   }
+  ]
+ }
+}

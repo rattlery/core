@@ -1,0 +1,19 @@
+# source: spec/read.md Dependency trees
+# columns: case, edges, packages, depth, bytes, entries, mismatch, want
+root-only	-	1	1	1000	50	0	ok
+small	-	3	2	1000	50	0	ok
+packages-at	-	2048	5	1000	50	0	ok
+packages-over	-	2049	5	1000	50	0	tree_limit
+depth-at	-	100	64	1000	50	0	ok
+depth-over	-	100	65	1000	50	0	tree_limit
+bytes-at	-	100	5	8589934592	50	0	ok
+bytes-over	-	100	5	8589934593	50	0	tree_limit
+entries-at	-	100	5	1000	1000000	0	ok
+entries-over	-	100	5	1000	1000001	0	tree_limit
+mismatch	-	3	2	1000	50	1	dep_mismatch
+mismatch-over-limit	-	2049	2	1000	50	1	dep_mismatch
+one-name-two-versions	-	2	2	1000	50	0	ok
+dag-short-and-long	r>a,a>b,b>c,r>c	4	4	1000	50	0	ok
+dag-long-path-at-limit	r>n1,n1>n2,n2>n3,n3>n4,n4>n5,n5>n6,n6>n7,n7>n8,n8>n9,n9>n10,n10>n11,n11>n12,n12>n13,n13>n14,n14>n15,n15>n16,n16>n17,n17>n18,n18>n19,n19>n20,n20>n21,n21>n22,n22>n23,n23>n24,n24>n25,n25>n26,n26>n27,n27>n28,n28>n29,n29>n30,n30>n31,n31>n32,n32>n33,n33>n34,n34>n35,n35>n36,n36>n37,n37>n38,n38>n39,n39>n40,n40>n41,n41>n42,n42>n43,n43>n44,n44>n45,n45>n46,n46>n47,n47>n48,n48>n49,n49>n50,n50>n51,n51>n52,n52>n53,n53>n54,n54>n55,n55>n56,n56>n57,n57>n58,n58>n59,n59>n60,n60>n61,n61>n62,n62>n63,r>n63	64	64	1000	50	0	ok
+dag-long-path-over-limit	r>n1,n1>n2,n2>n3,n3>n4,n4>n5,n5>n6,n6>n7,n7>n8,n8>n9,n9>n10,n10>n11,n11>n12,n12>n13,n13>n14,n14>n15,n15>n16,n16>n17,n17>n18,n18>n19,n19>n20,n20>n21,n21>n22,n22>n23,n23>n24,n24>n25,n25>n26,n26>n27,n27>n28,n28>n29,n29>n30,n30>n31,n31>n32,n32>n33,n33>n34,n34>n35,n35>n36,n36>n37,n37>n38,n38>n39,n39>n40,n40>n41,n41>n42,n42>n43,n43>n44,n44>n45,n45>n46,n46>n47,n47>n48,n48>n49,n49>n50,n50>n51,n51>n52,n52>n53,n53>n54,n54>n55,n55>n56,n56>n57,n57>n58,n58>n59,n59>n60,n60>n61,n61>n62,n62>n63,n63>n64,r>n64	65	65	1000	50	0	tree_limit
+cycle	r>a,a>b,b>a	3	65	1000	50	0	tree_limit

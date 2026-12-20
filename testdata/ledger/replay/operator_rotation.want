@@ -1,0 +1,47 @@
+{
+ "findings": [],
+ "view": {
+  "chain": "owner/acme",
+  "keys": [
+   {
+    "added": 110,
+    "ends": 0,
+    "id": "2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+    "origin": "own",
+    "since": 1798070401,
+    "state": "in_force",
+    "via": ""
+   }
+  ],
+  "lapses": [],
+  "packages": [
+   {
+    "name": "acme/geo",
+    "publishers": [
+     {
+      "bound": 120,
+      "publisher": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+      "since": 1798070406
+     }
+    ],
+    "rule": "login",
+    "versions": [
+     {
+      "by": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
+      "index": 130,
+      "labels": [],
+      "manifest": "sha256:19ef419cd95681767f197d90949f15af41077b9ac8aa6f2125456ee3f56cb7da",
+      "publish": "sha256:f825a0dc06826e24569336da1f8fe4af6191b4867aee2876fcdccfa6abe100a5",
+      "state": "available",
+      "version": "1.0.0",
+      "withdrawn": false
+     }
+    ]
+   }
+  ],
+  "released": false,
+  "reserved": true,
+  "tag": "",
+  "waiting": []
+ }
+}

@@ -1,0 +1,11 @@
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved. start is the hash of the note of the hub range's Start, whose size is the size of that note
+# columns: key, value
+now	1797812200
+want	fork
+saved	5
+size	11
+root	a93908276eb34ee80ea41fbbcad47432d95196aff6b12981abcd4b832129dfdd
+saved root	59a0be49a0507ea9be9a26f3d9da3327ad843487d11fae274184cbe297736466
+required	1
+start	-
+until	-1

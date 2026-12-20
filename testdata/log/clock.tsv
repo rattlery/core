@@ -1,0 +1,14 @@
+# source: spec/log.md, section The clock: Now(Reading, floor). Bound in milliseconds, synced 1 or 0. newest is the Newest of the reading, 0 for a kernel reading. A host reading is synced with a bound of 0
+# columns: name, seconds, bound ms, synced, floor, newest, result
+ok	1797811200	1000	1	1797811190	0	1797811200
+ok-floor-equal	1797811200	0	1	1797811200	0	1797811200
+ok-bound-edge	1797811200	5000	1	0	0	1797811200
+unsynced	1797811200	0	0	0	0	clock_unsynced
+bound-over	1797811200	5001	1	0	0	clock_unsynced
+behind	1797811200	10	1	1797811201	0	clock_behind
+unsynced-before-behind	1797811200	10	0	1797811201	0	clock_unsynced
+bound-before-behind	1797811200	5001	1	1797811201	0	clock_unsynced
+host-newest-skew-below	1797811200	0	1	0	1797811800	1797811200
+host-newest-above-skew	1797811200	0	1	0	1797811801	clock_behind
+host-newest-equal	1797811200	0	1	0	1797811200	1797811200
+host-floor-before-newest	1797811200	0	1	1797811201	1797811200	clock_behind
