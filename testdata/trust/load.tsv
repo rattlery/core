@@ -24,4 +24,6 @@ refused-checkpoint-short-root	update/state/s-checkpoint-short-root.json	17978112
 refused-checkpoint-size-differs	update/state/s-checkpoint-size-differs.json	1797811200	bad_state
 refused-null-member	update/state/s-null-member.json	1797811200	bad_state
 refused-zero-bytes	update/state/s-zero-bytes.json	1797811200	bad_state
+refused-targets-version	update/state/s-targets-version.json	1797811200	trust_expired
 refused-status-version	update/state/s-status-version.json	1797811200	bad_state
+planted-trust	update/state/s-planted-trust.json	1897811200	trust_expired

@@ -570,12 +570,12 @@ EMPTY = H(b"")
 
 
 def new_state(built):
-    return {"built": built, "cosigntime": 0, "cosigned": 0, "epoch": 0, "expires": 0, "fresh": 0, "root": b"", "start": "", "status": b"", "targets": 0, "trust": b"", "version": 0}
+    return {"built": built, "cosigntime": 0, "cosigned": 0, "epoch": 0, "expires": 0, "fresh": 0, "root": b"", "start": "", "status": b"", "targets": 0, "targetsfile": b"", "trust": b"", "version": 0}
 
 
 def state_bytes(st):
     o = {k: v for k, v in st.items() if k not in ("checkpoint",)}
-    for k in ("root", "status", "trust"):
+    for k in ("root", "status", "targetsfile", "trust"):
         o[k] = b64(st[k])
     if st.get("checkpoint"):
         o["checkpoint"] = {"root": b64(st["checkpoint"]["root"]), "size": st["checkpoint"]["size"]}
@@ -585,13 +585,13 @@ def state_bytes(st):
 def parse_state(data):
     try:
         o = canon_load(data, C["MAX_STATE"], "bad_state")
-        base = {"built", "cosigned", "cosigntime", "epoch", "expires", "fresh", "root", "start", "status", "targets", "trust", "version"}
+        base = {"built", "cosigned", "cosigntime", "epoch", "expires", "fresh", "root", "start", "status", "targets", "targetsfile", "trust", "version"}
         ensure(set(o) in (base, base | {"checkpoint"}), "bad_state")
         for k in ("built", "cosigned", "cosigntime", "epoch", "expires", "fresh", "targets", "version"):
             ensure(is_int(o[k]), "bad_state")
         ensure(isinstance(o["start"], str) and (o["start"] == "" or HASH_RE.fullmatch(o["start"])), "bad_state")
         st = dict(o)
-        for k in ("root", "status", "trust"):
+        for k in ("root", "status", "targetsfile", "trust"):
             ensure(isinstance(o[k], str), "bad_state")
             st[k] = unb64(o[k])
             ensure(st[k] is not None, "bad_state")
@@ -622,11 +622,29 @@ def rebase(st, root_bytes):
             parse_trust(st["trust"], new)
         except Refuse:
             keep = False
+    if keep and parse_root(st["root"])["rid"] != new["rid"]:
+        keep = False
     if not keep:
         st["trust"] = b""
         st["status"] = b""
+        st["targetsfile"] = b""
     st["root"] = root_bytes
     return st
+
+
+def targets_ok(st):
+    if not st["trust"]:
+        return st["targetsfile"] == b""
+    try:
+        root = parse_root(st["root"])
+        f, sig, sb = parse_role("targets", st["targetsfile"])
+        check_role_sig(sig, sb, root["rid"], root["rpub"])
+        ensure(f["version"] == st["targets"], "bad_state")
+        ensure((f["trust"]["hash"], f["trust"]["length"]) == (hx(st["trust"]), len(st["trust"])), "bad_state")
+        ensure(parse_trust(st["trust"], root)["keyless_root"] == "sha256:" + f["sigstore"]["hash"], "bad_state")
+    except Refuse:
+        return False
+    return True
 
 
 def chains(b, data):
@@ -653,6 +671,10 @@ def adopt(saved, builtin, built):
         st["root"] = builtin
         return st
     st = parse_state(saved)
+    if not targets_ok(st):
+        st = new_state(built)
+        st["root"] = builtin
+        return st
     st["built"] = max(st["built"], built)
     have = parse_root(st["root"])["version"]
     if have < b["version"]:
@@ -851,13 +873,13 @@ def update(st, srcs, now):
             extends(saved_cp, vc, srcs)
     newest = vc["times"][tr["required"] - 1]
     ensure(now - newest <= C["ROLE_LIFE"], "trust_expired")
-    return {"built": st["built"], "checkpoint": {"root": vc["root"], "size": vc["size"]}, "cosigntime": newest, "cosigned": ts["cosigned"], "epoch": tr["epoch"], "expires": ts["expires"], "fresh": max(st["fresh"], now), "root": cur, "start": start_note, "status": raw_status, "targets": tg["version"], "trust": raw_trust, "version": ts["version"]}, "ok"
+    return {"built": st["built"], "checkpoint": {"root": vc["root"], "size": vc["size"]}, "cosigntime": newest, "cosigned": ts["cosigned"], "epoch": tr["epoch"], "expires": ts["expires"], "fresh": max(st["fresh"], now), "root": cur, "start": start_note, "status": raw_status, "targets": tg["version"], "targetsfile": raw_targets, "trust": raw_trust, "version": ts["version"]}, "ok"
 
 
 def load(data, now):
     st = parse_state(data)
     ensure(now >= st["built"] and now + WITNESS_SKEW >= st["fresh"], "clock_skew")
-    ensure(st["trust"] != b"", "trust_expired")
+    ensure(st["trust"] != b"" and targets_ok(st), "trust_expired")
     limit = min(st["expires"] - 1, st["cosigntime"] + C["ROLE_LIFE"])
     if now <= limit:
         return "fresh"
@@ -1030,6 +1052,10 @@ def variant(**ch):
     st.update(ch)
     if "version" in ch and "status" not in ch:
         st["status"] = b""
+    if ("targets" in ch or "root" in ch) and "targetsfile" not in ch:
+        rid = parse_root(st["root"])["rid"]
+        signer = next(nm for nm in ("root", "root2") if key(nm).id == rid)
+        st["targetsfile"] = signed_file(role_signed("targets", {"version": st["targets"], "sigstore": fobj(SIGSTORE), "trust": fobj(st["trust"])}), signer)
     for k in [k for k, v in ch.items() if v is None]:
         del st[k]
     return st
@@ -1417,6 +1443,8 @@ def other_tables():
     empty = new_state(BUILT)
     empty["root"] = build_root(BASE_P["builtin"])
     put_state("s-empty", empty)
+    planted = reshape(OUT["update/state/s1.json"], lambda o: o.update(trust=b64(reshape(st["trust"], lambda t: t["release"]["keys"][0].update(key=pk("hub2")))), expires=NOW + 10**8 + 10, cosigntime=NOW + 10**8))
+    emit("update/state/s-planted-trust.json", planted)
     raw = json.loads(s1)
     bad_states = {
         "s-spaces": json.dumps(raw, sort_keys=True).encode(),
@@ -1432,6 +1460,7 @@ def other_tables():
         "s-checkpoint-size-differs": cj(dict(raw, checkpoint={"root": b64(R1), "size": 50})),
         "s-null-member": s1.replace(b'"epoch":1', b'"epoch":null'),
         "s-zero-bytes": b"",
+        "s-targets-version": cj(dict(raw, targets=raw["targets"] + 1)),
         "s-status-version": cj(dict(raw, version=raw["version"] + 1)),
     }
     for name, data in bad_states.items():
@@ -1459,7 +1488,8 @@ def other_tables():
     lrow("clock-set-back-edge", "s1", FR - WITNESS_SKEW, "fresh")
     lrow("no-trust-yet", "s-empty", NOW, "trust_expired")
     for name in bad_states:
-        lrow("refused-" + name[2:], name, NOW, "bad_state")
+        lrow("refused-" + name[2:], name, NOW, "bad_state" if name != "s-targets-version" else "trust_expired")
+    lrow("planted-trust", "s-planted-trust", NOW + 10**8, "trust_expired")
     tsv("load.tsv", "spec/trust.md, section Load: a state file, now, and the result of Load: fresh, stale, or the code", ["name", "state", "now", "want"], rows)
     rows = []
 
@@ -1495,6 +1525,7 @@ def other_tables():
     arow("builtin-two-signers", None, build_root(rspec(1, key="root", signers=["root", "hub"])), BUILT, "bad_root")
     arow("builtin-not-root", None, BASE["trust/targets.json"], BUILT, "bad_root")
     arow("corrupt-saved", bad_states["s-spaces"], v1, BUILT, "bad_state")
+    arow("planted-trust", planted, v1, BUILT, "ok")
     arow("saved-poisoned", state_bytes(variant(root=build_root(rspec(99, key="root2", signers=["root2"])))), v1, BUILT, "ok")
     arow("saved-same-key-ahead", state_bytes(variant(root=build_root(rspec(5, signers=["root"])))), v1, BUILT, "ok")
     arow("saved-rotated-not-adjacent", state_bytes(variant(root=build_root(rspec(5, key="root2", signers=["root", "root2"])))), v1, BUILT, "ok")
