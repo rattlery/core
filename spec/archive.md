@@ -33,6 +33,12 @@ type Stats struct{ Entries, Bytes int64 }
 func Write(w io.Writer, files fs.FS) error
 func Validate(r io.Reader, size int64) (hash string, s Stats, err error)
 func Extract(r io.Reader, size int64, hash string, into string) (Stats, error)
+type Source struct {
+    Hash string
+    Size int64
+}
+
+func SourceHash(tar []byte) (Source, error)
 
 func (c Code) Error() string
 ```
@@ -44,6 +50,8 @@ func (c Code) Error() string
 - Memory is bounded. A reader keeps the path of the entry before, and one folded copy of each distinct path with its kind. The number of distinct paths is at most `MAX_ARCHIVE_ENTRIES` (step 4.10), each of at most `MAX_PATH` bytes, which is 24 MB of text for the caps in force, plus the reader's index. Nothing else grows with the archive, and data is hashed and dropped block by block.
 - `Write` writes the one archive for the tree `files`. It takes the type of each entry from its directory entry and never follows a link, so a symbolic link is `BAD_TYPE` even when it points at a file. It collects every entry, sorts them bytewise by the whole path (a directory walk is not in this order: `a.txt` sorts before `a/b`), and writes the format below. A regular file has the executable mode when its permission bits have the owner execute bit. A directory gets an entry only when it holds nothing. When a tree breaks several rules, `Write` gives the first failure in this order. First `BAD_TYPE`, if any entry found while collecting is not a regular file or a directory, and also if a file, once opened, is not a regular file by `Stat` on the open handle. Then the checks of step 4 on the whole sorted list, before the first byte is written, entry by entry: the count (4.1), the path (4.6, with a path that has no split being `BAD_PATH`), the clash (4.9) and the number of distinct paths (4.10). `BAD_SIZE` is last, for an archive of more than `MAX_FILE` bytes and for a file whose size is not the size it had when it was collected: `Write` reads at most that size plus 1 byte of a file, and a file that gives more or fewer bytes is `BAD_SIZE`. `Write` writes to `w` as it goes, so on an error the bytes already written are not an archive and must not be used. A caller that needs a file writes to a temporary one and renames it on success.
 - `Extract` unpacks one archive into the path `into`, which must not exist. It runs every check of `Validate` on the way, and on success gives the same stats. The hash given must parse with `manifest.ParseHash` and be equal to the one that `manifest.Hash` gives for the bytes read, else `HASH_MISMATCH`. On any error the stats are zero. The rules of the section Extraction apply.
+
+- `SourceHash` runs every check of `Validate` on `tar` and gives the hash and size of the source: the archive with the file entry `rattlery.json` left out, whole entries removed and the end blocks kept, so it is the archive `Write` makes for the same tree without that file, except that every file has the mode `0000644`. The hash then does not depend on the executable bit, which a file system may not keep. A manifest states these as the hash and size of its file with role `source`. On any error of `Validate` the result is the zero `Source`.
 
 ## Format
 
