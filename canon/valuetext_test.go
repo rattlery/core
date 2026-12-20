@@ -75,7 +75,7 @@ func (r *valueReader) number() canon.Value {
 
 	num, err := strconv.ParseUint(r.text[start:r.pos], 10, 64)
 	if err != nil {
-		r.tb.Fatalf("bad value text %q: %val", r.text, err)
+		r.tb.Fatalf("bad value text %q: %v", r.text, err)
 	}
 
 	val := newValue(canon.Number)

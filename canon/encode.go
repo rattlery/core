@@ -2,6 +2,7 @@ package canon
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -50,32 +51,14 @@ func (e *encoder) value(val *Value, level int) error {
 
 		return e.put("false")
 	case Number:
-		return e.number(val.Number)
+		if val.Number > MaxNumber {
+			return fail(codeNumberRange)
+		}
+
+		return e.put(strconv.FormatUint(val.Number, decimal))
 	}
 
 	return fail(codeValue)
-}
-
-func (e *encoder) number(num uint64) error {
-	if num > MaxNumber {
-		return fail(codeNumberRange)
-	}
-
-	var digits [maxDigits]byte
-
-	idx := len(digits)
-
-	for {
-		idx--
-		digits[idx] = byte('0' + num%decimal)
-		num /= decimal
-
-		if num == 0 {
-			break
-		}
-	}
-
-	return e.put(string(digits[idx:]))
 }
 
 func (e *encoder) array(items []Value, level int) error {
@@ -84,19 +67,22 @@ func (e *encoder) array(items []Value, level int) error {
 	}
 
 	err := e.put("[")
-
-	for idx := 0; err == nil && idx < len(items); idx++ {
-		if idx > 0 {
-			err = e.put(",")
-		}
-
-		if err == nil {
-			err = e.value(&items[idx], level+1)
-		}
-	}
-
 	if err != nil {
 		return err
+	}
+
+	for idx := range items {
+		if idx > 0 {
+			err = e.put(",")
+			if err != nil {
+				return err
+			}
+		}
+
+		err = e.value(&items[idx], level+1)
+		if err != nil {
+			return err
+		}
 	}
 
 	return e.put("]")
@@ -108,8 +94,8 @@ func sortedMembers(members []Member) []*Member {
 		ptrs[idx] = &members[idx]
 	}
 
-	slices.SortStableFunc(ptrs, func(a, char *Member) int {
-		return strings.Compare(a.Key, char.Key)
+	slices.SortStableFunc(ptrs, func(a, b *Member) int {
+		return strings.Compare(a.Key, b.Key)
 	})
 
 	return ptrs
@@ -128,19 +114,22 @@ func (e *encoder) object(members []Member, level int) error {
 	}
 
 	err := e.put("{")
-
-	for idx := 0; err == nil && idx < len(sorted); idx++ {
-		if idx > 0 {
-			err = e.put(",")
-		}
-
-		if err == nil {
-			err = e.member(sorted[idx], level)
-		}
-	}
-
 	if err != nil {
 		return err
+	}
+
+	for idx, mem := range sorted {
+		if idx > 0 {
+			err = e.put(",")
+			if err != nil {
+				return err
+			}
+		}
+
+		err = e.member(mem, level)
+		if err != nil {
+			return err
+		}
 	}
 
 	return e.put("}")
@@ -170,11 +159,32 @@ func (e *encoder) str(text string) error {
 	}
 
 	err := e.put("\"")
-
-	for idx := 0; err == nil && idx < len(text); idx++ {
-		err = e.put(escaped(text, idx))
+	if err != nil {
+		return err
 	}
 
+	start := 0
+
+	for idx := range len(text) {
+		spelled := escaped(text[idx])
+		if spelled == "" {
+			continue
+		}
+
+		err = e.put(text[start:idx])
+		if err != nil {
+			return err
+		}
+
+		err = e.put(spelled)
+		if err != nil {
+			return err
+		}
+
+		start = idx + 1
+	}
+
+	err = e.put(text[start:])
 	if err != nil {
 		return err
 	}
@@ -182,8 +192,8 @@ func (e *encoder) str(text string) error {
 	return e.put("\"")
 }
 
-func escaped(text string, idx int) string {
-	switch char := text[idx]; {
+func escaped(char byte) string {
+	switch {
 	case char == '"':
 		return "\\\""
 	case char == '\\':
@@ -202,5 +212,5 @@ func escaped(text string, idx int) string {
 		return "\\u00" + string([]byte{hexLower[char>>4], hexLower[char&0xf]})
 	}
 
-	return text[idx : idx+1]
+	return ""
 }

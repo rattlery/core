@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	notCanon   = "not a canon error"
 	tooLarge   = "TOO_LARGE"
 	refuseLine = "refuse"
 )
@@ -23,7 +24,7 @@ func newValue(kind canon.Kind) canon.Value {
 func asCode(err error) string {
 	var ce *canon.Error
 	if !errors.As(err, &ce) {
-		return "not a canon error"
+		return notCanon
 	}
 
 	return ce.Code
@@ -61,14 +62,14 @@ func TestParseValid(t *testing.T) {
 
 		val, err := canon.Parse(data, canon.MaxInput)
 		if err != nil {
-			t.Errorf("%s: %val", name, err)
+			t.Errorf("%s: %v", name, err)
 
 			continue
 		}
 
 		out, err := canon.Encode(val, canon.MaxInput)
 		if err != nil || !bytes.Equal(out, data) {
-			t.Errorf("%s: round trip gave %q, %val", name, out, err)
+			t.Errorf("%s: round trip gave %q, %v", name, out, err)
 		}
 	}
 }
@@ -129,7 +130,7 @@ func TestEncodeVectors(t *testing.T) {
 
 		if want, ok := strings.CutPrefix(cols[2], "="); ok {
 			if err != nil || string(out) != want {
-				t.Errorf("%s: got %q, %val, want %q", cols[1], out, err, want)
+				t.Errorf("%s: got %q, %v, want %q", cols[1], out, err, want)
 			}
 
 			continue
@@ -166,7 +167,7 @@ func checkBase64OK(t *testing.T, rawHex, text string) {
 
 	got, err := canon.DecodeBase64(text)
 	if err != nil || !bytes.Equal(got, raw) || got == nil {
-		t.Errorf("decode %q: got %x, %val", text, got, err)
+		t.Errorf("decode %q: got %x, %v", text, got, err)
 	}
 
 	if encoded := canon.EncodeBase64(raw); encoded != text {
@@ -193,19 +194,19 @@ func TestParseShape(t *testing.T) {
 
 	val, err := canon.Parse([]byte(`{"a":[],"b":{},"c":true}`), canon.MaxInput)
 	if err != nil || val.Kind != canon.Object || len(val.Members) != 3 {
-		t.Fatalf("got %+val, %val", val, err)
+		t.Fatalf("got %+v, %v", val, err)
 	}
 
 	if a := val.Members[0].Value; a.Kind != canon.Array || a.Items != nil {
-		t.Errorf("empty array: %+val", a)
+		t.Errorf("empty array: %+v", a)
 	}
 
-	if unit := val.Members[1].Value; unit.Kind != canon.Object || unit.Members != nil {
-		t.Errorf("empty object: %+val", unit)
+	if obj := val.Members[1].Value; obj.Kind != canon.Object || obj.Members != nil {
+		t.Errorf("empty object: %+v", obj)
 	}
 
 	if c := val.Members[2].Value; c.Kind != canon.Bool || !c.Flag {
-		t.Errorf("bool: %+val", c)
+		t.Errorf("bool: %+v", c)
 	}
 }
 
@@ -220,7 +221,7 @@ func TestEncodeIgnoresOtherFields(t *testing.T) {
 
 	out, err := canon.Encode(val, canon.MaxInput)
 	if err != nil || string(out) != "7" {
-		t.Errorf("got %q, %val", out, err)
+		t.Errorf("got %q, %v", out, err)
 	}
 }
 
@@ -232,7 +233,7 @@ func TestEncodeCapAboveMaxInput(t *testing.T) {
 
 	out, err := canon.Encode(val, canon.MaxInput+10)
 	if asCode(err) != tooLarge || out != nil {
-		t.Errorf("got %d bytes, %val", len(out), err)
+		t.Errorf("got %d bytes, %v", len(out), err)
 	}
 }
 

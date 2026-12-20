@@ -1,6 +1,7 @@
 package canon
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
@@ -8,18 +9,20 @@ import (
 
 const (
 	bom         = "\xef\xbb\xbf"
-	maxDigits   = 16
-	maxNumText  = "9007199254740991"
 	numberBytes = "0123456789.eE+-"
 	decimal     = 10
 	hexDigits   = 4
 	hexBase     = 16
 	firstEscape = 0x20
+	minStack    = 16
+	growth      = 2
 )
 
 type parser struct {
-	data []byte
-	pos  int
+	data    []byte
+	items   []Value
+	members []Member
+	pos     int
 }
 
 func Parse(data []byte, limit int) (Value, error) {
@@ -34,7 +37,7 @@ func Parse(data []byte, limit int) (Value, error) {
 		return zero(), fail(codeBOM)
 	}
 
-	scan := &parser{data: data, pos: 0}
+	scan := &parser{data: data, items: nil, members: nil, pos: 0}
 
 	val, err := scan.value(0)
 	if err != nil {
@@ -42,11 +45,7 @@ func Parse(data []byte, limit int) (Value, error) {
 	}
 
 	if scan.pos < len(data) {
-		if isSpace(data[scan.pos]) {
-			return zero(), fail(codeWhitespace)
-		}
-
-		return zero(), fail(codeTrailing)
+		return zero(), scan.fault(codeTrailing)
 	}
 
 	return val, nil
@@ -64,12 +63,22 @@ func isDigit(char byte) bool {
 	return char >= '0' && char <= '9'
 }
 
-func (p *parser) bad() error {
+func (p *parser) fault(other string) error {
 	if p.pos < len(p.data) && isSpace(p.data[p.pos]) {
 		return fail(codeWhitespace)
 	}
 
-	return fail(codeSyntax)
+	return fail(other)
+}
+
+func push[T any](stack []T, item T) []T {
+	if len(stack) == cap(stack) {
+		grown := make([]T, len(stack), max(growth*cap(stack), minStack))
+		copy(grown, stack)
+		stack = grown
+	}
+
+	return append(stack, item)
 }
 
 func (p *parser) peek() (byte, bool) {
@@ -111,7 +120,7 @@ func (p *parser) value(level int) (Value, error) {
 		return p.word()
 	}
 
-	return zero(), p.bad()
+	return zero(), p.fault(codeSyntax)
 }
 
 func (p *parser) text() (Value, error) {
@@ -156,13 +165,19 @@ func canonicalNumber(token string) bool {
 		return false
 	}
 
-	for i := range len(token) {
-		if !isDigit(token[i]) {
+	for idx := range len(token) {
+		if !isDigit(token[idx]) {
 			return false
 		}
 	}
 
 	return true
+}
+
+func overRange(token string) bool {
+	top := strconv.FormatUint(MaxNumber, decimal)
+
+	return len(token) > len(top) || len(token) == len(top) && token > top
 }
 
 func (p *parser) number() (Value, error) {
@@ -176,13 +191,13 @@ func (p *parser) number() (Value, error) {
 	switch {
 	case !canonicalNumber(token):
 		return zero(), fail(codeNumber)
-	case len(token) > maxDigits, len(token) == maxDigits && token > maxNumText:
+	case overRange(token):
 		return zero(), fail(codeNumberRange)
 	}
 
 	val := scalar(Number)
-	for i := range len(token) {
-		val.Number = val.Number*decimal + uint64(token[i]-'0')
+	for idx := range len(token) {
+		val.Number = val.Number*decimal + uint64(token[idx]-'0')
 	}
 
 	return val, nil
@@ -200,22 +215,31 @@ func (p *parser) array(level int) (Value, error) {
 		return val, nil
 	}
 
+	mark := len(p.items)
+
 	for {
 		item, err := p.value(level + 1)
 		if err != nil {
 			return zero(), err
 		}
 
-		val.Items = append(val.Items, item)
+		p.items = push(p.items, item)
 
 		if p.eat(']') {
-			return val, nil
+			break
 		}
 
 		if !p.eat(',') {
-			return zero(), p.bad()
+			return zero(), p.fault(codeSyntax)
 		}
 	}
+
+	val.Items = make([]Value, len(p.items)-mark)
+	copy(val.Items, p.items[mark:])
+	clear(p.items[mark:])
+	p.items = p.items[:mark]
+
+	return val, nil
 }
 
 func (p *parser) object(level int) (Value, error) {
@@ -230,22 +254,31 @@ func (p *parser) object(level int) (Value, error) {
 		return val, nil
 	}
 
+	mark := len(p.members)
+
 	for {
-		member, err := p.member(level, val.Members)
+		member, err := p.member(level, p.members[mark:])
 		if err != nil {
 			return zero(), err
 		}
 
-		val.Members = append(val.Members, member)
+		p.members = push(p.members, member)
 
 		if p.eat('}') {
-			return val, nil
+			break
 		}
 
 		if !p.eat(',') {
-			return zero(), p.bad()
+			return zero(), p.fault(codeSyntax)
 		}
 	}
+
+	val.Members = make([]Member, len(p.members)-mark)
+	copy(val.Members, p.members[mark:])
+	clear(p.members[mark:])
+	p.members = p.members[:mark]
+
+	return val, nil
 }
 
 func keyFault(key string, before []Member) error {
@@ -266,26 +299,36 @@ func keyFault(key string, before []Member) error {
 }
 
 func (p *parser) member(level int, before []Member) (Member, error) {
+	none := Member{Key: "", Value: zero()}
+
 	if char, ok := p.peek(); !ok || char != '"' {
-		return Member{Key: "", Value: zero()}, p.bad()
+		return none, p.fault(codeSyntax)
 	}
 
 	key, err := p.str()
-	if err == nil {
-		err = keyFault(key, before)
-	}
-
-	if err == nil && !p.eat(':') {
-		err = p.bad()
-	}
-
 	if err != nil {
-		return Member{Key: "", Value: zero()}, err
+		return none, err
+	}
+
+	err = keyFault(key, before)
+	if err != nil {
+		return none, err
+	}
+
+	if !p.eat(':') {
+		return none, p.fault(codeSyntax)
 	}
 
 	val, err := p.value(level + 1)
+	if err != nil {
+		return none, err
+	}
 
-	return Member{Key: key, Value: val}, err
+	return Member{Key: key, Value: val}, nil
+}
+
+func plain(char byte) bool {
+	return char != '"' && char != '\\' && char >= firstEscape
 }
 
 func (p *parser) str() (string, error) {
@@ -294,6 +337,13 @@ func (p *parser) str() (string, error) {
 	var out []byte
 
 	for {
+		start := p.pos
+		for p.pos < len(p.data) && plain(p.data[p.pos]) {
+			p.pos++
+		}
+
+		out = append(out, p.data[start:p.pos]...)
+
 		char, ok := p.peek()
 
 		switch {
@@ -307,17 +357,13 @@ func (p *parser) str() (string, error) {
 			return "", fail(codeNUL)
 		case char < firstEscape:
 			return "", fail(codeControl)
-		case char == '\\':
-			var err error
+		}
 
-			out, err = p.escape(out)
-			if err != nil {
-				return "", err
-			}
-		default:
-			out = append(out, char)
+		var err error
 
-			p.pos++
+		out, err = p.escape(out)
+		if err != nil {
+			return "", err
 		}
 	}
 }
