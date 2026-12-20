@@ -18,31 +18,61 @@ import (
 	"github.com/rattlery/core/canon"
 )
 
-const (
-	ContextStatement    = "rattlery.dev/statement/v1"
-	ContextCheckpoint   = "rattlery.dev/checkpoint/v1"
-	ContextCosignature  = "rattlery.dev/cosignature/v1"
-	ContextTUF          = "rattlery.dev/tuf/v1"
-	ContextQueueRequest = "rattlery.dev/queue-request/v1"
-	ContextQueueAnswer  = "rattlery.dev/queue-answer/v1"
-)
+type Context uint8
 
 const (
-	prefix      = "CompositeAlgorithmSignatures2025"
-	label       = "COMPSIG-MLDSA65-Ed25519-SHA512"
-	algorithm   = "mldsa65-ed25519"
-	keyFileHead = "rattlery-key 1 " + algorithm + " "
-	seedLen     = 64
-	seedTextLen = 88
-	mlPubLen    = mldsa.MLDSA65PublicKeySize
-	pubLen      = mlPubLen + ed25519.PublicKeySize
-	pubTextLen  = 2648
-	mlSigLen    = mldsa.MLDSA65SignatureSize
-	sigLen      = mlSigLen + ed25519.SignatureSize
-	sigTextLen  = 4500
-	maxContext  = 255
-	digestLen   = sha512.Size
-	rhoLen      = 32
+	ContextStatement Context = iota + 1
+	ContextCheckpoint
+	ContextCosignature
+	ContextTUF
+	ContextQueueRequest
+	ContextQueueAnswer
+)
+
+func (c Context) String() string {
+	switch c {
+	case ContextStatement:
+		return "rattlery.dev/statement/v1"
+	case ContextCheckpoint:
+		return "rattlery.dev/checkpoint/v1"
+	case ContextCosignature:
+		return "rattlery.dev/cosignature/v1"
+	case ContextTUF:
+		return "rattlery.dev/tuf/v1"
+	case ContextQueueRequest:
+		return "rattlery.dev/queue-request/v1"
+	case ContextQueueAnswer:
+		return "rattlery.dev/queue-answer/v1"
+	default:
+		return ""
+	}
+}
+
+func (c Context) label() ([]byte, error) {
+	text := c.String()
+	if text == "" {
+		return nil, ErrBadContext
+	}
+
+	return []byte(text), nil
+}
+
+const (
+	prefix         = "CompositeAlgorithmSignatures2025"
+	compositeLabel = "COMPSIG-MLDSA65-Ed25519-SHA512"
+	algorithm      = "mldsa65-ed25519"
+	keyFileHead    = "rattlery-key 1 " + algorithm + " "
+	seedLen        = 64
+	seedTextLen    = 88
+	mlPubLen       = mldsa.MLDSA65PublicKeySize
+	pubLen         = mlPubLen + ed25519.PublicKeySize
+	pubTextLen     = 2648
+	mlSigLen       = mldsa.MLDSA65SignatureSize
+	sigLen         = mlSigLen + ed25519.SignatureSize
+	sigTextLen     = 4500
+	maxContext     = 255
+	digestLen      = sha512.Size
+	rhoLen         = 32
 )
 
 var (
@@ -60,7 +90,7 @@ var (
 
 type Signer interface {
 	Public() PublicKey
-	SignDigest(context string, digest [64]byte) ([]byte, error)
+	SignDigest(context Context, digest [64]byte) ([]byte, error)
 }
 
 type PublicKey struct {
@@ -72,7 +102,7 @@ type secretKeys struct {
 	ed ed25519.PrivateKey
 }
 
-type seedSigner struct {
+type seedKey struct {
 	keys *secretKeys
 	pub  PublicKey
 }
@@ -113,44 +143,57 @@ func FromSeed(seed []byte) (Signer, error) {
 	edKey := ed25519.NewKeyFromSeed(seed[mldsa.PrivateKeySize:])
 	raw := slices.Concat(priv.PublicKey().Bytes(), edKey[ed25519.SeedSize:])
 
-	return &seedSigner{
+	return &seedKey{
 		keys: &secretKeys{ml: priv, ed: edKey},
 		pub:  PublicKey{raw: string(raw)},
 	}, nil
 }
 
-func (s *seedSigner) Public() PublicKey {
+func (s *seedKey) Public() PublicKey {
 	return s.pub
 }
 
-func (s *seedSigner) String() string {
+func (s *seedKey) String() string {
 	return s.pub.ID()
 }
 
-func (s *seedSigner) GoString() string {
+func (s *seedKey) GoString() string {
 	return s.pub.ID()
 }
 
-func (s *seedSigner) Format(state fmt.State, _ rune) {
+func (s *seedKey) Format(state fmt.State, _ rune) {
 	_, err := io.WriteString(state, s.pub.ID())
 	if err != nil {
 		return
 	}
 }
 
-func (s *seedSigner) LogValue() slog.Value {
+func (s *seedKey) LogValue() slog.Value {
 	return slog.StringValue(s.pub.ID())
 }
 
-//nolint:wrapcheck // the signer returns the error of the ML-DSA call as it is
-func (s *seedSigner) SignDigest(context string, digest [64]byte) ([]byte, error) {
-	if len(context) > maxContext {
+func (s *seedKey) SignDigest(context Context, digest [64]byte) ([]byte, error) {
+	lbl, err := context.label()
+	if err != nil {
+		return nil, err
+	}
+
+	return s.signRepresentative(lbl, digest)
+}
+
+func (s *seedKey) signLabel(lbl, message []byte) ([]byte, error) {
+	return s.signRepresentative(lbl, sha512.Sum512(message))
+}
+
+//nolint:wrapcheck // the error of the ML-DSA call is returned as it is
+func (s *seedKey) signRepresentative(lbl []byte, digest [64]byte) ([]byte, error) {
+	if len(lbl) > maxContext {
 		return nil, ErrBadContext
 	}
 
-	rep := representative(context, digest)
+	rep := representative(lbl, digest)
 
-	mlSig, err := s.keys.ml.Sign(nil, rep, &mldsa.Options{Context: label})
+	mlSig, err := s.keys.ml.Sign(nil, rep, &mldsa.Options{Context: compositeLabel})
 	if err != nil {
 		return nil, err
 	}
@@ -158,12 +201,12 @@ func (s *seedSigner) SignDigest(context string, digest [64]byte) ([]byte, error)
 	return slices.Concat(mlSig, ed25519.Sign(s.keys.ed, rep)), nil
 }
 
-func representative(context string, digest [64]byte) []byte {
-	out := make([]byte, 0, len(prefix)+len(label)+1+len(context)+digestLen)
+func representative(lbl []byte, digest [64]byte) []byte {
+	out := make([]byte, 0, len(prefix)+len(compositeLabel)+1+len(lbl)+digestLen)
 	out = append(out, prefix...)
-	out = append(out, label...)
-	out = append(out, byte(len(context))) //nolint:gosec // length is at most 255
-	out = append(out, context...)
+	out = append(out, compositeLabel...)
+	out = append(out, byte(len(lbl))) //nolint:gosec // length is at most 255
+	out = append(out, lbl...)
 
 	return append(out, digest[:]...)
 }
@@ -265,14 +308,19 @@ func (k *PublicKey) UnmarshalText(text []byte) error {
 	return nil
 }
 
-func Sign(signer Signer, context string, message []byte) ([]byte, error) {
-	return signWith(signer, signer.Public(), context, message)
+func Sign(signer Signer, context Context, message []byte) ([]byte, error) {
+	return signChecked(signer, signer.Public(), context, message)
 }
 
 //nolint:wrapcheck // an error of the Signer is returned as it is
-func signWith(signer Signer, pub PublicKey, context string, message []byte) ([]byte, error) {
-	if len(context) > maxContext {
-		return nil, ErrBadContext
+func signChecked(signer Signer, pub PublicKey, context Context, message []byte) ([]byte, error) {
+	lbl, err := context.label()
+	if err != nil {
+		return nil, err
+	}
+
+	if own, isOwn := signer.(*seedKey); isOwn {
+		return own.signLabel(lbl, message)
 	}
 
 	sig, err := signer.SignDigest(context, sha512.Sum512(message))
@@ -280,16 +328,25 @@ func signWith(signer Signer, pub PublicKey, context string, message []byte) ([]b
 		return nil, err
 	}
 
-	if len(sig) != sigLen || Verify(pub, context, message, sig) != nil {
+	if len(sig) != sigLen || verifyLabel(pub, lbl, message, sig) != nil {
 		return nil, ErrBadSigner
 	}
 
 	return sig, nil
 }
 
+func Verify(key PublicKey, context Context, message, signature []byte) error {
+	lbl, err := context.label()
+	if err != nil {
+		return err
+	}
+
+	return verifyLabel(key, lbl, message, signature)
+}
+
 //nolint:wrapcheck // an ML-DSA error is returned as it is
-func Verify(key PublicKey, context string, message, signature []byte) error {
-	if len(context) > maxContext {
+func verifyLabel(key PublicKey, lbl, message, signature []byte) error {
+	if len(lbl) > maxContext {
 		return ErrBadContext
 	}
 
@@ -301,14 +358,14 @@ func Verify(key PublicKey, context string, message, signature []byte) error {
 		return ErrInvalidSignature
 	}
 
-	rep := representative(context, sha512.Sum512(message))
+	rep := representative(lbl, sha512.Sum512(message))
 
 	mlKey, err := mldsa.NewPublicKey(mldsa.MLDSA65(), []byte(key.raw[:mlPubLen]))
 	if err != nil {
 		return err
 	}
 
-	mlErr := mldsa.Verify(mlKey, rep, signature[:mlSigLen], &mldsa.Options{Context: label})
+	mlErr := mldsa.Verify(mlKey, rep, signature[:mlSigLen], &mldsa.Options{Context: compositeLabel})
 	edOK := verifyChecked([]byte(key.raw[mlPubLen:]), rep, signature[mlSigLen:])
 
 	if mlErr != nil || !edOK {

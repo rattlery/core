@@ -91,7 +91,7 @@ type switchingSigner struct {
 func (s *switchingSigner) Public() hybrid.PublicKey { return s.pub() }
 
 //nolint:wrapcheck // a test double passes errors through
-func (s *switchingSigner) SignDigest(ctx string, digest [64]byte) ([]byte, error) {
+func (s *switchingSigner) SignDigest(ctx hybrid.Context, digest [64]byte) ([]byte, error) {
 	return s.inner.SignDigest(ctx, digest)
 }
 
@@ -100,7 +100,7 @@ func TestSignerWithZeroKeyIsBad(t *testing.T) {
 
 	signer := fakeSigner{
 		pub:  hybrid.PublicKey{},
-		sign: func(string, [64]byte) ([]byte, error) { return make([]byte, 3373), nil },
+		sign: func(hybrid.Context, [64]byte) ([]byte, error) { return make([]byte, 3373), nil },
 	}
 
 	_, err := hybrid.Seal(signer, hybrid.ContextStatement, nil)

@@ -39,12 +39,50 @@ func TestContextConstants(t *testing.T) {
 	t.Parallel()
 
 	got := []string{
-		hybrid.ContextStatement, hybrid.ContextCheckpoint, hybrid.ContextCosignature,
-		hybrid.ContextTUF, hybrid.ContextQueueRequest, hybrid.ContextQueueAnswer,
+		hybrid.ContextStatement.String(), hybrid.ContextCheckpoint.String(),
+		hybrid.ContextCosignature.String(), hybrid.ContextTUF.String(),
+		hybrid.ContextQueueRequest.String(), hybrid.ContextQueueAnswer.String(),
 	}
 
 	if !slicesEqual(got, contexts()) {
 		t.Errorf("constants %v differ from the contract %v", got, contexts())
+	}
+
+	for _, value := range []hybrid.Context{0, 7, 255} {
+		if value.String() != "" {
+			t.Errorf("context %d has the string %q", value, value.String())
+		}
+	}
+}
+
+func TestContextOutsideTheSixIsBad(t *testing.T) {
+	t.Parallel()
+
+	signer := newSigner(t, "bad context")
+
+	sealed, err := hybrid.Seal(signer, hybrid.ContextStatement, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lookup := func(string) (hybrid.PublicKey, bool) { return signer.Public(), true }
+
+	for _, value := range []hybrid.Context{0, 7, 255} {
+		_, signErr := hybrid.Sign(signer, value, nil)
+		_, sealErr := hybrid.Seal(signer, value, nil)
+		_, digestErr := signer.SignDigest(value, [64]byte{})
+		verifyErr := hybrid.Verify(signer.Public(), value, nil, make([]byte, 3373))
+		_, openErr := hybrid.Open(lookup, value, nil, sealed)
+		shortErr := hybrid.Verify(signer.Public(), value, nil, nil)
+
+		for name, err := range map[string]error{
+			"Sign": signErr, "Seal": sealErr, "SignDigest": digestErr,
+			"Verify": verifyErr, "Open": openErr, "Verify with a short signature": shortErr,
+		} {
+			if !errors.Is(err, hybrid.ErrBadContext) {
+				t.Errorf("context %d, %s: got %v", value, name, err)
+			}
+		}
 	}
 }
 
@@ -62,13 +100,13 @@ func TestEveryContextIsBoundToItself(t *testing.T) {
 	signer := newSigner(t, "contexts")
 	msg := []byte("message")
 
-	for _, signed := range contexts() {
+	for signed := hybrid.ContextStatement; signed <= hybrid.ContextQueueAnswer; signed++ {
 		sig, err := hybrid.Sign(signer, signed, msg)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		for _, checked := range contexts() {
+		for checked := hybrid.ContextStatement; checked <= hybrid.ContextQueueAnswer; checked++ {
 			err = hybrid.Verify(signer.Public(), checked, msg, sig)
 			if (checked == signed) != (err == nil) {
 				t.Errorf("signed under %s, checked under %s: %v", signed, checked, err)
@@ -272,49 +310,21 @@ func TestPublicKeyTextRoundTrip(t *testing.T) {
 	}
 }
 
-func TestNonUTF8ContextRoundTrips(t *testing.T) {
-	t.Parallel()
-
-	signer := newSigner(t, "binary context")
-	ctx := "\xff\xfe\x00"
-
-	env, err := hybrid.Seal(signer, ctx, []byte("m"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	lookup := func(string) (hybrid.PublicKey, bool) { return signer.Public(), true }
-
-	_, err = hybrid.Open(lookup, ctx, []byte("m"), env)
-	if err != nil {
-		t.Error(err)
-	}
-}
-
-func TestLongContextNeverReachesTheSigner(t *testing.T) {
+func TestOutsideContextNeverReachesTheSigner(t *testing.T) {
 	t.Parallel()
 
 	spy := &spySigner{inner: newSigner(t, "spy"), calls: 0}
-	long := strings.Repeat("c", 256)
 
-	_, err := hybrid.Sign(spy, long, nil)
-	if !errors.Is(err, hybrid.ErrBadContext) || spy.calls != 0 {
-		t.Errorf("sign: %v, %d calls", err, spy.calls)
-	}
+	for _, value := range []hybrid.Context{0, 7, 255} {
+		_, err := hybrid.Sign(spy, value, nil)
+		if !errors.Is(err, hybrid.ErrBadContext) || spy.calls != 0 {
+			t.Errorf("sign: %v, %d calls", err, spy.calls)
+		}
 
-	_, err = hybrid.Seal(spy, long, nil)
-	if !errors.Is(err, hybrid.ErrBadContext) || spy.calls != 0 {
-		t.Errorf("seal: %v, %d calls", err, spy.calls)
-	}
-
-	_, err = spy.inner.SignDigest(long, [64]byte{})
-	if !errors.Is(err, hybrid.ErrBadContext) {
-		t.Errorf("SignDigest: %v", err)
-	}
-
-	_, err = hybrid.Sign(spy, strings.Repeat("c", 255), nil)
-	if err != nil {
-		t.Errorf("255 bytes: %v", err)
+		_, err = hybrid.Seal(spy, value, nil)
+		if !errors.Is(err, hybrid.ErrBadContext) || spy.calls != 0 {
+			t.Errorf("seal: %v, %d calls", err, spy.calls)
+		}
 	}
 }
 
@@ -326,20 +336,20 @@ type spySigner struct {
 func (s *spySigner) Public() hybrid.PublicKey { return s.inner.Public() }
 
 //nolint:wrapcheck // a test double passes errors through
-func (s *spySigner) SignDigest(ctx string, digest [64]byte) ([]byte, error) {
+func (s *spySigner) SignDigest(ctx hybrid.Context, digest [64]byte) ([]byte, error) {
 	s.calls++
 
 	return s.inner.SignDigest(ctx, digest)
 }
 
 type fakeSigner struct {
-	sign func(ctx string, digest [64]byte) ([]byte, error)
+	sign func(ctx hybrid.Context, digest [64]byte) ([]byte, error)
 	pub  hybrid.PublicKey
 }
 
 func (f fakeSigner) Public() hybrid.PublicKey { return f.pub }
 
-func (f fakeSigner) SignDigest(ctx string, digest [64]byte) ([]byte, error) {
+func (f fakeSigner) SignDigest(ctx hybrid.Context, digest [64]byte) ([]byte, error) {
 	return f.sign(ctx, digest)
 }
 
@@ -350,20 +360,20 @@ func TestBadSigner(t *testing.T) {
 	honest := newSigner(t, "honest")
 	other := newSigner(t, "impostor")
 
-	cases := map[string]func(string, [64]byte) ([]byte, error){
-		"short": func(ctx string, digest [64]byte) ([]byte, error) {
+	cases := map[string]func(hybrid.Context, [64]byte) ([]byte, error){
+		"short": func(ctx hybrid.Context, digest [64]byte) ([]byte, error) {
 			sig, err := honest.SignDigest(ctx, digest)
 
 			return sig[:len(sig)-1], err
 		},
-		"flipped bit": func(ctx string, digest [64]byte) ([]byte, error) {
+		"flipped bit": func(ctx hybrid.Context, digest [64]byte) ([]byte, error) {
 			sig, err := honest.SignDigest(ctx, digest)
 			sig[100] ^= 1
 
 			return sig, err
 		},
 		"another key": other.SignDigest,
-		"empty": func(string, [64]byte) ([]byte, error) {
+		"empty": func(hybrid.Context, [64]byte) ([]byte, error) {
 			return nil, nil
 		},
 	}
@@ -387,7 +397,7 @@ func TestSignerErrorPassesThrough(t *testing.T) {
 	t.Parallel()
 
 	signer := fakeSigner{
-		sign: func(string, [64]byte) ([]byte, error) { return nil, errDown },
+		sign: func(hybrid.Context, [64]byte) ([]byte, error) { return nil, errDown },
 		pub:  newSigner(t, "down").Public(),
 	}
 
@@ -431,9 +441,9 @@ func TestOpenLooksUpOnceAndOnlyForAGoodForm(t *testing.T) {
 		t.Errorf("bad envelope: %v, %d calls", err, calls)
 	}
 
-	_, err = hybrid.Open(lookup, strings.Repeat("c", 256), []byte("m"), env)
+	_, err = hybrid.Open(lookup, hybrid.Context(7), []byte("m"), env)
 	if !errors.Is(err, hybrid.ErrBadContext) || calls != 0 {
-		t.Errorf("long context: %v, %d calls", err, calls)
+		t.Errorf("outside context: %v, %d calls", err, calls)
 	}
 }
 

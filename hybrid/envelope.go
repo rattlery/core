@@ -14,10 +14,10 @@ const (
 	envelopeLen  = len(envelopeHead) + idLen + len(envelopeMid) + sigTextLen + len(envelopeTail)
 )
 
-func Seal(signer Signer, context string, message []byte) ([]byte, error) {
+func Seal(signer Signer, context Context, message []byte) ([]byte, error) {
 	pub := signer.Public()
 
-	sig, err := signWith(signer, pub, context, message)
+	sig, err := signChecked(signer, pub, context, message)
 	if err != nil {
 		return nil, err
 	}
@@ -31,10 +31,22 @@ func Seal(signer Signer, context string, message []byte) ([]byte, error) {
 
 func Open(
 	keys func(id string) (PublicKey, bool),
-	context string,
+	context Context,
 	message, envelope []byte,
 ) (PublicKey, error) {
-	if len(context) > maxContext {
+	lbl, err := context.label()
+	if err != nil {
+		return PublicKey{}, err
+	}
+
+	return openLabel(keys, lbl, message, envelope)
+}
+
+func openLabel(
+	keys func(id string) (PublicKey, bool),
+	lbl, message, envelope []byte,
+) (PublicKey, error) {
+	if len(lbl) > maxContext {
 		return PublicKey{}, ErrBadContext
 	}
 
@@ -52,7 +64,7 @@ func Open(
 		return PublicKey{}, ErrKeyMismatch
 	}
 
-	err := Verify(key, context, message, sig)
+	err := verifyLabel(key, lbl, message, sig)
 	if err != nil {
 		return PublicKey{}, err
 	}

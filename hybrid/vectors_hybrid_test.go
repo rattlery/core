@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/rattlery/core/hybrid"
@@ -53,6 +54,43 @@ func fromHexSeed(
 	return signer
 }
 
+func contextOf(text string) (hybrid.Context, bool) {
+	index := slices.Index(contexts(), text)
+
+	return hybrid.Context(index + 1), index >= 0 //nolint:gosec // the table has six rows
+}
+
+//nolint:wrapcheck // the errors under test are returned as they are
+func signAny(signer hybrid.Signer, label string, message []byte) ([]byte, error) {
+	if context, ok := contextOf(label); ok {
+		return hybrid.Sign(signer, context, message)
+	}
+
+	return hybrid.TwinSign(signer, []byte(label), message)
+}
+
+//nolint:wrapcheck // the errors under test are returned as they are
+func verifyAny(key hybrid.PublicKey, label string, message, signature []byte) error {
+	if context, ok := contextOf(label); ok {
+		return hybrid.Verify(key, context, message, signature)
+	}
+
+	return hybrid.TwinVerify(key, []byte(label), message, signature)
+}
+
+//nolint:wrapcheck // the errors under test are returned as they are
+func openAny(
+	keys func(string) (hybrid.PublicKey, bool),
+	label string,
+	message, envelope []byte,
+) (hybrid.PublicKey, error) {
+	if context, ok := contextOf(label); ok {
+		return hybrid.Open(keys, context, message, envelope)
+	}
+
+	return hybrid.TwinOpen(keys, []byte(label), message, envelope)
+}
+
 func TestEd25519Rules(t *testing.T) {
 	t.Parallel()
 
@@ -89,11 +127,11 @@ func TestRFCCase(t *testing.T) {
 	msg, ctx := unb64(t, "m", vec.M), string(unb64(t, "ctx", vec.Ctx))
 	plain, withCtx := unb64(t, "s", vec.S), unb64(t, "sWithContext", vec.SWithContext)
 
-	if hybrid.Verify(pub, "", msg, plain) != nil || hybrid.Verify(pub, ctx, msg, withCtx) != nil {
+	if verifyAny(pub, "", msg, plain) != nil || verifyAny(pub, ctx, msg, withCtx) != nil {
 		t.Error("the RFC signatures must verify")
 	}
 
-	if hybrid.Verify(pub, ctx, msg, plain) == nil || hybrid.Verify(pub, "", msg, withCtx) == nil {
+	if verifyAny(pub, ctx, msg, plain) == nil || verifyAny(pub, "", msg, withCtx) == nil {
 		t.Error("the RFC signatures must fail under the other context")
 	}
 
@@ -106,7 +144,7 @@ func TestRFCCase(t *testing.T) {
 		t.Error("seed gives another public key")
 	}
 
-	sig, err := hybrid.Sign(signer, ctx, msg)
+	sig, err := signAny(signer, ctx, msg)
 	if err != nil || !bytes.Equal(sig[len(sig)-64:], withCtx[len(withCtx)-64:]) {
 		t.Errorf("signature differs in the Ed25519 half: %v", err)
 	}
@@ -144,17 +182,17 @@ func TestEnvelopeCases(t *testing.T) {
 		msg, sig := unb64(t, tcase.Name, tcase.Message), unb64(t, tcase.Name, tcase.Signature)
 		pub := signers[tcase.Key].Public()
 
-		verr := hybrid.Verify(pub, tcase.Context, msg, sig)
+		verr := verifyAny(pub, tcase.Context, msg, sig)
 		if verr != nil {
 			t.Errorf("%s: verify: %v", tcase.Name, verr)
 		}
 
-		_, oerr := hybrid.Open(lookup, tcase.Context, msg, []byte(tcase.Envelope))
+		_, oerr := openAny(lookup, tcase.Context, msg, []byte(tcase.Envelope))
 		if oerr != nil {
 			t.Errorf("%s: open: %v", tcase.Name, oerr)
 		}
 
-		own, err := hybrid.Sign(signers[tcase.Key], tcase.Context, msg)
+		own, err := signAny(signers[tcase.Key], tcase.Context, msg)
 		if err != nil || !bytes.Equal(own[len(own)-64:], sig[len(sig)-64:]) {
 			t.Errorf("%s: own signature differs in the Ed25519 half: %v", tcase.Name, err)
 		}
@@ -221,12 +259,11 @@ func refuseSign(t *testing.T, tcase map[string]any) error {
 		return err
 	}
 
-	_, err = hybrid.Sign(signer, text(tcase, fieldCtx), unb64(t, "message", text(tcase, fieldMsg)))
+	_, err = signAny(signer, text(tcase, fieldCtx), unb64(t, "message", text(tcase, fieldMsg)))
 
 	return err
 }
 
-//nolint:wrapcheck // the errors under test are returned as they are
 func refuseVerify(t *testing.T, tcase map[string]any) error {
 	t.Helper()
 
@@ -235,11 +272,10 @@ func refuseVerify(t *testing.T, tcase map[string]any) error {
 		t.Fatalf("%v: %v", tcase["name"], err)
 	}
 
-	return hybrid.Verify(pub, text(tcase, fieldCtx), unb64(t, "message", text(tcase, fieldMsg)),
+	return verifyAny(pub, text(tcase, fieldCtx), unb64(t, "message", text(tcase, fieldMsg)),
 		unb64(t, "signature", text(tcase, "signature")))
 }
 
-//nolint:wrapcheck // the errors under test are returned as they are
 func refuseOpen(t *testing.T, tcase map[string]any) error {
 	t.Helper()
 
@@ -268,7 +304,7 @@ func refuseOpen(t *testing.T, tcase map[string]any) error {
 		return key, true
 	}
 
-	_, err = hybrid.Open(
+	_, err = openAny(
 		lookup,
 		text(tcase, fieldCtx),
 		unb64(t, "message", text(tcase, fieldMsg)),

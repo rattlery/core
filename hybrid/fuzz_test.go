@@ -131,31 +131,51 @@ func FuzzParseKeyFile(f *testing.F) {
 	})
 }
 
-func FuzzVerify(f *testing.F) {
+func contextByte(text string) (byte, bool) {
+	context, ok := contextOf(text)
+
+	return byte(context), ok
+}
+
+func seedVerify(f *testing.F) {
+	f.Helper()
+
 	for _, tcase := range refusals(f, "verify") {
-		f.Add(unb64(f, "signature", text(tcase, "signature")), text(tcase, fieldCtx),
-			unb64(f, "message", text(tcase, fieldMsg)))
+		if context, ok := contextByte(text(tcase, fieldCtx)); ok {
+			f.Add(unb64(f, "signature", text(tcase, "signature")), context,
+				unb64(f, "message", text(tcase, fieldMsg)))
+		}
 	}
 
 	for _, tcase := range envelopeSeeds(f).Cases { //nolint:gocritic // a copy of a test vector is harmless
-		f.Add(
-			unb64(f, tcase.Name, tcase.Signature),
-			tcase.Context,
-			unb64(f, tcase.Name, tcase.Message),
-		)
+		if context, ok := contextByte(tcase.Context); ok {
+			f.Add(
+				unb64(f, tcase.Name, tcase.Signature),
+				context,
+				unb64(f, tcase.Name, tcase.Message),
+			)
+		}
 	}
+}
+
+func FuzzVerify(f *testing.F) {
+	seedVerify(f)
 
 	signer := newSigner(f, "fuzz verify")
 
-	f.Fuzz(func(t *testing.T, signature []byte, context string, message []byte) {
-		err := hybrid.Verify(signer.Public(), context, message, signature)
+	f.Fuzz(func(t *testing.T, signature []byte, context byte, message []byte) {
+		err := hybrid.Verify(signer.Public(), hybrid.Context(context), message, signature)
 
 		switch {
 		case err == nil:
-			if len(signature) != 3373 || len(context) > 255 {
-				t.Fatalf("accepted a signature of %d bytes", len(signature))
+			if len(signature) != 3373 || context < 1 || context > 6 {
+				t.Fatalf(
+					"accepted a signature of %d bytes under context %d",
+					len(signature),
+					context,
+				)
 			}
-		case len(context) > 255:
+		case context < 1 || context > 6:
 			wantCode(t, err, hybrid.ErrBadContext)
 		case len(signature) != 3373:
 			wantCode(t, err, hybrid.ErrBadSignature)
@@ -165,32 +185,79 @@ func FuzzVerify(f *testing.F) {
 	})
 }
 
-func FuzzOpen(f *testing.F) {
+func FuzzVerifyLabel(f *testing.F) {
+	for _, tcase := range refusals(f, "verify") {
+		if _, ok := contextByte(text(tcase, fieldCtx)); !ok {
+			f.Add(unb64(f, "signature", text(tcase, "signature")), text(tcase, fieldCtx),
+				unb64(f, "message", text(tcase, fieldMsg)))
+		}
+	}
+
+	signer := newSigner(f, "fuzz verify label")
+
+	f.Fuzz(func(t *testing.T, signature []byte, label string, message []byte) {
+		err := hybrid.TwinVerify(signer.Public(), []byte(label), message, signature)
+
+		switch {
+		case err == nil:
+			t.Fatal("accepted a signature of another key")
+		case len(label) > 255:
+			wantCode(t, err, hybrid.ErrBadContext)
+		case len(signature) != 3373:
+			wantCode(t, err, hybrid.ErrBadSignature)
+		default:
+			wantCode(t, err, hybrid.ErrInvalidSignature)
+		}
+	})
+}
+
+func seedOpen(f *testing.F) {
+	f.Helper()
+
 	for _, tcase := range refusals(f, "open") {
-		f.Add([]byte(text(tcase, "envelope")), unb64(f, "message", text(tcase, fieldMsg)), uint(7))
+		if context, ok := contextByte(text(tcase, fieldCtx)); ok {
+			f.Add(
+				[]byte(text(tcase, "envelope")),
+				unb64(f, "message", text(tcase, fieldMsg)),
+				uint(7),
+				context,
+			)
+		}
 	}
 
 	for _, tcase := range envelopeSeeds(f).Cases { //nolint:gocritic // a copy of a test vector is harmless
-		f.Add([]byte(tcase.Envelope), unb64(f, tcase.Name, tcase.Message), uint(7))
+		if context, ok := contextByte(tcase.Context); ok {
+			f.Add([]byte(tcase.Envelope), unb64(f, tcase.Name, tcase.Message), uint(7), context)
+		}
 	}
+}
+
+func FuzzOpen(f *testing.F) {
+	seedOpen(f)
 
 	signer := newSigner(f, "fuzz open")
 	lookup := func(id string) (hybrid.PublicKey, bool) {
 		return signer.Public(), id == signer.Public().ID()
 	}
 
-	f.Fuzz(func(t *testing.T, envelope, message []byte, spot uint) {
-		_, err := hybrid.Open(lookup, hybrid.ContextStatement, message, envelope)
+	f.Fuzz(func(t *testing.T, envelope, message []byte, spot uint, context byte) {
+		_, err := hybrid.Open(lookup, hybrid.Context(context), message, envelope)
 		if err == nil && !bytes.HasPrefix(envelope, []byte(`{"format":1,"key":"`)) {
 			t.Fatal("accepted an envelope of the wrong form")
 		}
 
-		sealed, err := hybrid.Seal(signer, hybrid.ContextStatement, message)
+		if context < 1 || context > 6 {
+			wantCode(t, err, hybrid.ErrBadContext)
+		}
+
+		signed := hybrid.Context(1 + context%6)
+
+		sealed, err := hybrid.Seal(signer, signed, message)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		_, err = hybrid.Open(lookup, hybrid.ContextStatement, message, sealed)
+		_, err = hybrid.Open(lookup, signed, message, sealed)
 		if err != nil {
 			t.Fatalf("own envelope refused: %v", err)
 		}
@@ -198,16 +265,47 @@ func FuzzOpen(f *testing.F) {
 		changed := bytes.Clone(sealed)
 		changed[spot%uint(len(changed))] ^= byte(1 + spot/uint(len(changed))%255)
 
-		_, err = hybrid.Open(lookup, hybrid.ContextStatement, message, changed)
+		_, err = hybrid.Open(lookup, signed, message, changed)
 		if err == nil {
 			t.Fatal("accepted an envelope with one byte changed")
 		}
 
 		longer := append(bytes.Clone(message), 0)
 
-		_, err = hybrid.Open(lookup, hybrid.ContextStatement, longer, sealed)
+		_, err = hybrid.Open(lookup, signed, longer, sealed)
 		if err == nil {
 			t.Fatal("accepted a changed message")
+		}
+	})
+}
+
+func FuzzOpenLabel(f *testing.F) {
+	for _, tcase := range refusals(f, "open") {
+		if _, ok := contextByte(text(tcase, fieldCtx)); !ok {
+			f.Add([]byte(text(tcase, "envelope")), text(tcase, fieldCtx),
+				unb64(f, "message", text(tcase, fieldMsg)))
+		}
+	}
+
+	for _, tcase := range envelopeSeeds(f).Cases { //nolint:gocritic // a copy of a test vector is harmless
+		if _, ok := contextByte(tcase.Context); !ok {
+			f.Add([]byte(tcase.Envelope), tcase.Context, unb64(f, tcase.Name, tcase.Message))
+		}
+	}
+
+	signer := newSigner(f, "fuzz open label")
+	lookup := func(id string) (hybrid.PublicKey, bool) {
+		return signer.Public(), id == signer.Public().ID()
+	}
+
+	f.Fuzz(func(t *testing.T, envelope []byte, label string, message []byte) {
+		_, err := hybrid.TwinOpen(lookup, []byte(label), message, envelope)
+		if len(label) > 255 {
+			wantCode(t, err, hybrid.ErrBadContext)
+		}
+
+		if err == nil && !bytes.HasPrefix(envelope, []byte(`{"format":1,"key":"`)) {
+			t.Fatal("accepted an envelope of the wrong form")
 		}
 	})
 }
