@@ -1,6 +1,7 @@
 package accept
 
 import (
+	"cmp"
 	"errors"
 	"strconv"
 	"strings"
@@ -108,12 +109,10 @@ func addPin(lock *Lock, count int, line string) string {
 }
 
 func ascends(prev, next Pin) bool {
-	order := strings.Compare(prev.Name, next.Name)
-	if order != 0 {
-		return order < 0
-	}
-
-	return manifest.CompareVersions(prev.Version, next.Version) < 0
+	return cmp.Or(
+		strings.Compare(prev.Name, next.Name),
+		manifest.CompareVersions(prev.Version, next.Version),
+	) < 0
 }
 
 func parsePin(line string) (Pin, error) {
