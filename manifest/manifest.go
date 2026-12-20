@@ -233,7 +233,7 @@ func numberOK(text string) bool {
 	return err == nil && n <= maxVersionPart
 }
 
-func versionOK(text string) bool {
+func ValidVersion(text string) bool {
 	if len(text) > maxVersion {
 		return false
 	}

@@ -342,3 +342,21 @@ func TestVersionOrderAgainstReference(t *testing.T) {
 		}
 	}
 }
+
+func TestValidVersion(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range tsv(t, "version.tsv", 3) {
+		if got := manifest.ValidVersion(row[0]); got != (row[1] == "ok") {
+			t.Errorf("ValidVersion(%q) = %v, want %s", row[0], got, row[1])
+		}
+	}
+
+	for _, row := range tsv(t, "order.tsv", 3) {
+		for _, text := range row[:2] {
+			if !manifest.ValidVersion(text) {
+				t.Errorf("ValidVersion(%q) = false", text)
+			}
+		}
+	}
+}

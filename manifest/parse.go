@@ -42,7 +42,7 @@ func Parse(data []byte) (Manifest, Code) {
 		text("license", &man.License, licenceOK, CodeLicense),
 		text(keyName, &man.Name, nameOK, CodeName),
 		text("toolchain", &man.Toolchain, hashOK, CodeToolchain),
-		text(keyVersion, &man.Version, versionOK, CodeVersion),
+		text(keyVersion, &man.Version, ValidVersion, CodeVersion),
 	}
 
 	for _, stage := range stages {
@@ -185,7 +185,7 @@ func readDep(item *canon.Value) (Dep, Code) {
 		CodeDeps,
 		textField{key: "manifest", dst: &dep.Manifest, rule: hashOK},
 		textField{key: keyName, dst: &dep.Name, rule: nameOK},
-		textField{key: keyVersion, dst: &dep.Version, rule: versionOK},
+		textField{key: keyVersion, dst: &dep.Version, rule: ValidVersion},
 	)
 
 	return dep, code

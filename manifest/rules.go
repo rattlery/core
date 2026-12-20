@@ -23,7 +23,7 @@ func sourceLast(files []File) bool {
 }
 
 func depOK(dep Dep) bool {
-	return hashOK(dep.Manifest) && nameOK(dep.Name) && versionOK(dep.Version)
+	return hashOK(dep.Manifest) && nameOK(dep.Name) && ValidVersion(dep.Version)
 }
 
 func fileOK(file File) bool {
@@ -80,7 +80,7 @@ func rules(man *Manifest) Code {
 		return CodeName
 	case !hashOK(man.Toolchain):
 		return CodeToolchain
-	case !versionOK(man.Version):
+	case !ValidVersion(man.Version):
 		return CodeVersion
 	}
 
