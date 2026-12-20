@@ -2,13 +2,14 @@
 package manifest
 
 import (
-	"cmp"
 	"crypto/sha256"
 	_ "embed" // the licence list is read at build time
 	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -249,47 +250,5 @@ func preOK(pre string) bool {
 }
 
 func CompareVersions(a, b string) int {
-	coreA, preA, hasA := strings.Cut(a, "-")
-	coreB, preB, hasB := strings.Cut(b, "-")
-
-	if diff := compareParts(coreA, coreB); diff != 0 {
-		return diff
-	}
-
-	switch {
-	case hasA && !hasB:
-		return -1
-	case !hasA && hasB:
-		return 1
-	}
-
-	return compareParts(preA, preB)
-}
-
-func compareParts(first, second string) int {
-	partsA, partsB := strings.Split(first, "."), strings.Split(second, ".")
-
-	for i := range min(len(partsA), len(partsB)) {
-		if diff := comparePart(partsA[i], partsB[i]); diff != 0 {
-			return diff
-		}
-	}
-
-	return cmp.Compare(len(partsA), len(partsB))
-}
-
-func comparePart(first, second string) int {
-	numA, errA := strconv.ParseUint(first, decimal, 64)
-	numB, errB := strconv.ParseUint(second, decimal, 64)
-
-	switch {
-	case errA == nil && errB == nil:
-		return cmp.Compare(int(min(numA, maxVersionPart+1)), int(min(numB, maxVersionPart+1)))
-	case errA == nil:
-		return -1
-	case errB == nil:
-		return 1
-	}
-
-	return strings.Compare(first, second)
+	return semver.Compare("v"+a, "v"+b)
 }
