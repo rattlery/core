@@ -31,7 +31,7 @@ FromSeed makes the ML-DSA key by FIPS 204 ML-DSA.KeyGen_internal from the first 
 
 FromSeed returns its Signer even when ParsePublicKey would refuse the key it makes (the chance is the 2^-250 above).
 
-Generate makes one read of exactly 64 bytes from `crypto/rand.Reader`, the first 32 for the ML-DSA half, then calls FromSeed on them, and returns the seed and the Signer. A short or failing read is returned as it is. The code has an internal `generate(r io.Reader)` that Generate calls with `crypto/rand.Reader`, and a test drives it with a fixed reader.
+Generate makes one `io.ReadFull` of exactly 64 bytes from `crypto/rand.Reader`, the first 32 for the ML-DSA half, then calls FromSeed on them, and returns the seed and the Signer. A short or failing read is returned as it is, with no seed and no Signer. The code has an internal `generate(r io.Reader)` that Generate calls with `crypto/rand.Reader`, and a test drives it with a fixed reader.
 
 ### Key file
 
@@ -81,7 +81,7 @@ func (k PublicKey) MarshalText() ([]byte, error)
 func (k *PublicKey) UnmarshalText(text []byte) error
 ```
 
-Sign is SignDigest of the SHA-512 of the message. Before it returns, Sign checks that the Signer's output is 3373 bytes and that Verify accepts it under Public() with the same context and message. A Signer that fails either check gives `bad_signer`, and the output is never returned. Seal is Sign, then the envelope below, made with the signer's own key id.
+Sign is SignDigest of the SHA-512 of the message. Sign first checks the context length, so a context over 255 bytes is `bad_context` and the Signer is never called. Then it checks that the Signer's output is 3373 bytes and that Verify accepts it under Public() with the same context and message. A Signer that fails either check gives `bad_signer`, and the output is never returned. Both checks happen before Sign returns. Seal is Sign, then the envelope below, made with the signer's own key id.
 
 ## Verifying
 
@@ -120,7 +120,7 @@ Rules 2 and 3 apply to R as well as to A. A cofactored verifier accepts signatur
 
 ParsePublicKey applies rules 2, 3, 4 and 6 to the Ed25519 half of a key (rule 6 needs one scalar multiplication by L), so a key that fails them is never made. It also refuses a key whose ML-DSA half has `t1` all zero (bytes 32 to 1951), since such a key accepts a forgery from anyone. The zero value of PublicKey is not a key: Verify on it returns `invalid_signature`, Bytes returns nothing, ID returns the empty string and MarshalText returns `bad_public_key` and no text. So one key has one encoding and one key id. No honest key is refused: a key made from a seed is in the prime-order subgroup, and an ML-DSA key has `t1` all zero with a chance of 2^-15360.
 
-Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself, for A and for R, before it calls Verify, and rules 4 and 6 for A when the key is parsed (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
+Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself, for A and for R, before it calls Verify. It checks rules 4 and 6 for A when the key is parsed, and `verifyEd25519` checks rule 6 itself too, so that `ed25519.json` drives it whole (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
 
 ## Contexts
 
@@ -255,7 +255,7 @@ Open and UnmarshalText each have a fuzz target. Its seeds are the cases of `refu
 - Open accepts every envelope that Seal makes.
 - Open refuses every envelope that differs from a Seal output in one byte, and refuses the same message with one byte changed.
 
-More tests are plain Go tests, since a vector cannot say them. The lookup given to Open is called once, and only after the envelope form is accepted. The zero PublicKey never verifies and does not marshal. A context that is not valid UTF-8 signs and verifies like any other bytes. A Signer that returns a short output, a flipped bit or a signature of another key gives `bad_signer` from Sign and Seal. `generate` reads 64 bytes once from the reader it is given, the ML-DSA half first.
+More tests are plain Go tests, since a vector cannot say them. The lookup given to Open is called once, and only after the envelope form is accepted. The zero PublicKey never verifies and does not marshal, and a lookup that returns the zero key gives `key_mismatch` from Open. A context that is not valid UTF-8 signs and verifies like any other bytes. A Signer that returns a short output, a flipped bit or a signature of another key gives `bad_signer` from Sign and Seal. `generate` reads 64 bytes once from the reader it is given, the ML-DSA half first.
 
 ## Decided here
 
