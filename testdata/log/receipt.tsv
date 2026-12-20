@@ -5,5 +5,6 @@ entry-299	receipt/entry-299.receipt	w1,w2	1	1797819200	ok
 refuse-proof-lines	receipt/refuse-proof-lines.receipt	w1,w2	1	1797819200	bad_proof
 refuse-index-leading-zero	receipt/refuse-index-leading-zero.receipt	w1,w2	1	1797819200	bad_proof
 refuse-proof-flipped	receipt/refuse-proof-flipped.receipt	w1,w2	1	1797819200	bad_proof
+refuse-over-cap	receipt/refuse-over-cap.receipt	w1,w2	1	1797819200	bad_proof
 refuse-extra-over-cap	receipt/refuse-extra-over-cap.receipt	w1,w2	1	1797819200	bad_entry
 refuse-too-few-witnesses	receipt/entry-5.receipt	w1,w2	2	1797819200	bad_note

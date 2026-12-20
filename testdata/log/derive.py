@@ -358,6 +358,9 @@ EXAMPLES = {
 del EXAMPLES["seal"]["evidence"]
 
 
+TAKEDOWN = entry("order", BY["operator"], op="takedown", tags=sorted([H(b"tag one"), H(b"tag two")]), reason="report of illegal content", ref=REF)
+
+
 def chain_of(e):
     if e["kind"] in ("order", "seal"):
         return None
@@ -384,6 +387,10 @@ def klass(e):
         or (k == "order" and op == "freeze")
     )
     return "stop" if stop else "other"
+
+
+def carryable(e):
+    return klass(e) == "stop" or (e["kind"] == "cancel" and e["of"] in ("revoke", "withdraw", "quarantine"))
 
 
 EMPTY_BUCKET = H(b"")
@@ -492,7 +499,7 @@ def largest(kind):
         "quarantine": (BY["operator"], dict(name=LONG_NAME, version=LONG_VERSION, reason=TEXT, ref=LONG_REF, blocks=[H(bytes([i])) for i in range(3)], prev=PREV)),
         "advisory": (BY["operator"], dict(name=LONG_NAME, versions=[LONG_VERSION[:-1] + str(i % 10) if i < 10 else LONG_VERSION[:-2] + str(i) for i in range(16)], ref=LONG_REF, prev=PREV)),
         "release": (BY["release"], dict(product="toolchain", version=LONG_VERSION, commit="f" * 64, checksums=H(b"sums"), prev=PREV)),
-        "order": (BY["operator"], dict(op="clear", **{"from": BIG - 1, "to": BIG}, reason=TEXT, ref=LONG_REF)),
+        "order": (BY["operator"], dict(op="takedown", tags=sorted(H(bytes([i])) for i in range(C["MAX_LISTED"])), reason=TEXT, ref=LONG_REF)),
         "seal": ("hub", dict(size=BIG, at=BIG, before=BIG - 1, heads=H(b"heads"))),
     }[kind]
     top.update(extra[1])
@@ -577,6 +584,8 @@ def build_entries():
     for kind in KINDS:
         emit("entry/" + kind + ".json", cj(EXAMPLES[kind]))
         emit("entry/" + kind + ".largest.json", cj(largest(kind)))
+    emit("entry/order-takedown.json", cj(TAKEDOWN))
+    emit("entry/order-clear.largest.json", cj(entry("order", BY["operator"], op="clear", **{"from": BIG - 1, "to": BIG}, reason=TEXT, ref=LONG_REF) | {"time": BIG, "evidence": EVID}))
     tsv("by.tsv", "spec/log.md, section Entry: one by string of each form", ["form", "by"], [(f, BY[f]) for f in ("key", "ci", "operator", "release", "job", "login", "hub")])
     rows = []
     cases = [
@@ -598,6 +607,7 @@ def build_entries():
         ("stop", EXAMPLES["advisory"]),
         ("stop", EXAMPLES["order"]),
         ("other", EXAMPLES["order"] | dict(op="thaw")),
+        ("other", TAKEDOWN),
         ("other", EXAMPLES["recheck"]),
         ("other", EXAMPLES["release"]),
         ("other", EXAMPLES["seal"]),
@@ -614,6 +624,11 @@ def build_entries():
         if klass(e) != cls:
             raise SystemExit("class model disagrees with the table: " + cls + " " + cj(e).decode())
         rows.append((cls, cj(e).decode()))
+    carry = [("yes", cj(e).decode()) if carryable(e) else ("no", cj(e).decode()) for _, e in cases]
+    for want, e in (("yes", EXAMPLES["cancel"] | dict(of="revoke")), ("yes", EXAMPLES["cancel"] | dict(of="withdraw")), ("yes", EXAMPLES["cancel"] | dict(of="quarantine")), ("yes", EXAMPLES["quarantine"]), ("no", EXAMPLES["publish"]), ("no", EXAMPLES["label"] | dict(op="clear")), ("no", TAKEDOWN)):
+        assert ("yes" if carryable(e) else "no") == want, cj(e)
+        carry.append((want, cj(e).decode()))
+    tsv("carry.tsv", "spec/log.md, section Classes: whether carried may stand on the entry. A stop and a cancel of a revoke, a withdraw or a quarantine may carry", ["carryable", "entry"], carry)
     tsv("class.tsv", "spec/log.md, section Classes: one entry for each row of the table, with its class", ["class", "entry"], rows)
 
 
@@ -648,6 +663,13 @@ def build_tree():
     for i in (0, 255, 256, n - 1):
         pr = inclusion(i, leaves)
         assert check_inclusion(i, n, leaves[i], pr, root)
+    for m in (1, 2, 255, 256, 257):
+        rm = mth(leaves[:m])
+        for i in sorted({0, m - 1}):
+            pr = inclusion(i, leaves[:m])
+            assert check_inclusion(i, m, leaves[i], pr, rm)
+            rows.append(("inclusion", i, m, leaves[i].hex(), ",".join(p.hex() for p in pr), rm.hex(), "ok"))
+    rows.append(("inclusion", 5, n, leaves[5].hex(), ",".join(p.hex() for p in inclusion(5, leaves)), mth(leaves[:299]).hex(), "bad_proof"))
     rows.append(("inclusion", 5, n, leaves[5].hex(), ",".join(p.hex() for p in inclusion(5, leaves)[:-1]), root.hex(), "bad_proof"))
     rows.append(("inclusion", 5, n, leaves[6].hex(), ",".join(p.hex() for p in inclusion(5, leaves)), root.hex(), "bad_proof"))
     rows.append(("inclusion", n, n, leaves[0].hex(), "", root.hex(), "bad_proof"))
@@ -753,6 +775,8 @@ def ref_verify(data, fn, wit, required, now):
             at = struct.unpack(">Q", blob[4:12])[0]
             verify(pub, CTX["cosignature"], ("cosignature/v1\ntime " + str(at) + "\n").encode() + text, blob[12:])
         except Exception:
+            return "bad_note"
+        if at > 2**53 - 1:
             return "bad_note"
         if at > now + C["WITNESS_SKEW"]:
             return "time_ahead"
@@ -881,7 +905,13 @@ def build_notes():
     vc("time-edge", "refuse-time-ahead", 1, "ok", "exactly WITNESS_SKEW ahead passes", now=T + 5000 - C["WITNESS_SKEW"])
     unknown = notes["cosigned-1"].replace(b"witness.example/one", b"witness.example/zzz")
     emit("note/unknown-cosigner.note", unknown)
-    vc("unknown-cosigner", "unknown-cosigner", 0, "bad_note", "Required 0 is refused whatever the note holds")
+    huge = cosigned("hub", 7, R1, [("w1", 2**53)])
+    emit("note/refuse-cosig-time-over-53-bits.note", huge)
+    vc("refuse-cosig-time-over-53-bits", "refuse-cosig-time-over-53-bits", 1, "bad_note", "a cosignature time above 2^53 - 1")
+    edge = cosigned("hub", 7, R1, [("w1", 2**53 - 1)])
+    emit("note/cosig-time-53-bits.note", edge)
+    vc("cosig-time-53-bits", "cosig-time-53-bits", 1, "ok", "2^53 - 1 is a time", now=2**53)
+    vc("required-0-unknown-cosigner", "unknown-cosigner", 0, "bad_note", "Required 0 is refused whatever the note holds")
     vh("unknown-cosigner-hub", "unknown-cosigner", "ok", "a key name nobody knows is ignored, the hub line holds")
     vc("unknown-cosigner-need-1", "unknown-cosigner", 1, "bad_note", "and it does not count")
     twice = raw_note(text, sorted([cosig_line("w1", text, T), cosig_line("w1b", text, T)], key=lambda x: x.split(b" ")[1]))
@@ -995,7 +1025,7 @@ def ref_step(c):
             e = json.loads(es[i])
         except ValueError:
             e = None
-        if e is None or cj(e) != es[i] or e["kind"] not in KINDS or ("carried" in e and klass(e) != "stop"):
+        if e is None or cj(e) != es[i] or e["kind"] not in KINDS or ("carried" in e and not carryable(e)):
             if check:
                 return "bad_entry"
             return "unreachable"
@@ -1020,7 +1050,7 @@ def ref_step(c):
             else:
                 bad = bad or e.get("before") != last_seal[0] or e["size"] < last_seal[1] or e["at"] < last_seal[2]
                 bad = bad or (last_seal[0] == i - 1 and e["size"] <= last_seal[1])
-            bad = bad or e["size"] > i or (e["size"] > 0 and e["at"] < times[e["size"] - 1])
+            bad = bad or e["size"] > i or (e["size"] > 0 and e["at"] < times[e["size"] - 1]) or t < e["at"] - skew
             bad = bad or e["heads"] != heads_map(es[:i])[0]
             if check and bad:
                 return "bad_seal"
@@ -1128,6 +1158,11 @@ def build_witness():
     n = cosigned_note(log, 4, T0 + 100 + C["WITNESS_SKEW"] - 1)
     log.seal(n, 4, T0 + 100 + C["WITNESS_SKEW"] - 1, T0 + 100)
     out.append(case("pass-at-ahead-own-time", "ok", log, now))
+    for name, want, gap in (("pass-seal-time-at-skew", "ok", C["WITNESS_SKEW"]), ("seal-time-below-at", "bad_seal", C["WITNESS_SKEW"] + 1)):
+        log = small()
+        n = cosigned_note(log, 4, T0 + 100 + gap)
+        log.seal(n, 4, T0 + 100 + gap, T0 + 100)
+        out.append(case(name, want, log, now))
     for name, want, at, req in (("pass-two-witnesses", "ok", T0 + 101, 2), ("pass-extra-witness", "ok", T0 + 100, 1), ("seal-at-lowest-of-two", "bad_seal", T0 + 100, 2)):
         log = small()
         n = cosigned_note(log, 4, T0 + 100, ("w1", "w2"))
@@ -1208,6 +1243,8 @@ def build_witness():
     older.add(**filler(6))
     older.add(**filler(7))
     out.append(case("opening-old-tree-held", "fork", log, now, saved=8, saved_log=older, start=(n, 6)))
+    lg, nn = opened([entry("cancel", BY["key"], owner="acme", target=PREV, of="quarantine", prev=PREV, time=T0 + 200, carried=T0 + 120)])
+    out.append(case("pass-opening-carried-cancel", "ok", lg, now, saved=6, start=(nn, 6)))
     log3, n3 = opened([stop("acme", 20, T0 + 200, carried=T0 + 120)])
     log3.seal(n3, 6, T0 + 100, T0 + 205)
     log3.add(**stop("acme", 21, T0 + 210, carried=T0 + 130))
@@ -1236,6 +1273,7 @@ def build_witness():
 
 def build_clock():
     cb = C["CLOCK_BOUND"] * 1000
+    sk = C["WITNESS_SKEW"]
     rows = [
         ("ok", T0, 1000, 1, T0 - 10, T0),
         ("ok-floor-equal", T0, 0, 1, T0, T0),
@@ -1245,8 +1283,14 @@ def build_clock():
         ("behind", T0, 10, 1, T0 + 1, "clock_behind"),
         ("unsynced-before-behind", T0, 10, 0, T0 + 1, "clock_unsynced"),
         ("bound-before-behind", T0, cb + 1, 1, T0 + 1, "clock_unsynced"),
+        ("host-newest-skew-below", T0, 0, 1, 0, T0, T0 + sk),
+        ("host-newest-above-skew", T0, 0, 1, 0, "clock_behind", T0 + sk + 1),
+        ("host-newest-equal", T0, 0, 1, 0, T0, T0),
+        ("host-floor-before-newest", T0, 0, 1, T0 + 1, "clock_behind", T0),
     ]
-    tsv("clock.tsv", "spec/log.md, section The clock: Now(Reading, floor). Bound in milliseconds, synced 1 or 0", ["name", "seconds", "bound ms", "synced", "floor", "result"], rows)
+    rows = [r if len(r) == 7 else r + (0,) for r in rows]
+    rows = [(r[0], r[1], r[2], r[3], r[4], r[6], r[5]) for r in rows]
+    tsv("clock.tsv", "spec/log.md, section The clock: Now(Reading, floor). Bound in milliseconds, synced 1 or 0. newest is the Newest of the reading, 0 for a kernel reading. A host reading is synced with a bound of 0", ["name", "seconds", "bound ms", "synced", "floor", "newest", "result"], rows)
 
 
 MAXIDX = 2**45 - 1
@@ -1265,6 +1309,8 @@ def build_paths():
         ("entries", "0|256", "log/tile/entries/000"), ("entries", "1000|3", "log/tile/entries/x001/000.p/3"),
         ("heads", h, "heads/sha256/" + h), ("evidence", h, "evidence/sha256/" + h), ("receipt", h, "receipt/sha256/" + h),
         ("cache", h, "cache/sha256/" + h), ("blob", h, "blob/sha256/" + h),
+        ("key", h, "key/" + h), ("tombstone", h, "blob/tombstone/sha256/" + h),
+        ("key", "AB" * 32, ""), ("key", "ab", ""), ("tombstone", "ab", ""), ("tombstone", "AB" * 32, ""),
         ("chain", "owner/acme|0", "chain/owner/acme/0"), ("chain", "product/rtly|12", "chain/product/rtly/12"),
         ("package", "acme|geometry", "package/acme/geometry.json"), ("owner", "acme", "owner/acme.json"),
         ("search", "ac", "search/ac.json"), ("search", "acme/geo", "search/acme/geo.json"),
@@ -1303,6 +1349,7 @@ def build_misc(treelog):
         "refuse-proof-lines": (receipt(treelog.es[5], "5", good + [sha(bytes([k])) for k in range(C["MAX_PROOF"] + 1 - len(good))]), "bad_proof"),
         "refuse-index-leading-zero": (receipt(treelog.es[5], "05", good), "bad_proof"),
         "refuse-proof-flipped": (receipt(treelog.es[5], "5", [bytes([good[0][0] ^ 1]) + good[0][1:]] + good[1:]), "bad_proof"),
+        "refuse-over-cap": (receipt(treelog.es[5], "5", good) + b"x" * C["MAX_RECEIPT"], "bad_proof"),
         "refuse-extra-over-cap": (receipt(b"a" * (C["MAX_ENTRY"] + 1), "5", good), "bad_entry"),
     }
     for name, (data, want) in refused.items():
@@ -1444,6 +1491,13 @@ def build_refusals():
         ("two-cosigners-on-cancel", text(ex["cancel"] | dict(cosigners=IDS))),
         ("cosigners-out-of-order", text(ex["key"] | dict(op="recover", cosigners=IDS[::-1]))),
         ("carried-on-non-stop", text(ex["publish"] | dict(carried=NOW - 5))),
+        ("takedown-no-tags", text({k: v for k, v in TAKEDOWN.items() if k != "tags"})),
+        ("takedown-empty-tags", text(TAKEDOWN | dict(tags=[]))),
+        ("takedown-tags-out-of-order", text(TAKEDOWN | dict(tags=TAKEDOWN["tags"][::-1]))),
+        ("takedown-tag-twice", text(TAKEDOWN | dict(tags=[TAKEDOWN["tags"][0]] * 2))),
+        ("takedown-too-many-tags", text(TAKEDOWN | dict(tags=sorted(H(bytes([i])) for i in range(C["MAX_LISTED"] + 1))))),
+        ("takedown-since", text(TAKEDOWN | dict(since=5))),
+        ("freeze-with-tags", text(ex["order"] | dict(tags=TAKEDOWN["tags"]))),
         ("workflow-outside-dir", text(ex["publish"] | dict(by=ci_by(".github/other/r.yml")))),
         ("workflow-bad-extension", text(ex["publish"] | dict(by=ci_by(".github/workflows/r.txt")))),
         ("workflow-subdirectory", text(ex["publish"] | dict(by=ci_by(".github/workflows/a/r.yml")))),

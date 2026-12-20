@@ -57,7 +57,9 @@ size-at-cap	note/size-at-cap.note	VerifyHub	-	-	1797816200	ok	MAX_NOTE bytes
 refuse-size-over-cap	note/refuse-size-over-cap.note	VerifyHub	-	-	1797816200	bad_note	MAX_NOTE plus one byte
 refuse-time-ahead	note/refuse-time-ahead.note	VerifyCheckpoint	w1,w2	1	1797814600	time_ahead	witness time more than WITNESS_SKEW after now
 time-edge	note/refuse-time-ahead.note	VerifyCheckpoint	w1,w2	1	1797820600	ok	exactly WITNESS_SKEW ahead passes
-unknown-cosigner	note/unknown-cosigner.note	VerifyCheckpoint	w1,w2	0	1797816200	bad_note	Required 0 is refused whatever the note holds
+refuse-cosig-time-over-53-bits	note/refuse-cosig-time-over-53-bits.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	a cosignature time above 2^53 - 1
+cosig-time-53-bits	note/cosig-time-53-bits.note	VerifyCheckpoint	w1,w2	1	9007199254740992	ok	2^53 - 1 is a time
+required-0-unknown-cosigner	note/unknown-cosigner.note	VerifyCheckpoint	w1,w2	0	1797816200	bad_note	Required 0 is refused whatever the note holds
 unknown-cosigner-hub	note/unknown-cosigner.note	VerifyHub	-	-	1797816200	ok	a key name nobody knows is ignored, the hub line holds
 unknown-cosigner-need-1	note/unknown-cosigner.note	VerifyCheckpoint	w1,w2	1	1797816200	bad_note	and it does not count
 same-key-two-names-need-1	note/same-key-two-names.note	VerifyCheckpoint	w1,w1b	1	1797816200	ok	one key under two names counts once, and one is enough
