@@ -35,3 +35,7 @@
 0	@invalid	VALUE
 0	9007199254740992	NUMBER_RANGE
 0	{"a":1,"a":2}	DUP_KEY
+0	"\u0000"	NUL
+0	"\xff"	BAD_UTF8
+6	[false,@invalid]	TOO_LARGE
+4	{"a":@invalid}	TOO_LARGE

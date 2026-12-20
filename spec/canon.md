@@ -1,6 +1,6 @@
 # Canonical JSON
 
-Version 1. This is the contract for `core/canon`. A hash of canonical bytes names a value, so exactly one byte string spells each value and a reader accepts no other. The vectors in `testdata/canon` are part of the contract. The Go signatures below are the single source: the architecture document follows them.
+Version 1. This is the contract for `core/canon`. A hash of canonical bytes names a value, so exactly one byte string spells each value and a reader accepts no other. The vectors in `testdata/canon` are part of the contract. The Go signatures below are the single source: every other contract follows them.
 
 ## Go API
 
@@ -41,21 +41,21 @@ type Error struct{ Code string }
 
 func (e *Error) Error() string
 
-func Parse(data []byte, max int) (Value, error)
-func Encode(v Value, max int) ([]byte, error)
+func Parse(data []byte, limit int) (Value, error)
+func Encode(val Value, limit int) ([]byte, error)
 func EncodeBase64(data []byte) string
 func DecodeBase64(text string) ([]byte, error)
 ```
 
 - Only the field that belongs to the kind is used: `Members` for an object, `Items` for an array, `Text` for a string, `Flag` for a boolean, `Number` for a number. `Parse` leaves every other field zero, and an empty `Members` or `Items` is nil. `Encode` ignores the other fields.
 - `Parse` gives members in document order, which is ascending. `Encode` sorts members itself, bytewise by key.
-- `max` is the caller's cap in bytes. The cap in force is `max` limited to `MaxInput`. A `max` below 0 is 0. A caller never raises the cap above `MaxInput`.
+- `limit` is the caller's cap in bytes. The cap in force is `limit` limited to `MaxInput`. A `limit` below 0 is 0. A caller never raises the cap above `MaxInput`.
 - Every error is an `*Error` whose `Code` is a code of this file. On an error `Parse` returns the zero `Value` and `Encode` returns nil bytes, never part of a result.
 - The Rattle checker's own parser is out of scope of this file.
 
 ## Scope
 
-`Parse` accepts canonical bytes only. It has no lenient mode and no second grammar. A format that wants a field set, a type or a smaller size cap checks the field set and types after `Parse`, and passes its cap as `max`.
+`Parse` accepts canonical bytes only. It has no lenient mode and no second grammar. A format that wants a field set, a type or a smaller size cap checks the field set and types after `Parse`, and passes its cap as `limit`.
 
 ## Values
 
@@ -141,12 +141,12 @@ How the scan picks a code:
 
 ## Encode
 
-`Encode(v, max)` writes the one spelling above and nothing else. It sorts the members of an object itself, bytewise by key, and does not refuse unsorted members. The empty object is `{}` and the empty array is `[]`, whatever the slice holds (nil or not).
+`Encode(val, limit)` writes the one spelling above and nothing else. It sorts the members of an object itself, bytewise by key, and does not refuse unsorted members. The empty object is `{}` and the empty array is `[]`, whatever the slice holds (nil or not).
 
 Round trips:
 
-- Parse then Encode gives the input back, byte for byte: `Encode(Parse(x, max), max)` is `x` for every `x` that `Parse` accepts.
-- `Encode(Parse(Encode(v, max), max), max)` equals `Encode(v, max)` for every `v` that `Encode` accepts. A `Value` built in code can differ from what `Parse` gives (member order, empty slices, fields of another kind), so `Parse(Encode(v))` is not promised to equal `v`.
+- Parse then Encode gives the input back, byte for byte: `Encode(Parse(x, limit), limit)` is `x` for every `x` that `Parse` accepts.
+- `Encode(Parse(Encode(val, limit), limit), limit)` equals `Encode(val, limit)` for every `val` that `Encode` accepts. A `Value` built in code can differ from what `Parse` gives (member order, empty slices, fields of another kind), so `Parse(Encode(val))` is not promised to equal `val`.
 
 Errors. `Encode` walks the value depth first and writes bytes in order. It returns the first fault of this walk and stops, and it returns `TOO_LARGE` at the moment the bytes written pass the cap, before it looks at anything later. It never builds a result larger than the cap in force. At each value the checks run in this order:
 
@@ -156,7 +156,7 @@ Errors. `Encode` walks the value depth first and writes bytes in order. It retur
 4. For an object, `DUP_KEY`: two equal keys, found after sorting and before any member is visited. Then for each member in sorted order: the key (`BAD_UTF8`, then `NUL`), then the value.
 5. For a string, `BAD_UTF8` (not valid UTF-8), then `NUL` (holds U+0000).
 
-The checks of a value run before any byte of that value is written, so `TOO_LARGE` applies only to a value that passes them. `Encode(v, 0)` is therefore `VALUE`, `NUMBER_RANGE`, `DEPTH` or `DUP_KEY` for a value whose own checks fail at its start, and `TOO_LARGE` for any other value, since no output is empty. The cap in force is the one of `Parse`.
+The checks of a value run before any byte of that value is written, so `TOO_LARGE` applies only to a value that passes them. `Encode(val, 0)` is therefore the code of the first check that fails at the value's start (`VALUE`, `DEPTH`, `NUMBER_RANGE`, `DUP_KEY`, or for a string `BAD_UTF8` then `NUL`), and `TOO_LARGE` for any other value, since no output is empty. A comma, and the colon after a key, are written as soon as the walk reaches them, before the checks of the key or value that follows. The cap in force is the one of `Parse`.
 
 The cases are in `encode.tsv`, as lines of cap, value text and result. Value text is JSON with these differences: whitespace, any key order, repeated keys and any digit string up to 18446744073709551615 are allowed, \xHH in a string is one raw byte (so a string can be invalid UTF-8), and `@invalid` is a value of no kind. The result is a code, or `=` followed by the output.
 
@@ -174,7 +174,7 @@ All files are in `testdata/canon`. The bytes of an input file are the input, wit
 | --- | --- |
 | `valid/*.json` | Canonical inputs. `Parse` must accept each, and `Encode` of the result must give the same bytes. |
 | `refuse.tsv` | One line per input that must be refused: file name without `.json` in `refuse/`, the code, then `go`, `py` and `js` columns, then a note. |
-| `caps.tsv` | Lines of path, cap and result: an input from `valid/` or `refuse/`, or a `repeat:` entry as in `refuse.tsv`, parsed with that `max` gives `ok` or the code. |
+| `caps.tsv` | Lines of path, cap and result: an input from `valid/` or `refuse/`, or a `repeat:` entry as in `refuse.tsv`, parsed with that `limit` gives `ok` or the code. |
 | `encode.tsv` | Lines of cap, value text and result for `Encode`. |
 | `base64.tsv` | Lines `ok`, bytes in hex, text: both directions must hold. Lines `refuse`, the text in hex, a note: `DecodeBase64` gives `BASE64`. The first vectors are those of RFC 4648 section 10. |
 
