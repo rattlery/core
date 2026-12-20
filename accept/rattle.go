@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 )
 
@@ -30,8 +33,15 @@ type capped struct {
 	over   bool
 }
 
+const waitDelay = 250 * time.Millisecond
+
+//nolint:gochecknoglobals // the tests lower the time cap
+var checkTimeout = maxCheckMS * time.Millisecond
+
 func (c *capped) Write(chunk []byte) (int, error) {
-	if len(c.buf)+len(chunk) > maxCheckOut {
+	room := maxCheckOut - len(c.buf)
+	if len(chunk) > room {
+		c.buf = append(c.buf, chunk[:room]...)
 		c.over = true
 		c.cancel()
 
@@ -41,6 +51,13 @@ func (c *capped) Write(chunk []byte) (int, error) {
 	c.buf = append(c.buf, chunk...)
 
 	return len(chunk), nil
+}
+
+func drop(closer io.Closer) {
+	err := closer.Close()
+	if err != nil {
+		return
+	}
 }
 
 //nolint:ireturn // the contract returns the interface
@@ -59,23 +76,19 @@ func (r rattle) Check(
 		return reject(""), fmt.Errorf("%w: %w", ErrChecker, err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, maxCheckMS*time.Millisecond)
+	if !filepath.IsAbs(r.binary) {
+		return reject(""), fmt.Errorf("%w: the path is not absolute", ErrChecker)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 
-	out := &capped{cancel: cancel, buf: nil, over: false}
-	cmd := exec.CommandContext(ctx, r.binary) //nolint:gosec // the caller pins the binary
-	cmd.Env = []string{}
-	cmd.Stdin = bytes.NewReader(input)
-	cmd.Stdout = out
-	cmd.WaitDelay = time.Second
-	ownGroup(cmd)
-
-	err = cmd.Run()
-
-	switch {
-	case out.over:
+	out, err := r.run(ctx, cancel, input)
+	if out != nil && out.over {
 		return reject(""), fmt.Errorf("%w: output over %d bytes", ErrChecker, maxCheckOut)
-	case err != nil:
+	}
+
+	if err != nil {
 		return reject(""), fmt.Errorf("%w: %w", ErrChecker, err)
 	}
 
@@ -92,6 +105,58 @@ func (r rattle) Check(
 	return result, nil
 }
 
+func (r rattle) run(ctx context.Context, cancel context.CancelFunc, input []byte) (*capped, error) {
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		return nil, fmt.Errorf("pipe: %w", err)
+	}
+
+	out := &capped{cancel: cancel, buf: nil, over: false}
+	cmd := exec.CommandContext(ctx, r.binary) //nolint:gosec // the caller pins the binary
+	cmd.Env = []string{}
+	cmd.Stdin = bytes.NewReader(input)
+	cmd.Stdout = writer
+	cmd.WaitDelay = waitDelay
+	ownGroup(cmd)
+
+	err = cmd.Start()
+
+	drop(writer)
+
+	if err != nil {
+		drop(reader)
+
+		return nil, fmt.Errorf("start: %w", err)
+	}
+
+	copied := make(chan struct{})
+
+	go func() {
+		defer close(copied)
+
+		_, copyErr := io.Copy(out, reader)
+		if copyErr != nil {
+			return
+		}
+	}()
+
+	waitErr := cmd.Wait()
+
+	endGroup(cmd)
+
+	timer := time.AfterFunc(waitDelay, func() { drop(reader) })
+
+	<-copied
+	timer.Stop()
+	drop(reader)
+
+	if waitErr != nil {
+		return out, fmt.Errorf("wait: %w", waitErr)
+	}
+
+	return out, nil
+}
+
 func Both(
 	ctx context.Context,
 	other Checker,
@@ -102,6 +167,10 @@ func Both(
 	own, err := Check(data, facts, policy)
 	if err != nil {
 		return reject(""), err
+	}
+
+	if other == nil {
+		return reject(""), ErrChecker
 	}
 
 	theirs, err := other.Check(ctx, data, facts, policy)

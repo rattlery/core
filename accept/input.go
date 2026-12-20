@@ -83,7 +83,7 @@ func EncodeInput(data []byte, facts Facts, policy Policy) ([]byte, error) {
 
 	line, err := canon.Encode(object, maxFactsLine)
 	if err != nil {
-		return nil, errors.Join(errInput, err)
+		return nil, errInput
 	}
 
 	sent := data[:min(len(data), maxCount)]
@@ -93,10 +93,7 @@ func EncodeInput(data []byte, facts Facts, policy Policy) ([]byte, error) {
 
 //nolint:revive,nonamedreturns // the contract has four named results
 func DecodeInput(input []byte) (data []byte, facts Facts, policy Policy, err error) {
-	line, rest, found := bytes.Cut(input, []byte{'\n'})
-	if !found || len(line) > maxFactsLine {
-		return nil, facts, policy, errInput
-	}
+	line, rest, _ := bytes.Cut(input, []byte{'\n'})
 
 	members, ok := factMembersOf(line)
 	if !ok {
@@ -117,7 +114,7 @@ func DecodeInput(input []byte) (data []byte, facts Facts, policy Policy, err err
 		return nil, facts, policy, errInput
 	}
 
-	return body, read, rule, nil
+	return bytes.Clone(body), read, rule, nil
 }
 
 func manifestOf(rest []byte) ([]byte, bool) {
@@ -130,7 +127,7 @@ func manifestOf(rest []byte) ([]byte, bool) {
 
 func factMembersOf(line []byte) ([]canon.Member, bool) {
 	val, err := canon.Parse(line, maxFactsLine)
-	if err != nil || val.Kind != canon.Object || len(val.Members) != factMembers {
+	if err != nil || len(val.Members) != factMembers {
 		return nil, false
 	}
 

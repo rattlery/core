@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -354,6 +355,126 @@ func TestInvalidFacts(t *testing.T) {
 		got, err := accept.Check([]byte("{"), facts, policy)
 		if err == nil || got.String() != "reject " {
 			t.Errorf("%v: got %v, %v", facts, got, err)
+		}
+	}
+}
+
+func validFacts() (accept.Facts, accept.Policy) {
+	policy, err := accept.ParsePolicy(defaultPolicy)
+	if err != nil {
+		panic(err)
+	}
+
+	return accept.Facts{Evidence: accept.EvidenceKey, Rechecked: false, Labels: nil}, policy
+}
+
+func TestDecodeFraming(t *testing.T) {
+	t.Parallel()
+
+	facts, policy := validFacts()
+
+	good, err := accept.EncodeInput(nil, facts, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	head, _, _ := bytes.Cut(good, []byte("\n"))
+
+	for name, input := range map[string][]byte{
+		"zero length, no line feed": append(slices.Clone(head), "\n0"...),
+		"no length line":            append(slices.Clone(head), '\n'),
+		"facts only":                head,
+	} {
+		_, _, _, decodeErr := accept.DecodeInput(input)
+		if decodeErr == nil {
+			t.Errorf("%s: taken", name)
+		}
+	}
+
+	data, _, _, err := accept.DecodeInput(good)
+	if err != nil || len(data) != 0 {
+		t.Errorf("empty manifest: %q, %v", data, err)
+	}
+}
+
+func TestDecodeCopies(t *testing.T) {
+	t.Parallel()
+
+	facts, policy := validFacts()
+
+	input, err := accept.EncodeInput([]byte("abc"), facts, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, _, _, err := accept.DecodeInput(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clear(input)
+
+	if string(data) != "abc" {
+		t.Errorf("body aliases the input: %q", data)
+	}
+}
+
+func TestEncodeRefusesInvalid(t *testing.T) {
+	t.Parallel()
+
+	facts, policy := validFacts()
+	badFacts := accept.Facts{Evidence: "other", Rechecked: false, Labels: nil}
+	badPolicy := accept.Policy{Lowest: "x", Publisher: accept.KindAny, Refuse: nil}
+
+	out, err := accept.EncodeInput(nil, badFacts, policy)
+	if err == nil || out != nil {
+		t.Error("invalid facts taken")
+	}
+
+	out, err = accept.EncodeInput(nil, facts, badPolicy)
+	if err == nil || out != nil {
+		t.Error("invalid policy taken")
+	}
+}
+
+func TestEncodeCutsAtCount(t *testing.T) {
+	t.Parallel()
+
+	facts, policy := validFacts()
+
+	out, err := accept.EncodeInput(bytes.Repeat([]byte("a"), maxManifest+5000), facts, policy)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, rest, _ := bytes.Cut(out, []byte("\n"))
+	count, body, _ := bytes.Cut(rest, []byte("\n"))
+
+	if string(count) != strconv.Itoa(maxManifest+1) || len(body) != maxManifest+1 {
+		t.Errorf("count %s, body %d", count, len(body))
+	}
+}
+
+func TestWarningsNilWhenNone(t *testing.T) {
+	t.Parallel()
+
+	facts, policy := validFacts()
+
+	got, err := accept.Check([]byte(readFile(t, "manifest/valid/minimal.json")), facts, policy)
+	if err != nil || !got.Accepted || got.Warnings != nil {
+		t.Errorf("got %#v, %v", got, err)
+	}
+}
+
+func TestEveryCodeParses(t *testing.T) {
+	t.Parallel()
+
+	for _, code := range knownCodes(t) {
+		line := rejectText + code
+
+		got, err := accept.ParseResult(line)
+		if err != nil || got.Accepted || string(got.Code) != code || got.String() != line {
+			t.Errorf("%s: got %#v, %v", code, got, err)
 		}
 	}
 }

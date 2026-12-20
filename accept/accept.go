@@ -100,12 +100,27 @@ func softLabels() []string {
 	}
 }
 
-func hardLabels() []string {
-	return []string{LabelQuarantined, LabelRevoked, LabelHeld}
+type hardLabel struct {
+	label string
+	code  Code
 }
 
-func hardCodes() []Code {
-	return []Code{Quarantined, Revoked, Held}
+func hardLabels() []hardLabel {
+	return []hardLabel{
+		{label: LabelQuarantined, code: Quarantined},
+		{label: LabelRevoked, code: Revoked},
+		{label: LabelHeld, code: Held},
+	}
+}
+
+func allLabels() []string {
+	labels := softLabels()
+
+	for _, hard := range hardLabels() {
+		labels = append(labels, hard.label)
+	}
+
+	return labels
 }
 
 func allCodes() []Code {
@@ -139,7 +154,7 @@ func listOK(list, allowed []string) bool {
 
 func factsOK(facts Facts) bool {
 	return slices.Contains([]string{EvidenceNone, EvidenceKey, EvidenceCI}, facts.Evidence) &&
-		listOK(facts.Labels, append(hardLabels(), softLabels()...))
+		listOK(facts.Labels, allLabels())
 }
 
 func reject(code Code) Result {
@@ -156,9 +171,9 @@ func Check(data []byte, facts Facts, policy Policy) (Result, error) {
 		return reject(code), nil
 	}
 
-	for i, label := range hardLabels() {
-		if slices.Contains(facts.Labels, label) {
-			return reject(hardCodes()[i]), nil
+	for _, hard := range hardLabels() {
+		if slices.Contains(facts.Labels, hard.label) {
+			return reject(hard.code), nil
 		}
 	}
 
