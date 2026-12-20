@@ -1,0 +1,6 @@
+# source: the table of when the context ends in inventory.md
+# columns: where the context ended, the error, note
+a bad address	bad_address	The address is refused before the context is read
+before the call	unreachable	The context had ended before Probe was called, so nothing is dialled
+dialling	unreachable	The dial blocks until the context ends
+handshake	handshake_failed	The server accepts and never answers

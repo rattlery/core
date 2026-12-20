@@ -1,0 +1,104 @@
+# source: the order of the checks in inventory.md, each input one fault or a stated pair
+# columns: file in refuse/ without .json, the code Parse must give, the later codes by the rule of inventory.md (- for none), note
+algorithm-and-by	ALGORITHM	BY	algorithm comes before by
+bom	NOT_CANONICAL	-	a byte order mark first
+by-and-context	BY	CONTEXT	by comes before context
+by-unknown	BY	-	no key of that name
+canon-and-format	NOT_CANONICAL	FORMAT	canon is judged first, then the format
+canon-and-not-object	NOT_CANONICAL	NOT_OBJECT	canon is judged first, then the type
+check-and-order	CHECK	ORDER	the item is judged before its place
+check-config-host	CHECK	-	pqtls.Config on a host name, which must be measured
+check-config-hybrid	CHECK	-	pqtls.Config is listed as unmeasured, never as hybrid
+check-config-other-party	CHECK	-	pqtls.Config on a hop that dials with ThirdParty, to a far end GitHub holds
+check-config-without-config	CHECK	-	pqtls.Config on a hop that dials with ThirdParty
+check-host-not-measured	CHECK	-	a host name must be measured
+check-link-hybrid	CHECK	-	the link to the edge is listed as unmeasured, never as hybrid
+check-link-other-far	CHECK	-	edge link on a hop to another far end
+check-link-other-near	CHECK	-	edge link on a hop from the hub itself
+check-measured-classical-word	CHECK	-	a measured hop must name a group
+check-measured-disagree	CHECK	-	two measured hops to one host with different exchanges
+check-measured-role	CHECK	-	a role that the probe cannot dial
+check-none-group	CHECK	-	a group names a measure, and none measures nothing
+check-none-hybrid	CHECK	-	an unmeasured hop listed as hybrid
+check-then-signature-order	CHECK	ORDER	hops are judged whole before the signatures are
+check-trust-role-not-measured	CHECK	-	a trust.json address must be measured
+check-unknown	VALUE	-	a config is not a check
+config-missing	MISSING_FIELD	-	a hop with no config
+config-none-from-rtly	CHECK	-	rtly always dials with one of the two configs
+config-on-browser	CHECK	-	a browser is not Go that we ship
+config-third-party-edge	CHECK	-	our Go dials a name behind the edge with ThirdParty
+config-unknown	VALUE	-	a config outside the list
+context-and-reason	CONTEXT	REASON	context comes before reason
+context-missing	CONTEXT	-	a hybrid signature with no context
+context-number	CONTEXT	-	a number, not a context
+context-on-classical	CONTEXT	-	a classical signature with a context
+context-unknown	CONTEXT	-	a context outside hybrid.md
+duplicate-field	NOT_CANONICAL	-	format twice
+final-newline	NOT_CANONICAL	-	a newline after the object
+format-2	FORMAT	-	a later format
+format-and-unknown	FORMAT	UNKNOWN_FIELD	format is judged before unknown fields
+format-missing	MISSING_FIELD	-	no format
+format-string	FORMAT	-	a string
+from-unknown	VALUE	-	a near end outside the list
+held-by-far-end	CHECK	-	the file address is held by cloud, not the edge
+held-by-far-end-ca	CHECK	-	a certificate authority is held by ca, not github
+held-by-host	CHECK	-	github.com is held by github, not the edge
+held-by-time	VALUE	-	the time providers are not a holder of format 1
+held-by-unknown	VALUE	-	a holder outside the list
+held-missing	MISSING_FIELD	-	a key with no held
+hop-exchange	ALGORITHM	-	an exchange outside the list, and nothing that reads it after
+hop-exchange-code-point	ALGORITHM	-	the code point, not the name
+hop-exchange-hybrid-word	ALGORITHM	-	hybrid is not an exchange
+hop-string	VALUE	-	an item that is a string
+hops-empty	VALUE	-	an empty array
+hops-missing	MISSING_FIELD	-	no hops
+hops-too-many	VALUE	-	201 hops
+key-algorithm	ALGORITHM	-	a bare Ed25519 key
+keys-object	VALUE	-	an object, not an array
+keys-unsorted	NOT_CANONICAL	-	format after hops
+missing-and-value	MISSING_FIELD	VALUE	hops are judged before keys
+name-upper	VALUE	-	an upper-case key name
+not-object	NOT_OBJECT	-	an array
+not-object-string	NOT_OBJECT	-	a string
+order-after-bad-key	VALUE	ORDER	a refused key name does not stop the order check of the signatures
+order-after-bad-to	VALUE	-	the item after a refused to is compared with nothing
+order-after-not-object	VALUE	-	the item after an item that is not an object is compared with nothing
+order-hop-from	ORDER	-	from out of order
+order-hop-repeat	ORDER	-	the same from and to twice
+order-hop-to	ORDER	-	same from, to out of order
+order-keys	ORDER	-	keys out of order
+order-signatures-what	ORDER	-	same by, what out of order
+reason-and-check	REASON	CHECK	reason comes before check
+reason-empty	REASON	-	an empty reason
+reason-missing-hop	REASON	-	a measured X25519 hop with no reason
+reason-missing-key	REASON	-	a classical key with no reason
+reason-missing-unmeasured	REASON	-	an unmeasured hop with no reason
+reason-on-hybrid-hop	REASON	-	a hybrid hop with a reason
+signature-not-key-algorithm	ALGORITHM	-	a classical signature by a hybrid key
+text-control	VALUE	-	a tab in a text
+text-empty	VALUE	-	an empty carries
+text-leading-space	VALUE	-	held starts with a space
+text-not-ascii	VALUE	-	a letter outside ASCII
+text-number	VALUE	-	a number as held
+text-too-long	VALUE	-	a text of 201 bytes
+text-trailing-space	VALUE	-	what ends with a space
+to-domain	VALUE	-	a host outside the hosts table
+to-domain-suffix	VALUE	-	a name that only ends in a listed host
+to-host-long	VALUE	-	a host of 254 bytes
+to-hyphen-edge	VALUE	-	a label that starts with a hyphen
+to-ipv4	VALUE	-	an IPv4 literal
+to-ipv6	VALUE	-	an IPv6 literal
+to-label-long	VALUE	-	a label of 64 bytes
+to-missing	MISSING_FIELD	-	a hop with no to
+to-not-host	VALUE	-	no space and not a host name
+to-one-label	VALUE	-	a host name needs two labels
+to-port	VALUE	-	a host and a port
+to-role-unknown	VALUE	-	an address with a word is not a far end of the list
+to-trailing-dot	VALUE	-	a host with a final dot
+to-upper	VALUE	-	an upper-case host
+unknown-and-missing	UNKNOWN_FIELD	MISSING_FIELD	unknown fields of the top come before its arrays
+unknown-in-hop	UNKNOWN_FIELD	-	a port in a hop
+unknown-in-key-and-missing	UNKNOWN_FIELD	MISSING_FIELD	unknown fields of an item come before its fields
+unknown-top	UNKNOWN_FIELD	-	a fifth field at the top
+value-and-algorithm	VALUE	ALGORITHM	check comes before exchange
+value-and-key-algorithm	VALUE	ALGORITHM	a hop fault comes before a key fault

@@ -1,0 +1,5 @@
+# source: the Constants table of inventory.md
+# columns: name, value
+PROBE_MS	10000
+MAX_INVENTORY_TEXT	200
+MAX_INVENTORY_ITEMS	200

@@ -1,0 +1,22 @@
+# source: the rule for bad_address in inventory.md, which reads the address as net.SplitHostPort does
+# columns: the address, ok or bad_address, note
+api.rattlery.dev:443	ok	a host and a port
+127.0.0.1:443	ok	an IPv4 literal
+[::1]:443	ok	an IPv6 literal in brackets
+api.rattlery.dev:1	ok	the lowest port
+api.rattlery.dev:65535	ok	the highest port
+api.rattlery.dev	bad_address	no port
+:443	bad_address	no host
+api.rattlery.dev:	bad_address	an empty port
+api.rattlery.dev:0	bad_address	port 0
+api.rattlery.dev:65536	bad_address	above the highest port
+api.rattlery.dev:0443	bad_address	a leading zero
+api.rattlery.dev:https	bad_address	a service name, not a number
+api.rattlery.dev:+443	bad_address	a sign
+api.rattlery.dev:443 	bad_address	a space after the port
+api.rattlery.dev:٤٤٣	bad_address	digits outside ASCII
+2001:db8::1:443	bad_address	an IPv6 literal without brackets
+a:b:c:443	bad_address	too many colons
+[::1]	bad_address	brackets with no port
+[]:443	bad_address	empty brackets
+https://api.rattlery.dev:443	bad_address	a URL, not an address

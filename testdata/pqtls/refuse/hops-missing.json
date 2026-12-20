@@ -1,0 +1,1 @@
+{"format":1,"keys":[{"algorithm":"mldsa65-ed25519","held":"the signer","name":"server"}],"signatures":[{"algorithm":"mldsa65-ed25519","by":"server","check":"rtly fetch","context":"rattlery.dev/checkpoint/v1","what":"a log checkpoint"}]}

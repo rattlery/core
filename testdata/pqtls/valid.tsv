@@ -1,0 +1,16 @@
+# source: the format of inventory.md
+# columns: file in valid/ without .json, note
+audit-unmeasured	a measured host with no recorded measure yet
+caps	texts of 200 bytes
+classical	a classical key and signature, a measured X25519 hop to a host GitHub holds, and a classical hop, each with a reason
+config	pqtls.Config on a hop that dials with Config
+hosts	every host of the table, each with its holder and config
+items-max	exactly 200 keys
+link	the hub's link to the edge, held by the edge, with no config
+measured-agree	two measured hops to one host with the same exchange
+minimal	one of each, the hop measured as hybrid
+mirror	a trust.json address, measured, dialled with ThirdParty
+order-bytes	upper case sorts before lower case, and a prefix before a longer text
+read-address	the read address dialled with Config and the file address with ThirdParty, both measured
+staging	pqtls.Config on a presigned staging address that the edge holds
+unmeasured	a role nobody can measure, with a reason

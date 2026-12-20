@@ -1,0 +1,17 @@
+# source: RFC 3339 section 5.6 and step 4 of the nightly measure in inventory.md
+# columns: a line of the audit, ok or bad by its form, note
+measured 23 of 23 at 2026-12-20T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	ok	every hop measured
+measured 0 of 0 at 2026-12-20T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	ok	nothing to measure, which exits 1 but has the form
+measured 7 of 23 at 2026-12-20T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	ok	some hops measured
+measured 23 of 23 at 2026-12-20T06:55:38+00:00 against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	an offset in place of Z
+measured 23 of 23 at 2026-12-20T06:55:38z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	a lower-case z
+measured 23 of 23 at 2026-12-20T06:55:38.5Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	a fraction of a second
+measured 23 of 23 at 2026-12-20 06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	a space in place of T
+measured 23 of 23 at 2026-12-20T06:55:38Z against inventory sha256:E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855	bad	upper-case hex
+measured 23 of 23 at 2026-12-20T06:55:38Z against inventory sha256:3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	63 hex digits
+measured 07 of 23 at 2026-12-20T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	a leading zero
+measured 23 of 23 at 2026-12-20T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 	bad	a space at the end
+measured 24 of 23 at 2026-12-20T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	N above M
+measured 23 of 23 at 2026-13-45T25:61:61Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	the shape of a time but no real time
+measured 23 of 23 at 2026-02-29T06:55:38Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	bad	a day that 2026 does not have
+measured 23 of 23 at 2028-02-29T23:59:59Z against inventory sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	ok	a leap day
