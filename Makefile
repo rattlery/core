@@ -11,6 +11,7 @@ gate:
 	python -I testdata/log/derive.py
 	python -I testdata/ledger/derive.py
 	python -I testdata/trust/derive.py
+	python -I testdata/read/derive.py
 	go mod tidy -diff
 	go run $(GOVULNCHECK) ./...
 	markdownlint-cli2 --config .config/markdownlint.jsonc "**/*.md"

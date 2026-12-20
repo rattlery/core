@@ -1,0 +1,10 @@
+# source: spec/read.md Must be refused; a signed log is built by the module's test
+# columns: case, given, want
+evidence-late-entry	publish entry whose time is after the statement's life	bad_evidence
+evidence-wrong-by	publish evidence signed by a key the entry's by does not name	bad_evidence
+lock-other-manifest	lock names a manifest hash that differs from the entry's	lock_mismatch
+file-wrong-hash	a file whose bytes hash to another value than the manifest states	bad_file
+tombstone-backed	no source has the file and an entry stands behind the tombstone	gone
+tombstone-unbacked	no source has the file and no entry stands behind the tombstone	bad_tombstone
+stop-above-size	a stop entry above the cosigned size ends the key that signed the version	unseen_stop
+blocked-not-operator	a blocked tombstone whose entry is not by an operator key	bad_tombstone

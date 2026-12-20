@@ -1,0 +1,13 @@
+# source: spec/read.md Errors
+# columns: code, function, table, case
+bad_evidence	Evidence	scenarios.tsv	evidence-late-entry
+lock_mismatch	Package	scenarios.tsv	lock-other-manifest
+dep_mismatch	Tree	tree.tsv	mismatch
+tree_limit	Tree	tree.tsv	packages-over
+bad_file	Package	scenarios.tsv	file-wrong-hash
+gone	Package	scenarios.tsv	tombstone-backed
+bad_tombstone	Package	scenarios.tsv	tombstone-unbacked
+unseen_stop	Package	scenarios.tsv	stop-above-size
+bad_checksums	ParseChecksums	sums.tsv	no-final-lf
+release_refused	Release	release.tsv	rtly-no-bundle
+release_wait	Release	release.tsv	toolchain-one-match

@@ -1,0 +1,14 @@
+# source: spec/read.md Serving
+# columns: path, status, cache_control, content_type, disposition
+log/checkpoint	200	public, max-age=60	-	-
+log/tile/0/000	200	public, max-age=60	-	-
+chain/owner/acme/0	200	public, max-age=60	-	-
+package/acme/geometry.json	200	public, max-age=60	-	-
+heads/sha256/dba0c5ccdace67f86617c772dc8449e64cc6f7961e073f85013f5a349a6f0357	200	public, max-age=86400	-	-
+evidence/sha256/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881	200	public, max-age=86400	-	-
+blob/sha256/c2a9ba83702d29a69423632c1cb24ee4ed653c0a859ff8e678530dc8fca2c214	200	public, max-age=86400	application/octet-stream	attachment
+blob/tombstone/sha256/1109ac91944e6bbba655d99bb127bd9fa0b9282efb7f1b93a96d79e32270dc3b	200	public, max-age=86400	-	-
+blob/sha256/140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe	404	public, max-age=10	-	-
+log/tile/0/001	404	no-store	-	-
+chain/owner/new/0	404	no-store	-	-
+package/acme/new.json	404	no-store	-	-

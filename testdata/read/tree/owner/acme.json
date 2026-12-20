@@ -1,0 +1,1 @@
+{"format":1,"keys":[{"id":"sha256:e8a987f97b609851a77e10d6d48138ef0e518f46b9f1da1145ba183ad02f9353","index":1,"login":false},{"id":"sha256:c37ee9c4df69d2e96c5e9b94c75d7cabc583e7ef6dc65a6c01ca3a8d3f8b7705","index":7,"login":true}],"labels":[],"owner":"acme","packages":["geometry"],"rule":"key","waiting":[]}

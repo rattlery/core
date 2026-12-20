@@ -1,0 +1,10 @@
+# source: spec/read.md Cache hits
+# columns: case, own, trusted, setting, proved, tier, want
+own	1	0	0	1	published	use
+trusted	0	1	0	1	published	use
+stranger-off	0	0	0	1	published	skip
+stranger-rechecked-off	0	0	0	1	rechecked	skip
+stranger-rechecked-on	0	0	1	1	rechecked	use
+stranger-published-on	0	0	1	1	published	skip
+own-unproved	1	0	1	0	rechecked	skip
+trusted-unproved	0	1	1	0	published	skip

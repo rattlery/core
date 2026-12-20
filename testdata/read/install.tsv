@@ -1,0 +1,7 @@
+# source: spec/read.md Toolchain install; release is the result of Release, bad_file is a fetched archive of another hash
+# columns: case, named, release, want
+named-and-good	1	ok	ok
+not-named	0	ok	release_refused
+named-waiting	1	release_wait	release_wait
+named-refused	1	release_refused	release_refused
+named-hash-differs	1	bad_file	bad_file
