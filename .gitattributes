@@ -1,2 +1,2 @@
 * text=auto eol=lf
-testdata/cases/* -text
+testdata/** -text
