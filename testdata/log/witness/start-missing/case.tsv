@@ -1,0 +1,8 @@
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved
+# columns: key, value
+now	1797812200
+want	bad_start
+saved	0
+size	12
+root	dc5b47d8a01863af0b7322cba273e06bb8a16d99804eabcba6f356ddb80c8368
+saved root	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

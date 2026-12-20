@@ -1,0 +1,10 @@
+# source: spec/log.md, section The clock: Now(Reading, floor). Bound in milliseconds, synced 1 or 0
+# columns: name, seconds, bound ms, synced, floor, result
+ok	1797811200	1000	1	1797811190	1797811200
+ok-floor-equal	1797811200	0	1	1797811200	1797811200
+ok-bound-edge	1797811200	5000	1	0	1797811200
+unsynced	1797811200	0	0	0	clock_unsynced
+bound-over	1797811200	5001	1	0	clock_unsynced
+behind	1797811200	10	1	1797811201	clock_behind
+unsynced-before-behind	1797811200	10	0	1797811201	clock_unsynced
+bound-before-behind	1797811200	5001	1	1797811201	clock_unsynced

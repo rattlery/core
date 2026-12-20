@@ -1,0 +1,8 @@
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved
+# columns: key, value
+now	1797812200
+want	ok
+saved	5
+size	12
+root	778f8aa93921a77de6624fe68cae576f29010713246d6485c9f4c88afcbdc156
+saved root	59a0be49a0507ea9be9a26f3d9da3327ad843487d11fae274184cbe297736466

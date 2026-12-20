@@ -1,0 +1,20 @@
+# source: spec/log.md, section Checkpoint: Verify of each note file with the keys of keys.tsv. Hub key hub, witnesses w1 and w2
+# columns: name, note file, required, now, result, why
+hub-only	note/hub-only.note	0	1797816200	ok	VerifyHub: the hub line alone
+cosigned-1	note/cosigned-1.note	1	1797816200	ok	one witness of one
+cosigned-2	note/cosigned-2.note	2	1797816200	ok	two witnesses in key name order
+cosigned-2-need-1	note/cosigned-2.note	1	1797816200	ok	more than needed
+empty	note/empty.note	1	1797816200	ok	size 0
+hub-only-need-1	note/hub-only.note	1	1797816200	bad_note	needs a witness
+cosigned-1-need-2	note/cosigned-1.note	2	1797816200	bad_note	too few witnesses
+refuse-no-blank	note/refuse-no-blank.note	0	1797816200	bad_note	no-blank
+refuse-no-final-newline	note/refuse-no-final-newline.note	0	1797816200	bad_note	no-final-newline
+refuse-wrong-origin	note/refuse-wrong-origin.note	0	1797816200	bad_note	wrong-origin
+refuse-size-leading-zero	note/refuse-size-leading-zero.note	0	1797816200	bad_note	size-leading-zero
+refuse-hub-key-other	note/refuse-hub-key-other.note	0	1797816200	bad_note	hub-key-other
+refuse-cosig-bit-flip	note/refuse-cosig-bit-flip.note	1	1797816200	bad_note	cosig-bit-flip
+refuse-no-hub-line	note/refuse-no-hub-line.note	0	1797816200	bad_note	no-hub-line
+refuse-time-ahead	note/refuse-time-ahead.note	1	1797814600	time_ahead	witness time more than WITNESS_SKEW after now
+time-edge	note/refuse-time-ahead.note	1	1797820600	ok	exactly WITNESS_SKEW ahead passes
+unknown-cosigner	note/unknown-cosigner.note	0	1797816200	ok	a key name nobody knows is ignored, hub line holds
+unknown-cosigner-need-1	note/unknown-cosigner.note	1	1797816200	bad_note	and it does not count

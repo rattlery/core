@@ -1,0 +1,8 @@
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved
+# columns: key, value
+now	1797812200
+want	time_fell
+saved	0
+size	12
+root	8e74c87ff7d072bc8f52611dabf66b8b559febdb5e43cf2c70f504815dffc150
+saved root	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

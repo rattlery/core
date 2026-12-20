@@ -1,0 +1,28 @@
+# source: spec/log.md, section Statement: each wrapper, the role of its key, the tag given to Entry, and the entry Entry gives
+# columns: name, kind, role, tag, now, entry file, by
+owner	owner	account	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/owner.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
+owner-reserved	owner	operator	-	1797812200	statement/owner-reserved.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
+key-add	key	account	-	1797812200	statement/key-add.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+key-revoke	key	account	-	1797812200	statement/key-revoke.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+key-recover0	key	account	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/key-recover0.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
+key-recover1	key	account	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/key-recover1.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
+key-recover2	key	account	-	1797812200	statement/key-recover2.entry.json	key:6471761c55194061b1fff3930b31866e0cdfb07fe4ffaea0e30496bdcdc16a1e
+bind-add-key	bind	account	-	1797812200	statement/bind-add-key.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+bind-add-ci	bind	account	-	1797812200	statement/bind-add-ci.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+cancel-key	cancel	account	-	1797812200	statement/cancel-key.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+cancel-login	cancel	none	sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1	1797812200	statement/cancel-login.entry.json	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
+cancel-operator	cancel	operator	-	1797812200	statement/cancel-operator.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
+cancel-cosigned	cancel	account	-	1797812200	statement/cancel-cosigned.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+policy-hold	policy	account	-	1797812200	statement/policy-hold.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+policy-recover-key	policy	account	-	1797812200	statement/policy-recover-key.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+publish-key	publish	account	-	1797812200	statement/publish-key.entry.json	key:b1ed5caa86aad1bd17a16b29c1bc4c789ab04e6e094e0e63566e9295977fa786
+publish-ci	publish	bundle	ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*	1797812200	statement/publish-ci.entry.json	ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*
+recheck	recheck	job	-	1797812200	statement/recheck.entry.json	job:f78bf6ddd9d687fb28508c7065c4fe05b43c4b9c5485810bf332be52b29ec235
+label-yanked	label	account	-	1797812200	statement/label-yanked.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+label-disputed-clear	label	operator	-	1797812200	statement/label-disputed-clear.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
+label-impersonation	label	operator	-	1797812200	statement/label-impersonation.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
+withdraw	withdraw	account	-	1797812200	statement/withdraw.entry.json	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
+quarantine	quarantine	operator	-	1797812200	statement/quarantine.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
+advisory	advisory	operator	-	1797812200	statement/advisory.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
+release	release	release	-	1797812200	statement/release.entry.json	release:a2765059a23436165cd4e64b61f0eef4373650617d9f44d9c694a85b124a5cf9
+order	order	operator	-	1797812200	statement/order.entry.json	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03

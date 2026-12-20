@@ -1,0 +1,8 @@
+# source: spec/log.md, section The witness step: one case. The state before is the tree of size saved
+# columns: key, value
+now	1797812200
+want	bad_seal
+saved	0
+size	12
+root	c73b76c81849a2616544e8811e801ceb5a3ca729bb4bdbab32fa4550d5e6b86f
+saved root	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

@@ -1,0 +1,1 @@
+{"by":"key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342","evidence":"sha256:f02cafcbb65300c0c607b20f1b3e8feaacad16987cfb347630e1d0933111fba9","format":1,"kind":"label","label":"yanked","name":"acme/geometry","op":"set","reason":"broken build","ref":"https://example.org/notice/1","time":1797812200,"version":"1.4.0"}

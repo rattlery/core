@@ -1,6 +1,6 @@
-# Test manifests hold fixed hashes. Hybrid vectors hold published test keys.
+# Test manifests hold fixed hashes. Hybrid and log vectors hold published test keys and signatures.
 filter = '''
-matchesAny(attributes["path"], [`^testdata/hybrid/`])
+matchesAny(attributes["path"], [`^testdata/hybrid/`, `^testdata/log/`])
 '''
 
 [extend]
