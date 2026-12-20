@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"cache_key\":\"sha256:9142ce0ac25858480dc38fadbc535fc57c0d033c2275cf933a39c9a18499eba1\",\"deps\":[],\"description\":\"Plane geometry with proofs\",\"files\":[{\"hash\":\"nope\",\"role\":\"source\"}],\"format\":1,\"license\":\"Apache-2.0\",\"name\":\"acme/geometry\",\"toolchain\":\"sha256:0db3de82a739e43a2b560d166d037c3c0061601bb194866eb79b2c87045d00f2\",\"version\":\"1.4.0\"}")

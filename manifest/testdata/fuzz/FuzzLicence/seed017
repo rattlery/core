@@ -1,0 +1,2 @@
+go test fuzz v1
+string("MIT or Apache-2.0")
