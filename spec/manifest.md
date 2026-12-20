@@ -47,6 +47,9 @@ type Manifest struct {
     Files                               []File
 }
 
+const MaxManifest = 65536
+
+func Codes() []Code
 func Parse(data []byte) (Manifest, Code)
 func Hash(data []byte) string
 func ParseHash(text string) ([32]byte, error)
@@ -62,6 +65,7 @@ func Skeleton(owner string) string
 func (c Code) Error() string
 ```
 
+- `MaxManifest` is `MAX_MANIFEST`, and `Codes` returns a fresh slice of the 14 codes of the table below, in that order.
 - `Parse` passes `MAX_MANIFEST` to `canon.Parse` itself, since it takes no cap. On success the code is empty. On failure the manifest is the zero value and the code is the first failure of the order below. `Files` and `Deps` keep the order of the manifest.
 - `Hash` gives `sha256:` and the 64 lower-case hex digits of the SHA-256 of the bytes. The hash of a manifest is `Hash` of its exact bytes.
 - `ParseHash` is the one definition of the hash form for every format: `sha256:` and 64 digits of `0-9a-f`, with nothing before or after, not even a line feed. An upper-case digit is refused. It returns the 32 bytes, or an error.

@@ -14,7 +14,8 @@ import (
 )
 
 const (
-	maxManifest     = 65536
+	MaxManifest     = 65536
+	maxManifest     = MaxManifest
 	maxDeps         = 256
 	maxFiles        = 3
 	maxDescription  = 200
@@ -98,6 +99,14 @@ var licenceIDs = sync.OnceValue(func() map[string]struct{} {
 
 	return ids
 })
+
+func Codes() []Code {
+	return []Code{
+		CodeManifestSize, CodeNotCanonical, CodeNotObject, CodeFormat, CodeUnknownField,
+		CodeMissingField, CodeCacheKey, CodeDeps, CodeDescription, CodeFiles,
+		CodeLicense, CodeName, CodeToolchain, CodeVersion,
+	}
+}
 
 func (c Code) Error() string {
 	return string(c)

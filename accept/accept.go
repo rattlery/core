@@ -11,7 +11,7 @@ import (
 
 const (
 	maxFactsLine    = 512
-	maxManifest     = 65536
+	maxManifest     = manifest.MaxManifest
 	maxCount        = maxManifest + 1
 	maxCheckOut     = 256
 	maxCheckMS      = 10000
@@ -124,14 +124,11 @@ func allLabels() []string {
 }
 
 func allCodes() []Code {
-	return []Code{
-		manifest.CodeManifestSize, manifest.CodeNotCanonical, manifest.CodeNotObject,
-		manifest.CodeFormat, manifest.CodeUnknownField, manifest.CodeMissingField,
-		manifest.CodeCacheKey, manifest.CodeDeps, manifest.CodeDescription, manifest.CodeFiles,
-		manifest.CodeLicense, manifest.CodeName, manifest.CodeToolchain, manifest.CodeVersion,
+	return append(
+		manifest.Codes(),
 		Quarantined, Revoked, Held, Unsigned, PublisherKind, TierTooLow,
 		Advisory, Disputed, Impersonation, Pending, Stale, Yanked,
-	}
+	)
 }
 
 func tierRank(tier Tier) int {

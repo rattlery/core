@@ -97,6 +97,7 @@ func ParseLock(data []byte) (Lock, error)
 func (l Lock) Encode() []byte
 ```
 
+- A module takes `MAX_MANIFEST` from `manifest.MaxManifest` and the codes of rule 1 from `manifest.Codes`, and keeps no copy.
 - `Code` is `manifest.Code`. Accept adds the codes of the table below and owns them. Their constants are `Quarantined`, `Revoked`, `Held`, `Unsigned`, `PublisherKind`, `TierTooLow`, `Advisory`, `Disputed`, `Impersonation`, `Pending`, `Stale` and `Yanked`. The labels have the constants `LabelHeld`, `LabelQuarantined`, `LabelRevoked`, `LabelAdvisory`, `LabelDisputed`, `LabelImpersonation`, `LabelPending`, `LabelStale` and `LabelYanked`.
 - Every kind, tier, label and code is lower case or upper case as written here and is compared byte for byte.
 - `Rechecked` is true when the caller knows that an independent re-check of this version matched. Accept does not look for it.
