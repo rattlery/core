@@ -2,6 +2,7 @@ package accept_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
 	"os"
@@ -13,7 +14,7 @@ import (
 )
 
 const (
-	maxCheckLine = 512
+	maxFactsLine = 512
 	maxManifest  = 65536
 	rejectText   = "reject "
 	acceptText   = "accept "
@@ -27,6 +28,7 @@ const (
 
 var (
 	codeRow    = regexp.MustCompile("(?m)^\\| `([A-Z_]+)` \\|")
+	repeatForm = regexp.MustCompile(`^repeat:[0-9a-f]{2}:[1-9]\d*$`)
 	lengthLine = regexp.MustCompile(`^(0|[1-9]\d*)$`)
 )
 
@@ -152,8 +154,12 @@ func checkRow(tb testing.TB, row, known []string, have coverage) {
 		tb.Error(err)
 	}
 
-	if len(line) > maxCheckLine && want != errorText || strings.ContainsAny(line, "\n\r") {
-		tb.Errorf("%s: a valid input line over MAX_CHECK_LINE or with a line break", name)
+	if len(line) > maxFactsLine && want != errorText || strings.ContainsAny(line, "\n\r") {
+		tb.Errorf("%s: a valid input line over MAX_FACTS_LINE or with a line break", name)
+	}
+
+	if want != errorText && !strings.Contains(line, licencesKey(tb)) {
+		tb.Errorf("%s: the input line has not the hash of licences.txt", name)
 	}
 
 	checkWant(tb, name, want, known, have)
@@ -255,7 +261,7 @@ func checkBoundaries(tb testing.TB, have coverage) {
 		}
 	}
 
-	for _, name := range []string{"accept-size-at-cap", "manifest-size-over-cap", "error-line-over-cap"} {
+	for _, name := range []string{"accept-size-at-cap", "manifest-manifest-size", "error-line-over-cap"} {
 		if !have.ids[name] {
 			tb.Errorf("no boundary case %s", name)
 		}
@@ -318,7 +324,7 @@ func TestExchange(t *testing.T) {
 	}
 
 	facts, rest, found := bytes.Cut(stdin, []byte("\n"))
-	if !found || len(facts) > maxCheckLine {
+	if !found || len(facts) > maxFactsLine {
 		t.Fatal("stdin.bin has no facts line within the cap")
 	}
 
@@ -443,5 +449,85 @@ func checkLockRow(tb testing.TB, row []string) {
 		}
 	default:
 		tb.Errorf("%s: want ok or refuse", row[0])
+	}
+}
+
+func licencesKey(tb testing.TB) string {
+	tb.Helper()
+
+	sum := sha256.Sum256([]byte(readFile(tb, "manifest/licences.txt")))
+
+	return `"licences":"sha256:` + hex.EncodeToString(sum[:]) + `"`
+}
+
+func TestResults(t *testing.T) {
+	t.Parallel()
+
+	seen := map[string]bool{}
+
+	for _, row := range tsv(t, "results.tsv", 3) {
+		if row[1] != "ok" && row[1] != errorText {
+			t.Errorf("%q: want ok or error", row[0])
+		}
+
+		seen[row[1]] = true
+	}
+
+	if !seen["ok"] || !seen[errorText] {
+		t.Error("results.tsv needs lines that pass and lines that fail")
+	}
+}
+
+func TestExchangeLicences(t *testing.T) {
+	t.Parallel()
+
+	facts, _, _ := strings.Cut(readFile(t, "accept/stdin.bin"), "\n")
+	if !strings.Contains(facts, licencesKey(t)) {
+		t.Error("stdin.bin has not the hash of licences.txt")
+	}
+}
+
+func firstColumn(tb testing.TB, name string) []string {
+	tb.Helper()
+
+	body, found := strings.CutSuffix(readFile(tb, name), "\n")
+	if !found {
+		tb.Fatalf("%s has no final newline", name)
+	}
+
+	names := []string{}
+
+	for line := range strings.SplitSeq(body, "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			names = append(names, strings.Split(line, "\t")[0])
+		}
+	}
+
+	return names
+}
+
+func TestDerivedCases(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range firstColumn(t, "manifest/refuse.tsv") {
+		_, err := fs.Stat(vectors(), "manifest/refuse/"+name+".json")
+		if err != nil {
+			t.Error(err)
+		}
+	}
+
+	for _, name := range firstColumn(t, "canon/refuse.tsv") {
+		if strings.HasPrefix(name, "repeat:") {
+			if !repeatForm.MatchString(name) {
+				t.Errorf("%s: want repeat:<two hex digits>:<count>", name)
+			}
+
+			continue
+		}
+
+		_, err := fs.Stat(vectors(), "canon/refuse/"+name+".json")
+		if err != nil {
+			t.Error(err)
+		}
 	}
 }

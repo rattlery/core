@@ -12,11 +12,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DATA = HERE.parent
-MAX_CHECK_LINE = 512
+MAX_FACTS_LINE = 512
 MAX_MANIFEST = 65536
-MAX_TEXT = 200
-MAX_TREE_PACKAGES = 2048
-CANON_MAX_NUMBER = 9007199254740991
+MAX_COUNT = MAX_MANIFEST + 1
+MAX_PIN_PUBLISHER = 256
+MAX_LOCK_PINS = 2048
+MAX_LOCK = 1048576
+LICENCES = "sha256:" + hashlib.sha256((Path(__file__).resolve().parent.parent / "manifest" / "licences.txt").read_bytes()).hexdigest()
+BACKSLASH = chr(92)
 
 HARD = ["held", "quarantined", "revoked"]
 SOFT = ["advisory", "disputed", "impersonation", "pending", "stale", "yanked"]
@@ -32,9 +35,9 @@ TOP_FIELDS = ["cache_key", "deps", "description", "files", "format", "license", 
 MINIMAL = "manifest/valid/minimal.json"
 
 
-def line(evidence="key", rechecked=False, labels=(), lowest="signed", publisher="any", refuse=()):
+def line(evidence="key", rechecked=False, labels=(), lowest="signed", publisher="any", refuse=(), licences=LICENCES):
     doc = {
-        "evidence": evidence, "format": 1, "labels": list(labels), "lowest": lowest,
+        "evidence": evidence, "format": 1, "labels": list(labels), "licences": licences, "lowest": lowest,
         "publisher": publisher, "rechecked": rechecked, "refuse": list(refuse),
     }
     return json.dumps(doc, sort_keys=True, separators=(",", ":"))
@@ -109,7 +112,6 @@ def case_list():
     for code in MANIFEST_CODES:
         add("manifest-" + code.lower().replace("_", "-"), "manifest/refuse/" + chosen[code] + ".json", line(), "reject " + code, "1", "-", "the first single-fault refuse vector of manifest.md for this code")
     add("manifest-empty-input", "canon/refuse/empty.json", line(), "reject NOT_CANONICAL", "1", "-", "no bytes: canon EMPTY")
-    add("manifest-size-over-cap", "manifest/refuse/size-over-cap.json", line(), "reject MANIFEST_SIZE", "1", "-", "MAX_MANIFEST plus one byte")
     add("manifest-size-over-and-syntax", "manifest/refuse/size-over-and-syntax.json", line(), "reject MANIFEST_SIZE", "1", "-", "size is judged before syntax")
 
     add("hard-quarantined", mini, line(labels=["quarantined"]), "reject QUARANTINED", "2", "-", "")
@@ -160,10 +162,21 @@ def case_list():
         ("error-key-order", '{"format":1,' + line()[1:].replace('"format":1,', ""), "not canonical: keys out of order"),
         ("error-not-object", "[]", "not an object"),
         ("error-empty-line", "", "an empty line"),
-        ("error-line-over-cap", "x" * (MAX_CHECK_LINE + 1), "one byte over MAX_CHECK_LINE"),
+        ("error-line-over-cap", "x" * (MAX_FACTS_LINE + 1), "one byte over MAX_FACTS_LINE"),
+        ("error-licences-other", line(licences="sha256:" + "0" * 64), "a licence list hash that is not the checker's"),
+        ("error-licences-missing", line().replace(',"licences":"' + LICENCES + '"', ""), "no licences key"),
+        ("error-licences-upper", line(licences=LICENCES.upper()), "the hash form is lower case"),
+        ("error-duplicate-key", line()[:-1] + ',"format":1}', "a key twice"),
+        ("error-escape", line().replace('"key"', '"k' + BACKSLASH + 'u0065y"'), "a value spelled with an escape"),
+        ("error-format-float", line().replace('"format":1', '"format":1.0'), "1.0 is not canonical"),
+        ("error-format-zero-pad", line().replace('"format":1', '"format":01'), "a leading zero"),
+        ("error-rechecked-capital", line().replace('"rechecked":false', '"rechecked":False'), "False is not JSON"),
+        ("error-nested", line().replace('"labels":[]', '"labels":[[]]'), "a nested value"),
+        ("error-non-ascii", line().replace('"key"', '"k' + chr(0xe9) + 'y"'), "a byte outside ASCII"),
+        ("error-invalid-facts-bad-manifest", line().replace('"labels":[]', '"labels":["yanked","stale"]'), "invalid facts are an error before the manifest is looked at"),
     ]
     for cid, text, note in errors:
-        add(cid, mini, text, "error", "-", "-", note)
+        add(cid, bad if cid == "error-invalid-facts-bad-manifest" else mini, text, "error", "-", "-", note)
     return rows
 
 
@@ -184,11 +197,17 @@ def lock_text(lines, final=True):
 
 
 def generated_locks():
-    names = ["acme/p%04d" % i for i in range(MAX_TREE_PACKAGES + 1)]
+    names = ["acme/p%04d" % i for i in range(MAX_LOCK_PINS + 1)]
+    over = lock_text([FORMAT, DEFAULT] + [pin(n, "1.0.0", "ci:x") for n in names])
     return {
-        "valid/pins-at-cap.lock": lock_text([FORMAT, DEFAULT] + [pin(n, "1.0.0", "ci:x") for n in names[:MAX_TREE_PACKAGES]]),
-        "refuse/pins-over-cap.lock": lock_text([FORMAT, DEFAULT] + [pin(n, "1.0.0", "ci:x") for n in names]),
+        "valid/pins-at-cap.lock": lock_text([FORMAT, DEFAULT] + [pin(n, "1.0.0", "ci:x") for n in names[:MAX_LOCK_PINS]]),
+        "refuse/pins-over-cap.lock": over,
+        "refuse/pins-over-cap-no-final-lf.lock": over[:-1],
+        "refuse/too-large.lock": "x" * (MAX_LOCK + 1),
     }
+
+
+CI_PUBLISHER = "ci:github:123456789/987654321:.github/workflows/" + "w" * 160 + ".yml@refs/tags/v1.2.3"
 
 
 def small_locks():
@@ -197,12 +216,17 @@ def small_locks():
     f["valid/empty.lock"] = lock_text([FORMAT, DEFAULT])
     f["valid/one.lock"] = lock_text([FORMAT, DEFAULT, one])
     f["valid/two-versions.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.9.0"), pin("acme/algebra", "1.10.0"), pin("acme/algebra", "2.0.0-rc.1"), pin("acme/algebra", "2.0.0")])
+    f["valid/prerelease-order.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-2"), pin("acme/algebra", "1.0.0-10"), pin("acme/algebra", "1.0.0-a"), pin("acme/algebra", "1.0.0-a.1"), pin("acme/algebra", "1.0.0")])
     f["valid/name-order.lock"] = lock_text([FORMAT, DEFAULT, pin("acme-b/x", "1.0.0"), pin("acme/x", "1.0.0"), pin("acme/y", "0.0.1")])
     f["valid/strict-policy.lock"] = lock_text([FORMAT, "policy re-checked key advisory,yanked", one])
     f["valid/none-policy.lock"] = lock_text([FORMAT, "policy signed none -", one])
-    f["valid/publisher-at-cap.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.1.0", "k" * MAX_TEXT)])
+    f["valid/publisher-ci-long.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.1.0", CI_PUBLISHER)])
+    f["valid/publisher-at-cap.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.1.0", "k" * MAX_PIN_PUBLISHER)])
     f["refuse/empty-file.lock"] = ""
     f["refuse/no-final-lf.lock"] = lock_text([FORMAT, DEFAULT, one], final=False)
+    f["refuse/no-final-lf-bad-line-3.lock"] = lock_text([FORMAT, DEFAULT, one.replace("pkg", "dep", 1), one], final=False)
+    f["refuse/format-no-lf.lock"] = FORMAT
+    f["refuse/format-and-policy-no-lf.lock"] = lock_text([FORMAT, DEFAULT], final=False)
     f["refuse/format-only.lock"] = lock_text([FORMAT])
     f["refuse/wrong-format.lock"] = lock_text(["rattlery.dev/lock/v2", DEFAULT])
     f["refuse/crlf.lock"] = FORMAT + "\r\n" + DEFAULT + "\r\n"
@@ -222,46 +246,61 @@ def small_locks():
     digest = hash_of("manifest-acme/algebra-2.1.0")
     f["refuse/hash-upper.lock"] = lock_text([FORMAT, DEFAULT, one.replace(digest, "sha256:" + digest[7:].upper())])
     f["refuse/hash-short.lock"] = lock_text([FORMAT, DEFAULT, one.replace(digest, "sha256:abcd")])
-    f["refuse/publisher-over-cap.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.1.0", "k" * (MAX_TEXT + 1))])
+    f["refuse/publisher-over-cap.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.1.0", "k" * (MAX_PIN_PUBLISHER + 1))])
     f["refuse/publisher-non-ascii.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.1.0", "k\xe9")])
     f["refuse/names-unsorted.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/y", "1.0.0"), pin("acme/x", "1.0.0")])
     f["refuse/name-order-hyphen.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/x", "1.0.0"), pin("acme-b/x", "1.0.0")])
     f["refuse/versions-unsorted.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.10.0"), pin("acme/algebra", "1.9.0")])
     f["refuse/prerelease-after-release.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "2.0.0"), pin("acme/algebra", "2.0.0-rc.1")])
+    f["refuse/prerelease-numeric-text.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-10"), pin("acme/algebra", "1.0.0-2")])
+    f["refuse/prerelease-text-numeric.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-a"), pin("acme/algebra", "1.0.0-10")])
+    f["refuse/prerelease-longer-first.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-a.1"), pin("acme/algebra", "1.0.0-a")])
     f["refuse/pin-repeated.lock"] = lock_text([FORMAT, DEFAULT, one, one])
     f["refuse/pin-repeated-other-publisher.lock"] = lock_text([FORMAT, DEFAULT, one, one.replace("key:77b2", "ci:x")])
     return f
 
 
 LOCK_FAULT_LINE = {
-    "empty-file": 1, "no-final-lf": 3, "format-only": 2, "wrong-format": 1, "crlf": 1, "bad-policy": 2,
+    "empty-file": 1, "no-final-lf": 3, "no-final-lf-bad-line-3": 3, "format-no-lf": 1, "format-and-policy-no-lf": 2,
+    "format-only": 2, "wrong-format": 1, "crlf": 1, "bad-policy": 2,
     "policy-trailing-space": 2, "unknown-keyword": 3, "missing-publisher": 3, "extra-field": 3, "double-space": 3,
     "tab": 3, "blank-line": 3, "trailing-blank-line": 4, "name-capital": 3, "name-no-slash": 3,
     "version-leading-zero": 3, "version-build": 3, "hash-upper": 3, "hash-short": 3, "publisher-over-cap": 3,
     "publisher-non-ascii": 3, "names-unsorted": 4, "name-order-hyphen": 4, "versions-unsorted": 4,
-    "prerelease-after-release": 4, "pin-repeated": 4, "pin-repeated-other-publisher": 4, "pins-over-cap": MAX_TREE_PACKAGES + 3,
+    "prerelease-after-release": 4, "prerelease-numeric-text": 4, "prerelease-text-numeric": 4, "prerelease-longer-first": 4,
+    "pin-repeated": 4, "pin-repeated-other-publisher": 4,
+    "pins-over-cap": MAX_LOCK_PINS + 3, "pins-over-cap-no-final-lf": MAX_LOCK_PINS + 3, "too-large": 1,
 }
 LOCK_NOTES = {
-    "empty-file": "no bytes: the format line is missing", "no-final-lf": "the last line has no line feed",
-    "format-only": "the policy line is missing", "wrong-format": "another format number",
+    "empty-file": "no bytes: the format line is missing", "no-final-lf": "the last line has no line feed and nothing else is wrong",
+    "no-final-lf-bad-line-3": "an earlier fault wins over the missing line feed: line 3 is bad and the file ends without one",
+    "format-no-lf": "only the format line and no line feed: the missing line feed is the fault, not the missing policy line",
+    "format-and-policy-no-lf": "both lines and no line feed: the last line is the policy line",
+    "format-only": "the policy line is missing, so the fault is the next line", "wrong-format": "another format number",
     "crlf": "a carriage return", "bad-policy": "ParsePolicy refuses the line",
     "policy-trailing-space": "a space at the end of the policy line", "unknown-keyword": "a line that does not start with pkg",
     "missing-publisher": "four fields", "extra-field": "six fields", "double-space": "two spaces between fields",
     "tab": "a tab between fields", "blank-line": "an empty line", "trailing-blank-line": "an empty line at the end",
     "name-capital": "ParseName refuses it", "name-no-slash": "ParseName refuses it",
-    "version-leading-zero": "the version rule of manifest.md", "version-build": "build metadata is not allowed",
+    "version-leading-zero": "ValidVersion refuses it", "version-build": "build metadata is not allowed",
     "hash-upper": "the hash form of manifest.md", "hash-short": "fewer than 64 digits",
-    "publisher-over-cap": "MAX_TEXT plus one byte", "publisher-non-ascii": "not printable ASCII",
+    "publisher-over-cap": "MAX_PIN_PUBLISHER plus one byte", "publisher-non-ascii": "not printable ASCII",
     "names-unsorted": "names must ascend", "name-order-hyphen": "ascending by the whole name text, slash included",
     "versions-unsorted": "1.10.0 is above 1.9.0 by number", "prerelease-after-release": "a pre-release is below its release",
+    "prerelease-numeric-text": "1.0.0-10 is above 1.0.0-2: numeric parts compare as numbers",
+    "prerelease-text-numeric": "a numeric part is below a text part", "prerelease-longer-first": "the shorter list is below the longer",
     "pin-repeated": "one name and version twice", "pin-repeated-other-publisher": "the same pair with another publisher",
-    "pins-over-cap": "MAX_TREE_PACKAGES plus one pins: the fault is the first pin over",
+    "pins-over-cap": "MAX_LOCK_PINS plus one pins: the fault is the first pin over",
+    "pins-over-cap-no-final-lf": "the same, with no final line feed: the first pin over is also the last line",
+    "too-large": "MAX_LOCK plus one bytes: a fault of line 1 before anything is read",
 }
 LOCK_VALID_NOTES = {
     "empty": "no pins", "one": "one pin", "two-versions": "one name at four versions: numbers, then a pre-release below its release",
+    "prerelease-order": "1.0.0-2, 1.0.0-10, 1.0.0-a, 1.0.0-a.1, then the release",
     "name-order": "acme-b/x sorts before acme/x", "strict-policy": "a policy line that is not the default",
-    "none-policy": "the policy that a merge of key and ci gives", "publisher-at-cap": "a publisher of MAX_TEXT bytes",
-    "pins-at-cap": "MAX_TREE_PACKAGES pins",
+    "none-policy": "the policy that a merge of key and ci gives", "publisher-at-cap": "a publisher of MAX_PIN_PUBLISHER bytes",
+    "publisher-ci-long": "a long CI publisher with a 160-byte workflow file name",
+    "pins-at-cap": "MAX_LOCK_PINS pins",
 }
 
 
@@ -337,7 +376,16 @@ def frame_rows():
     add("frame-empty-object", stdin_of(line(), b"{}"), "reject MISSING_FIELD", "a two-byte manifest")
     add("frame-minimal", stdin_of(line(), mini), "accept signed key", "a whole manifest")
     add("frame-zero-length", stdin_of(line(), b""), "reject NOT_CANONICAL", "length 0 and nothing after it")
-    add("frame-size-over-cap", stdin_of(line(), b" " * (MAX_MANIFEST + 1)), "reject MANIFEST_SIZE", "MAX_MANIFEST plus one bytes")
+    add("frame-size-at-cap", stdin_of(line(), b" " * MAX_MANIFEST), "reject NOT_CANONICAL", "MAX_MANIFEST bytes that are no manifest: the size is fine, the syntax is not")
+    add("frame-size-over-cap", stdin_of(line(), b" " * MAX_COUNT), "reject MANIFEST_SIZE", "MAX_MANIFEST plus one bytes, the most a caller sends")
+    add("frame-count-over-max", stdin_of(line(), b" " * (MAX_COUNT + 1)), "error", "a count above MAX_MANIFEST plus one")
+    add("frame-count-short-body", f + b"\n" + str(MAX_COUNT).encode() + b"\n" + b" " * MAX_MANIFEST, "error", "count MAX_MANIFEST plus one with one byte fewer")
+    add("frame-count-max-number-empty-body", f + b"\n9007199254740991\n", "error", "the largest count canon allows and no body: never read or allocated")
+    add("frame-count-6-digits", f + b"\n100000\n{}", "error", "six digits")
+    add("frame-lf-in-manifest", stdin_of(line(), b"{}\n"), "reject NOT_CANONICAL", "a line feed inside the counted bytes")
+    add("frame-cr-in-manifest", stdin_of(line(), b"{}\r"), "reject NOT_CANONICAL", "a carriage return inside the counted bytes")
+    add("frame-nul-in-manifest", stdin_of(line(), b"{}\x00"), "reject NOT_CANONICAL", "a NUL inside the counted bytes")
+    add("frame-invalid-utf8", stdin_of(line(), b"\xff\xfe"), "reject NOT_CANONICAL", "bytes that are not UTF-8")
     add("frame-empty-stdin", b"", "error", "no bytes")
     add("frame-facts-only", f + b"\n", "error", "no length line")
     add("frame-no-lf-after-facts", f + b"2\n{}", "error", "the facts line runs into the length")
@@ -352,13 +400,13 @@ def frame_rows():
     add("frame-length-space", f + b"\n 2\n{}", "error", "a space")
     add("frame-length-hex", f + b"\n0x2\n{}", "error", "not decimal")
     add("frame-length-unit", f + b"\n2b\n{}", "error", "a letter")
-    add("frame-length-over-max-number", f + b"\n9007199254740992\n{}", "error", "above canon.MaxNumber")
-    add("frame-length-17-digits", f + b"\n10000000000000000\n{}", "error", "17 digits")
     add("frame-length-short", f + b"\n3\n{}", "error", "one byte fewer than stated")
     add("frame-length-long", f + b"\n1\n{}", "error", "one byte more than stated")
     add("frame-trailing-lf", f + b"\n2\n{}\n", "error", "a line feed after the manifest")
     add("frame-trailing-byte", f + b"\n2\n{}x", "error", "nothing may follow the manifest")
-    add("frame-facts-over-cap", b"x" * (MAX_CHECK_LINE + 1) + b"\n2\n{}", "error", "the facts line is over MAX_CHECK_LINE")
+    add("frame-facts-at-cap", b"x" * MAX_FACTS_LINE + b"\n2\n{}", "error", "a line of exactly MAX_FACTS_LINE bytes that is no facts line")
+    add("frame-facts-over-cap", b"x" * (MAX_FACTS_LINE + 1) + b"\n2\n{}", "error", "one byte over MAX_FACTS_LINE: the checker stops reading there")
+    add("frame-licences-other", stdin_of(line(licences="sha256:" + "0" * 64), b"{}"), "error", "a licence list hash that is not the checker's")
     add("frame-facts-as-manifest", stdin_of(line(), f), "reject UNKNOWN_FIELD", "the facts bytes sent as a manifest: canonical, an object, format 1, then a field format 1 does not have")
     return rows
 
@@ -380,6 +428,10 @@ def write_all():
               "written by hand from the policy line grammar of spec/accept.md; derive.py parses each line again",
               "the line with a line feed written as backslash n, ok when ParsePolicy takes it and String gives the same line back or error, note",
               [(t, "ok", n) for t, n in POLICY_OK] + [(t.replace("\n", "\\n"), "error", n) for t, n in POLICY_ERR])
+    write_tsv(HERE / "results.tsv",
+              "written by hand from the output grammar of spec/accept.md; derive.py parses each line again",
+              "the line with a line feed written as backslash n and a carriage return as backslash r, ok when ParseResult takes it and String gives the same line back or error, note",
+              [(t, "ok", n) for t, n in RESULT_OK] + [(escape(t), "error", n) for t, n in RESULT_ERR])
     write_tsv(HERE / "merge.tsv",
               "worked out by hand from the merge table of spec/accept.md: the higher tier, the stricter kind, the union of the lists; derive.py computes each row again in both orders",
               "policy line a, policy line b, the policy line Merge gives, note", merge_rows())
@@ -417,7 +469,7 @@ def manifest_code(path):
 
 
 def parse_facts(text):
-    if len(text.encode()) > MAX_CHECK_LINE:
+    if len(text.encode()) > MAX_FACTS_LINE:
         return None
     try:
         doc = json.loads(text)
@@ -425,10 +477,12 @@ def parse_facts(text):
         return None
     if json.dumps(doc, sort_keys=True, separators=(",", ":")) != text:
         return None
-    keys = ["evidence", "format", "labels", "lowest", "publisher", "rechecked", "refuse"]
+    keys = ["evidence", "format", "labels", "licences", "lowest", "publisher", "rechecked", "refuse"]
     if not isinstance(doc, dict) or sorted(doc) != keys:
         return None
     if type(doc["format"]) is not int or doc["format"] != 1 or type(doc["rechecked"]) is not bool:
+        return None
+    if doc["licences"] != LICENCES:
         return None
     if doc["evidence"] not in EVIDENCE or doc["lowest"] not in TIERS or doc["publisher"] not in KINDS:
         return None
@@ -476,10 +530,10 @@ def run(facts_text, data, path=""):
 
 def frame_result(data):
     first, sep, rest = data.partition(b"\n")
-    if not sep or len(first) > MAX_CHECK_LINE:
+    if not sep or len(first) > MAX_FACTS_LINE:
         return "error"
     second, sep, body = rest.partition(b"\n")
-    if not sep or not re.fullmatch(rb"0|[1-9][0-9]*", second) or len(second) > 16 or int(second) > CANON_MAX_NUMBER:
+    if not sep or not re.fullmatch(rb"0|[1-9][0-9]{0,4}", second) or int(second) > MAX_COUNT:
         return "error"
     if int(second) != len(body):
         return "error"
@@ -502,8 +556,105 @@ def check_cases():
             got = evaluate(code, doc["evidence"], doc["rechecked"], doc["labels"], doc["lowest"], doc["publisher"], doc["refuse"])
         assert got == want, (cid, got, want)
     longest = [r for r in rows if r[0] == "order-all-but-1"][0]
-    assert max(len(r[2]) for r in rows if r[3] != "error") == len(longest[2]) < MAX_CHECK_LINE
+    assert max(len(r[2]) for r in rows if r[3] != "error") == len(longest[2]) < MAX_FACTS_LINE
     print("cases", len(rows), "longest legal line", len(longest[2]))
+
+
+ACCEPT_CODES = [
+    "QUARANTINED", "REVOKED", "HELD", "UNSIGNED", "PUBLISHER_KIND", "TIER_TOO_LOW",
+    "ADVISORY", "DISPUTED", "IMPERSONATION", "PENDING", "STALE", "YANKED",
+]
+RESULT_OK = [
+    ("accept signed key", "the shortest accept"),
+    ("accept re-checked ci", "tier and evidence"),
+    ("accept signed key warn yanked", "one warning"),
+    ("accept signed key warn advisory,disputed,impersonation,pending,stale,yanked", "all six soft labels"),
+    ("reject UNSIGNED", "a code of accept"),
+    ("reject NOT_CANONICAL", "a code of manifest"),
+]
+RESULT_ERR = [
+    ("", "an empty line"),
+    ("accept signed key\n", "a line feed is no part of the line"),
+    ("accept signed key\r", "a carriage return"),
+    ("accept signed key ", "a space at the end"),
+    ("accept  signed key", "two spaces"),
+    ("Accept signed key", "the word is lower case"),
+    ("accept signed", "no evidence"),
+    ("accept signed none", "the evidence none is never accepted"),
+    ("accept signed other", "no such evidence"),
+    ("accept rechecked key", "the tier is re-checked, with a hyphen"),
+    ("accept expert key", "no such tier"),
+    ("accept signed key warn", "a bare warn"),
+    ("accept signed key warn ", "an empty list"),
+    ("accept signed key warn held", "a hard label cannot be a warning"),
+    ("accept signed key warn yanked,advisory", "labels out of bytewise order"),
+    ("accept signed key warn yanked,yanked", "a label twice"),
+    ("accept signed key warn sticky", "no such label"),
+    ("accept signed key warn yanked,", "an empty label"),
+    ("accept signed key warn YANKED", "labels are lower case"),
+    ("accept signed key warn yanked extra", "a word after the list"),
+    ("accept signed key extra", "a word that is not warn"),
+    ("reject", "no code"),
+    ("reject FOO", "a code that is in neither list"),
+    ("reject unsigned", "codes are upper case"),
+    ("reject UNSIGNED extra", "a word after the code"),
+    ("reject UNSIGNED ", "a space at the end"),
+    ("reject yanked", "a label is no code"),
+    ("allow signed key", "no such word"),
+]
+
+
+def parse_result(text):
+    parts = text.split(" ")
+    if parts[0] == "reject":
+        return len(parts) == 2 and parts[1] in MANIFEST_CODES + ACCEPT_CODES
+    if parts[0] != "accept" or len(parts) not in (3, 5) or parts[1] not in TIERS or parts[2] not in ("ci", "key"):
+        return False
+    if len(parts) == 3:
+        return True
+    labels = parts[4].split(",")
+    return parts[3] == "warn" and all(l in SOFT for l in labels) and labels == sorted(set(labels))
+
+
+def escape(text):
+    return text.replace("\n", BACKSLASH + "n").replace("\r", BACKSLASH + "r")
+
+
+def unescape(text):
+    return text.replace(BACKSLASH + "n", "\n").replace(BACKSLASH + "r", "\r")
+
+
+def check_results():
+    for text, want, _ in read_tsv("accept/results.tsv"):
+        assert parse_result(unescape(text)) == (want == "ok"), text
+    for row in read_tsv("accept/cases.tsv"):
+        if row[3] != "error":
+            assert parse_result(row[3]), row[3]
+    print("results ok")
+
+
+def check_derived():
+    count = 0
+    for name, code, _, _ in refuse_rows():
+        assert (DATA / "manifest" / "refuse" / (name + ".json")).exists(), name
+        size = (DATA / "manifest" / "refuse" / (name + ".json")).stat().st_size
+        assert (code == "MANIFEST_SIZE") == (size > MAX_MANIFEST), name
+        count += 1
+    for row in (DATA / "canon" / "refuse.tsv").read_text().split("\n"):
+        if not row or row.startswith("#"):
+            continue
+        name, code = row.split("\t")[:2]
+        if name.startswith("repeat:"):
+            _, byte, number = name.split(":")
+            assert len(byte) == 2 and int(number) > 0, name
+            size = int(number)
+        else:
+            path = DATA / "canon" / "refuse" / (name + ".json")
+            assert path.exists(), name
+            size = path.stat().st_size
+        count += 1
+        assert size >= 0
+    print("derived cases", count)
 
 
 def check_frames():
@@ -561,42 +712,60 @@ def version_key(v):
 
 
 def lock_fault(data):
-    if not data:
+    if len(data) > MAX_LOCK:
         return 1
     lines = data.split(b"\n")
-    ends = data.endswith(b"\n")
-    body = lines[:-1] if ends else lines
-    for n, raw in enumerate(body, 1):
+    unterminated = lines[-1] != b""
+    if not unterminated:
+        lines = lines[:-1]
+    fault = lock_content_fault(lines)
+    if fault:
+        return fault
+    if unterminated:
+        return len(lines)
+    if len(lines) < 2:
+        return len(lines) + 1
+    return 0
+
+
+def lock_content_fault(lines):
+    prev = None
+    for n, raw in enumerate(lines, 1):
         if b"\r" in raw:
             return n
-    if not ends:
-        return len(lines)
-    text = [b.decode("utf-8", "replace") for b in body]
-    if text[0] != "rattlery.dev/lock/v1":
-        return 1
-    if len(text) < 2 or parse_policy(text[1]) is None:
-        return 2
-    prev = None
-    for n, t in enumerate(text[2:], 3):
-        if n - 2 > MAX_TREE_PACKAGES:
-            return n
-        f = t.split(" ")
-        if len(f) != 5 or f[0] != "pkg":
-            return n
-        name, version, digest, pub = f[1:]
-        if not NAME.fullmatch(name) or len(name.split("/")[0]) > 39 or len(name.split("/")[1]) > 64:
-            return n
-        if not VERSION.fullmatch(version) or len(version) > 64:
-            return n
-        if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-            return n
-        if not pub or len(pub) > MAX_TEXT or not all(0x21 <= ord(c) <= 0x7E for c in pub):
-            return n
-        key = (name.encode(), version_key(version))
-        if prev is not None and not prev < key:
-            return n
-        prev = key
+        text = raw.decode("utf-8", "replace")
+        if n == 1:
+            if text != "rattlery.dev/lock/v1":
+                return n
+        elif n == 2:
+            if parse_policy(text) is None:
+                return n
+        else:
+            key = pin_fault(text, n)
+            if isinstance(key, int):
+                return key
+            if prev is not None and not prev < key:
+                return n
+            prev = key
     return 0
+
+
+def pin_fault(text, n):
+    if n - 2 > MAX_LOCK_PINS:
+        return n
+    f = text.split(" ")
+    if len(f) != 5 or f[0] != "pkg":
+        return n
+    name, version, digest, pub = f[1:]
+    if not NAME.fullmatch(name) or len(name.split("/")[0]) > 39 or len(name.split("/")[1]) > 64:
+        return n
+    if not VERSION.fullmatch(version) or len(version) > 64:
+        return n
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        return n
+    if not pub or len(pub) > MAX_PIN_PUBLISHER or not all(0x21 <= ord(c) <= 0x7E for c in pub):
+        return n
+    return (name.encode(), version_key(version))
 
 
 def check_locks():
@@ -628,6 +797,8 @@ if __name__ == "__main__":
     check_cases()
     check_frames()
     check_policy_and_merge()
+    check_results()
+    check_derived()
     check_exchange()
     check_generated()
     check_locks()
