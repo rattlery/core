@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/rattlery/core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/core/ci.yml?branch=main&style=flat&label=CI"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
-  <a href="https://rattlery.com"><img alt="rattlery.com" src="https://img.shields.io/badge/rattlery.com-open-15231D?style=flat"></a>
+  <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
 core holds every format and rule that more than one Rattlery program must agree on. Each one has a written contract in `spec/`, golden vectors in `testdata/` and a Go package that passes them. The contract wins over the code.
@@ -21,6 +21,6 @@ go get github.com/rattlery/core
 make gate
 ```
 
-[Docs](https://rattlery.com/install) · [Why Rattlery](https://rattlery.com/why) · [Security policy](.github/SECURITY.md)
+[Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
 Licensed under Apache-2.0.
