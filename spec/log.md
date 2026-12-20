@@ -206,9 +206,9 @@ hub
 | label | name or owner, optional version, label (yanked, disputed, impersonation), op (set, clear), reason, ref |
 | withdraw | name, version, roles |
 | quarantine | name and version, or owner alone. reason, ref, blocks |
-| advisory | name or product, versions, ref |
+| advisory | name or product, versions, ref. Optional hashes, on a product chain only |
 | release | product, version, commit, checksums |
-| order | op (freeze, thaw, clear, takedown), reason, ref. since for freeze, from and to for clear, tags for takedown |
+| order | op (freeze, thaw, clear), reason, ref. since for freeze, from and to for clear |
 | seal | size, at, heads. Optional before |
 
 Closed values and units:
@@ -218,9 +218,8 @@ Closed values and units:
 - ref is an https:// address of at most MAX_TEXT bytes from `a-z A-Z 0-9 . _ ~ / : - % # ? = &`.
 - manifest, checksums, heads and target are hashes. blocks is at most MAX_BLOCKS file hashes, ascending, and is empty unless the reason is privacy, legal, malware or illegal. A quarantine always has blocks, an empty list when it blocks nothing. A quarantine of a whole owner has none.
 - There are no cosigners and no cites fields, and no also list in a wrapper. Nothing reads them, and a field that is not in the table is bad_entry. A recheck names a name or a product and never both.
-- tags is 1 to MAX_LISTED login tags, each a hash, ascending and distinct. It is present for exactly the op takedown. A takedown is of class other: the quarantines that the hub logs under it are the stops.
 - of is add, recover, unhold, rule, revoke, withdraw or quarantine. from, since, and from and to of a clear are log indexes. A range holds from and not to. size of a seal is a tree size, and before is the log index of the seal before it, absent on the first seal. time, at and carried are seconds.
-- roles is output, proof or both, ascending. job is 32 lowercase hex digits. builder is 1 to 64 bytes of a-z 0-9 and the hyphen. commit is 40 or 64 lowercase hex digits. versions is 1 to MAX_LISTED manifest versions.
+- roles is output, proof or both, ascending. job is 32 lowercase hex digits. builder is 1 to 64 bytes of a-z 0-9 and the hyphen. commit is 40 or 64 lowercase hex digits. versions is 1 to MAX_LISTED manifest versions. hashes is 1 to MAX_LISTED checksums hashes, ascending and distinct, and only an advisory of a product may carry it: it names the releases by their checksums when a version does not.
 - label is yanked, disputed or impersonation. reason and ref are required on a label.
 
 The largest entry of each kind is `entry/<kind>.largest.json`, built with every field at its longest. The largest of all is an advisory with MAX_LISTED versions of MAX_VERSION bytes, and MAX_ENTRY is above it.
@@ -258,7 +257,7 @@ The wrapper is canonical JSON of at most MAX_STATEMENT bytes without a bundle. T
 
 - key is a key id. sig is the base64 of a hybrid signature of 3373 bytes. ParseStatement refuses a key without a sig, a sig without a key, an also field, and an unsigned statement of any other kind.
 - Every signature is over the canonical bytes of the statement value, under the statement context of hybrid. A bundle binds the SHA-256 of the same bytes.
-- The value holds expires, format, kind, the fields of that kind which the asker decides, and pub. pub is the base64 of a public key and is present for exactly: owner with a key, key add and recover, bind add whose publisher is a key form, and recheck. For a recheck, pub is the job key and is compared with the wrapper's key. A recheck also carries toolchain, a hash, and files, an object from role name to hash. Neither is in the entry.
+- The value holds expires, format, kind, the fields of that kind which the asker decides, and pub. pub is the base64 of a public key and is present for exactly: owner with a key, key add and recover, bind add whose publisher is a key form, and recheck. For a recheck of a product chain, manifest is the checksums hash of the release named by product and version. For any recheck, pub is the job key and is compared with the wrapper's key. A recheck also carries toolchain, a hash, and files, an object from role name to hash. Neither is in the entry.
 - Verify checks every signature with the key table of the caller and records the role of the wrapper's key. A signature that does not verify, or a key the table does not know, is bad_statement.
 - Entry gives by as follows. A wrapper with a bundle gives the publisher string of the CI identity. An unsigned wrapper gives login: and tag. An owner statement with a key, and a recovery, give login: and tag. A login registers and recovers at once, with no wait, and that is the only recovery. Anything else gives the prefix of the key's role (key for an account key, operator, release, job) and the wrapper's key id.
 - evidence is the Hash of the canonical statement value inside the wrapper.
@@ -473,7 +472,7 @@ The rows this contract owns. constants.tsv holds the same rows, with durations i
 | MAX_RECEIPT | 77824 | Bytes of a receipt |
 | MAX_BUCKET | 16 | Chains in a bucket file of the map of heads |
 
-It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSION of manifest. The largest entry of the vectors is 1847 bytes and the largest wrapper without a bundle 7782, as sizes.tsv says, and both are below their caps.
+It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSION of manifest. The largest entry of the vectors is 1709 bytes and the largest wrapper without a bundle 7782, as sizes.tsv says, and both are below their caps.
 
 ## Must be refused and must pass
 
@@ -483,7 +482,6 @@ It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSI
 | A seal whose time is below at minus WITNESS_SKEW, and one at exactly that edge | witness/seal-time-below-at, pass-seal-time-at-skew |
 | A cosignature time above 2^53 - 1, and one at that bound | note.tsv: refuse-cosig-time-over-53-bits, cosig-time-53-bits |
 | A receipt over MAX_RECEIPT | receipt.tsv: refuse-over-cap |
-| A takedown with no tags, empty, out of order, repeated, too many, or with since, and tags on a freeze | entry/refuse.tsv: the takedown rows and freeze-with-tags |
 | A host reading below Newest by more than WITNESS_SKEW, by exactly it, and below the floor | clock.tsv: the host rows |
 | A seal right after a seal with the same size, or whose before is wrong | witness/seal-after-seal-same-size, seal-before-wrong |
 | A first seal with evidence or a before | witness/seal-first-with-evidence, seal-before-on-first |
@@ -513,8 +511,8 @@ It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSI
 ## Decided here
 
 - A tile has width 256 and an entry bundle holds 256 entries. A proof has no length cap of its own beyond MAX_PROOF: it must be consumed exactly.
-- The entry kinds are frozen once public, so order has the op takedown with tags, and nothing is reserved: cosigners, cites and the also list are gone, since nothing reads them.
-- A takedown is of class other, and a cancel of a revoke, a withdraw or a quarantine is carried like a stop. This amends the keep class of decision 173, which has no class here.
+- The entry kinds are frozen once public, so nothing is reserved: cosigners, cites and the also list are gone, since nothing reads them.
+- A cancel of a revoke, a withdraw or a quarantine is carried like a stop. This amends the keep class of decision 173, which has no class here.
 - A recovery needs the Role of a key from a table, so Statement has Verify and Role, and Resume takes the status role bytes.
 - A note is at most MAX_NOTE bytes, and every line and name has its own cap.
 - The first seal has size 0, at 0 and no evidence.

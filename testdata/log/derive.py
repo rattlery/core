@@ -336,6 +336,8 @@ def entry(kind, by, **fields):
     return e
 
 
+ADVP = entry("advisory", BY["operator"], product="rtly", versions=["1.2.0"], hashes=sorted([H(b"sums one"), H(b"sums two")]), ref=REF, prev=PREV)
+
 EXAMPLES = {
     "owner": entry("owner", BY["login"], owner="acme", key=A1.id),
     "key": entry("key", BY["key"], owner="acme", op="add", key=A2.id, prev=PREV),
@@ -355,7 +357,6 @@ EXAMPLES = {
 del EXAMPLES["seal"]["evidence"]
 
 
-TAKEDOWN = entry("order", BY["operator"], op="takedown", tags=sorted([H(b"tag one"), H(b"tag two")]), reason="report of illegal content", ref=REF)
 
 
 def chain_of(e):
@@ -496,7 +497,7 @@ def largest(kind):
         "quarantine": (BY["operator"], dict(name=LONG_NAME, version=LONG_VERSION, reason=TEXT, ref=LONG_REF, blocks=[H(bytes([i])) for i in range(3)], prev=PREV)),
         "advisory": (BY["operator"], dict(name=LONG_NAME, versions=[LONG_VERSION[:-1] + str(i % 10) if i < 10 else LONG_VERSION[:-2] + str(i) for i in range(16)], ref=LONG_REF, prev=PREV)),
         "release": (BY["release"], dict(product="toolchain", version=LONG_VERSION, commit="f" * 64, checksums=H(b"sums"), prev=PREV)),
-        "order": (BY["operator"], dict(op="takedown", tags=sorted(H(bytes([i])) for i in range(C["MAX_LISTED"])), reason=TEXT, ref=LONG_REF)),
+        "order": (BY["operator"], dict(op="clear", **{"from": BIG - 1, "to": BIG}, reason=TEXT, ref=LONG_REF)),
         "seal": ("hub", dict(size=BIG, at=BIG, before=BIG - 1, heads=H(b"heads"))),
     }[kind]
     top.update(extra[1])
@@ -583,9 +584,8 @@ def build_entries():
     for kind in KINDS:
         emit("entry/" + kind + ".json", cj(EXAMPLES[kind]))
         emit("entry/" + kind + ".largest.json", cj(largest(kind)))
-    emit("entry/order-takedown.json", cj(TAKEDOWN))
+    emit("entry/advisory-product.json", cj(ADVP))
     emit("entry/recheck-product.json", cj(entry("recheck", BY["job"], product="rtly", version="1.2.0", manifest=MANI, result="match", job=JOBID, builder="builder-a", prev=PREV)))
-    emit("entry/order-clear.largest.json", cj(entry("order", BY["operator"], op="clear", **{"from": BIG - 1, "to": BIG}, reason=TEXT, ref=LONG_REF) | {"time": BIG, "evidence": EVID}))
     tsv("by.tsv", "spec/log.md, section Entry: one by string of each form", ["form", "by"], [(f, BY[f]) for f in ("key", "ci", "operator", "release", "job", "login", "hub")])
     rows = []
     cases = [
@@ -607,7 +607,6 @@ def build_entries():
         ("stop", EXAMPLES["advisory"]),
         ("stop", EXAMPLES["order"]),
         ("other", EXAMPLES["order"] | dict(op="thaw")),
-        ("other", TAKEDOWN),
         ("other", EXAMPLES["recheck"]),
         ("other", EXAMPLES["release"]),
         ("other", EXAMPLES["seal"]),
@@ -625,7 +624,7 @@ def build_entries():
             raise SystemExit("class model disagrees with the table: " + cls + " " + cj(e).decode())
         rows.append((cls, cj(e).decode()))
     carry = [("yes", cj(e).decode()) if carryable(e) else ("no", cj(e).decode()) for _, e in cases]
-    for want, e in (("yes", EXAMPLES["cancel"] | dict(of="revoke")), ("yes", EXAMPLES["cancel"] | dict(of="withdraw")), ("yes", EXAMPLES["cancel"] | dict(of="quarantine")), ("yes", EXAMPLES["quarantine"]), ("no", EXAMPLES["publish"]), ("no", EXAMPLES["label"] | dict(op="clear")), ("no", TAKEDOWN)):
+    for want, e in (("yes", EXAMPLES["cancel"] | dict(of="revoke")), ("yes", EXAMPLES["cancel"] | dict(of="withdraw")), ("yes", EXAMPLES["cancel"] | dict(of="quarantine")), ("yes", EXAMPLES["quarantine"]), ("no", EXAMPLES["publish"]), ("no", EXAMPLES["label"] | dict(op="clear"))):
         assert ("yes" if carryable(e) else "no") == want, cj(e)
         carry.append((want, cj(e).decode()))
     tsv("carry.tsv", "spec/log.md, section Classes: whether carried may stand on the entry. A stop and a cancel of a revoke, a withdraw or a quarantine may carry", ["carryable", "entry"], carry)
@@ -1492,13 +1491,6 @@ def build_refusals():
         ("cites-on-label", text(ex["label"] | dict(cites=HASH2))),
         ("recheck-name-and-product", text(ex["recheck"] | dict(product="rtly"))),
         ("carried-on-non-stop", text(ex["publish"] | dict(carried=NOW - 5))),
-        ("takedown-no-tags", text({k: v for k, v in TAKEDOWN.items() if k != "tags"})),
-        ("takedown-empty-tags", text(TAKEDOWN | dict(tags=[]))),
-        ("takedown-tags-out-of-order", text(TAKEDOWN | dict(tags=TAKEDOWN["tags"][::-1]))),
-        ("takedown-tag-twice", text(TAKEDOWN | dict(tags=[TAKEDOWN["tags"][0]] * 2))),
-        ("takedown-too-many-tags", text(TAKEDOWN | dict(tags=sorted(H(bytes([i])) for i in range(C["MAX_LISTED"] + 1))))),
-        ("takedown-since", text(TAKEDOWN | dict(since=5))),
-        ("freeze-with-tags", text(ex["order"] | dict(tags=TAKEDOWN["tags"]))),
         ("workflow-outside-dir", text(ex["publish"] | dict(by=ci_by(".github/other/r.yml")))),
         ("workflow-bad-extension", text(ex["publish"] | dict(by=ci_by(".github/workflows/r.txt")))),
         ("workflow-subdirectory", text(ex["publish"] | dict(by=ci_by(".github/workflows/a/r.yml")))),
@@ -1507,6 +1499,12 @@ def build_refusals():
         ("workflow-over-cap", text(ex["publish"] | dict(by=ci_by(".github/workflows/" + "a" * (C["MAX_TEXT"] - 21) + ".yml")))),
         ("blocks-with-secret", text(ex["quarantine"] | dict(reason="secret"))),
         ("too-many-blocks", text(ex["quarantine"] | dict(blocks=sorted(H(bytes([i])) for i in range(4))))),
+        ("hashes-on-name", text(ex["advisory"] | dict(hashes=[H(b"sums one")]))),
+        ("hashes-empty", text(ADVP | dict(hashes=[]))),
+        ("hashes-out-of-order", text(ADVP | dict(hashes=ADVP["hashes"][::-1]))),
+        ("hashes-twice", text(ADVP | dict(hashes=[ADVP["hashes"][0]] * 2))),
+        ("hashes-too-many", text(ADVP | dict(hashes=sorted(H(bytes([i])) for i in range(17))))),
+        ("hashes-not-hash", text(ADVP | dict(hashes=["abc"]))),
         ("too-many-versions", text(ex["advisory"] | dict(versions=["1.0." + str(i) for i in range(17)]))),
         ("number-too-big", text(ex["publish"] | dict(time=2**53))),
         ("not-canonical-order", '{"format":1,"by":"hub"}'),
