@@ -45,7 +45,7 @@ The words are separated by one space each. `1` is the format number of the key f
 
 ## Signing
 
-The signed bytes are the message representative M'. The context is a byte string of at most 255 bytes. In Go the six contexts below are the only values the API takes.
+The signed bytes are the message representative M'. The context is a byte string of at most 255 bytes, the label bytes. The Go API takes a Context, which is one of the six contexts below and maps to its label bytes.
 
 ```text
 M' = Prefix || Label || len(ctx) || ctx || SHA-512(message)
@@ -58,7 +58,7 @@ M' = Prefix || Label || len(ctx) || ctx || SHA-512(message)
 - The signature is the ML-DSA half followed by the Ed25519 half.
 - The ML-DSA half may be hedged or deterministic. Both verify. Production signers use the hedged form. The Ed25519 half is always deterministic.
 
-A Signer signs a digest. SignDigest(context, digest) builds M' from the 64-byte digest and signs it, so the key process never sees a message.
+A Signer signs a digest. SignDigest(context, digest) builds M' from the label bytes of the Context and the 64-byte digest and signs it, so a signing service behind a Signer never sees a message. A Signer implemented outside this package must itself refuse a Context other than the six with `bad_context`, since Sign cannot check that for it after the call. Sign checks the Context before it calls the Signer, so a Signer called by Sign never sees a value outside the six.
 
 ```go
 type Signer interface {
@@ -129,11 +129,11 @@ Rattlery uses only these six contexts. A signature made under one fails under an
 | Context | Used by | Over |
 | --- | --- | --- |
 | `rattlery.dev/statement/v1` | Publisher, account, operator, release and job keys | A statement |
-| `rattlery.dev/checkpoint/v1` | Hub key | A log checkpoint |
+| `rattlery.dev/checkpoint/v1` | Server key | A log checkpoint |
 | `rattlery.dev/cosignature/v1` | The witness key | A cosignature |
-| `rattlery.dev/tuf/v1` | Root keys, hub key | TUF metadata. For the hub key, a role file that the key process builds itself from fixed fields, never a digest handed to it |
-| `rattlery.dev/queue-request/v1` | The transport key | A request in the queue store |
-| `rattlery.dev/queue-answer/v1` | The hub key | An answer in the queue store |
+| `rattlery.dev/tuf/v1` | Root keys, server key | TUF metadata. For the server key, a role file that the signing service builds itself from fixed fields, never a digest handed to it |
+| `rattlery.dev/queue-request/v1` | The transport key | A request in the queue |
+| `rattlery.dev/queue-answer/v1` | The server key | An answer in the queue |
 
 In Go the constants are `ContextStatement`, `ContextCheckpoint`, `ContextCosignature`, `ContextTUF`, `ContextQueueRequest` and `ContextQueueAnswer`, in the order of the table. They are the contexts' only definition in code.
 
@@ -152,7 +152,19 @@ const (
 func (c Context) String() string
 ```
 
-The zero value is no context. String gives the string of the table for the six, and the empty string for any other value. Sign, Seal, Verify, Open and SignDigest take a Context, and any value other than the six gives `bad_context`, checked first. The type is what keeps code to the six, in every package and every repo, with no test.
+The zero value is no context. String gives the string of the table for the six, and the empty string for any other value. The numbers are not stable and never reach a wire or a file, and the six only ever grow by appending to the table. Only the string does.
+
+Sign, Seal, Verify, Open and SignDigest take a Context. Each public function checks it first, and a value other than the six gives `bad_context`. The type keeps every caller to the six, or to `bad_context` at run time, in every package and every repo, so no scan of the repo is needed.
+
+The label twins are unexported, take the label bytes, and are the one home of the check order. A twin refuses a label over 255 bytes with `bad_context`, and accepts any label of 255 bytes or fewer, the empty one included.
+
+```go
+func (k *seedKey) signLabel(label, message []byte) ([]byte, error)
+func verifyLabel(key PublicKey, label, message, signature []byte) error
+func openLabel(keys func(string) (PublicKey, bool), label, message, envelope []byte) (PublicKey, error)
+```
+
+`*seedKey` is the unexported type that FromSeed returns. Each public function checks the Context, then makes exactly one call of its twin with the bytes of `c.String()`. Sign, Seal and SignDigest of a `*seedKey` use signLabel. Sign and Seal on any other Signer call its SignDigest, then check the output with verifyLabel.
 
 A context that a wire or a file carries is the string of the table. Reading it back is a lookup in the table that refuses anything else. This contract names no such place, so it defines no function for it. The contract that needs one adds it.
 
@@ -192,8 +204,8 @@ Open returns the key it verified with.
 A key id is not a key. The public key always travels as its 1984 bytes, in one of these ways:
 
 - In JSON, as the string field `pub` (or `key` inside a trust file, or `keyval.public` in a TUF key object): base64 of `canon.md`, 2648 characters. MarshalText and UnmarshalText are this form, and UnmarshalText refuses any other, and any key ParsePublicKey refuses, with `bad_public_key`.
-- At `key/<key id>` on the hub, as the 1984 raw bytes. A reader checks it by computing the id from the body and comparing.
-- In the trust files, for the hub, witness, operator, release and root keys.
+- At `key/<key id>` on the server, as the 1984 raw bytes. A reader checks it by computing the id from the body and comparing.
+- In the trust files, for the server, witness, operator, release and root keys.
 
 A key that is carried with `pub` is compared with a key id, and a reader refuses the statement when they differ. log.md says which statements carry `pub` and when. This file fixes only what `pub` is compared with:
 
@@ -213,7 +225,7 @@ The error list is closed. Each error is a value whose message is exactly its cod
 
 | Code | Raised by |
 | --- | --- |
-| `bad_context` | A Context value other than the six: Sign, Seal, Verify, Open and SignDigest. In the unexported label functions, a label over 255 bytes |
+| `bad_context` | Sign, Seal, Verify, Open and SignDigest: a Context other than the six. The label twins: a label over 255 bytes. Never both in one call |
 | `bad_seed` | FromSeed, FormatKeyFile and the vector op `sign`, with a seed that is not 64 bytes |
 | `bad_public_key` | ParsePublicKey and UnmarshalText with a key that is not exactly 1984 bytes, not canonical base64 (UnmarshalText), or refused by the rules under the strict Ed25519 check. MarshalText on the zero key |
 | `bad_signature` | Verify with a signature that is not 3373 bytes |
@@ -226,9 +238,9 @@ The error list is closed. Each error is a value whose message is exactly its cod
 
 In Go each code is an exported error value, `Err` and the code in Go case: `ErrBadContext`, `ErrBadSeed`, `ErrBadPublicKey`, `ErrBadSignature`, `ErrBadEnvelope`, `ErrUnknownKey`, `ErrKeyMismatch`, `ErrInvalidSignature`, `ErrBadSigner` and `ErrBadKeyFile`. A caller tests them with `errors.Is`.
 
-Verify checks, in order: the context, the signature length, then both halves. The public key is checked when it is made, so Verify has no key error. Nothing else is refused. A seed of any 64 bytes is a key.
+Verify checks, in order: the context, the signature length, then both halves. The twin owns this order. The public key is checked when it is made, so Verify has no key error. Nothing else is refused. A seed of any 64 bytes is a key.
 
-Every other failure (a failing random source, a failing key process) is returned as it is, and never as one of these codes.
+Every other failure (a failing random source, a failing signing service) is returned as it is, and never as one of these codes.
 
 ## Vectors
 
@@ -236,21 +248,21 @@ The files are in `testdata/hybrid/`. Each names its source in its `source` field
 
 | File | Drives | Holds |
 | --- | --- | --- |
-| `rfc10073.json` | `verifyLabel`, FromSeed | The RFC's own test case for this algorithm, copied from Appendix E: the message, the context, the key, the seed and two signatures. A verifier must accept `s` with the empty context and `sWithContext` with the given context, and refuse each under the other. A signer made from `sk` must give `pk` and a signature that verifies. The RFC's ML-DSA signatures are hedged, so only the last 64 bytes (Ed25519) are reproducible |
-| `envelope.json` | FromSeed, Verify, Open, and `verifyLabel` for two rows | Four test keys with their ids, and cases for every context, a second key, a key from an all-zero seed, a key from a seed with equal halves, an empty message, all 256 byte values, an empty context and a 255-byte context. Each case has the digest, M' as hex, the signature and the envelope. Every case must verify and open. A signer made from the seed must give the same Ed25519 half, the same public key and the same id |
+| `rfc10073.json` | `verifyLabel`, `signLabel`, FromSeed | The RFC's own test case for this algorithm, copied from Appendix E: the message, the context, the key, the seed and two signatures. A verifier must accept `s` with the empty context and `sWithContext` with the given context, and refuse each under the other. A signer made from `sk` must give `pk` and a signature that verifies. The RFC's ML-DSA signatures are hedged, so only the last 64 bytes (Ed25519) are reproducible |
+| `envelope.json` | FromSeed, Verify, Open, and for the two rows with a context outside the six, `signLabel`, `verifyLabel` and `openLabel` | Four test keys with their ids, and cases for every context, a second key, a key from an all-zero seed, a key from a seed with equal halves, an empty message, all 256 byte values, an empty context and a 255-byte context. Each case has the digest, M' as hex, the signature and the envelope. Every case must verify and open. A signer made from the seed must give the same Ed25519 half, the same public key and the same id |
 | `ed25519.json` | `verifyEd25519` | Crafted Ed25519 cases for the strict check: honest, S + L, small-order and non-canonical A and R, an R with a torsion part, and a key with a torsion part under every value of k mod 8. Each has hex `key`, `message`, `signature` and the answer `valid`. They were also checked by a second, independent implementation |
 | `keyfile.json` | FormatKeyFile, ParseKeyFile | The plaintext line of each of the four test keys, with its seed in hex. FormatKeyFile must give the text exactly, and ParseKeyFile must give a Signer with that seed |
 | `refuse.json` | The call of each case's `op` | Inputs that must fail, each with its operation and code |
 
 The cases in `envelope.json` come from a reference run that is not part of this repo. It used the Go standard library only: crypto/mldsa (new in Go 1.27, so the module needs go 1.27 and no other library) and crypto/ed25519, composed as above, with ML-DSA signed deterministically so the files are stable. The same run verified both signatures of the RFC case and reproduced their Ed25519 halves. A builder that gets the same M' and the same Ed25519 half, and verifies every signature, has the same construction.
 
-The Go type admits only the six contexts, so a vector with any other label cannot go through the public API. Each entry point converts its Context to the label bytes and calls an unexported function that takes the label bytes: `signLabel`, `verifyLabel` and `openLabel`. A Go test in the package drives them. These rows run through them:
+One rule holds for every file and every op: a row whose context is one of the six strings goes through the public function, and any other row goes through its label twin. The tests of the twins are in `hybrid/label_internal_test.go`, package `hybrid`. These rows go through the twins:
 
 - `rfc10073.json`: both signatures, under the empty context and under the RFC's context.
 - `envelope.json`: the cases `context-empty` and `context-255-bytes`.
 - `refuse.json`: every row whose context is not one of the six, which are `verify/context-empty`, `verify/rfc-signature`, `verify/context-256-bytes`, `sign/context-256-bytes`, `open/context-256-bytes`, `verify/context-256-bytes-and-bad-signature-length` and `open/context-256-bytes-and-bad-envelope`. The 256-byte context is `bad_context` in them, and the label functions check the length first.
 
-Every other row has one of the six as its context, or none, and goes through the public API: its context string is looked up in the table to get the Context. No vector file changes.
+Every other row has one of the six as its context, or none, and goes through the public API: its context string is looked up in the table to get the Context. In `rfc10073.json` the signer made from `sk` is driven through `signLabel` as well. No vector file changes.
 
 Operations in `refuse.json`:
 
@@ -258,9 +270,9 @@ Operations in `refuse.json`:
 | --- | --- | --- |
 | `from_seed` | FromSeed | `seed` (hex) |
 | `parse_public_key` | ParsePublicKey | `public_key` (base64 of the bytes) |
-| `sign` | Sign with FromSeed(seed) | `seed` (hex), `context`, `message` |
-| `verify` | Verify | `public_key`, `context`, `message`, `signature` |
-| `open` | Open with a lookup from `keys` (id to public key) | `keys`, `context`, `message`, `envelope` (text, not base64) |
+| `sign` | Sign with FromSeed(seed), or `signLabel` of its key | `seed` (hex), `context`, `message` |
+| `verify` | Verify, or `verifyLabel` | `public_key`, `context`, `message`, `signature` |
+| `open` | Open, or `openLabel`, with a lookup from `keys` (id to public key) | `keys`, `context`, `message`, `envelope` (text, not base64) |
 | `unmarshal_text` | UnmarshalText | `text` (the text as given, not base64 of it) |
 | `parse_key_file` | ParseKeyFile | `text` (the text as given) |
 
@@ -278,7 +290,7 @@ The refused inputs include the wrong context, the wrong key, a changed message, 
 
 ## Tests that vectors cannot hold
 
-Open and UnmarshalText each have a fuzz target. Its seeds are the cases of `refuse.json` and `envelope.json`. The properties hold under hedged signing, where two Seals of one message differ:
+Open and UnmarshalText each have a fuzz target. Its seeds are the cases of `refuse.json` and `envelope.json`. The Open target maps one input byte to a Context, and the seeds with a context outside the six go to a second target on `openLabel` in the internal test. The properties hold under hedged signing, where two Seals of one message differ:
 
 - It never panics.
 - Open accepts every envelope that Seal makes.
