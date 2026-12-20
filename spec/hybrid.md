@@ -139,7 +139,7 @@ An envelope is a signature beside the key that made it. It is exactly these byte
 
 The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as the statement wrapper. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. The wrapper's own `format` number belongs to that format. The rebuilt envelope always has the literal `"format":1` of this contract, so the two numbers do not depend on each other.
 
-The base64 rule is this file's and covers every base64 field of every format: standard alphabet, padding, unused bits zero, nothing else. `canon.md` defines JSON text and has no base64 rule of its own.
+Every base64 field follows the Base64 section of `canon.md`. A text it refuses is `bad_envelope` in an envelope and `bad_public_key` in key text.
 
 Open checks in this order and stops at the first failure:
 
@@ -245,4 +245,4 @@ The architecture left these open. Each is pinned above.
 - There are eight error codes, and `invalid_signature` does not say which half failed.
 - The Ed25519 half is checked strictly and in one way, and a key that fails the checks is never made, so one key has one id.
 - Generate and the key file's content are pinned: 64 bytes from the operating system's random source, the seed.
-- The base64 rule here covers every base64 field of every format.
+- Base64 has one home, `canon.md`, and this contract only maps its refusal to our codes.
