@@ -420,7 +420,7 @@ func TestSkeletonVectors(t *testing.T) {
 func licenceIDs(tb testing.TB) []string {
 	tb.Helper()
 
-	data, err := os.ReadFile("licences.txt")
+	data, err := os.ReadFile("testdata/licences.txt")
 	if err != nil {
 		tb.Fatal(err)
 	}
