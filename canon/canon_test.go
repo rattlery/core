@@ -12,6 +12,7 @@ import (
 )
 
 const (
+	escapeCode = "ESCAPE"
 	notCanon   = "not a canon error"
 	tooLarge   = "TOO_LARGE"
 	refuseLine = "refuse"
@@ -243,5 +244,101 @@ func TestErrorText(t *testing.T) {
 	var err error = &canon.Error{Code: "SYNTAX"}
 	if err.Error() == "" {
 		t.Error("empty error text")
+	}
+}
+
+func nestedObjects(depth int) canon.Value {
+	val := newValue(canon.Object)
+	for range depth - 1 {
+		outer := newValue(canon.Object)
+		outer.Members = []canon.Member{{Key: "a", Value: val}}
+		val = outer
+	}
+
+	return val
+}
+
+func TestEncodeObjectDepth(t *testing.T) {
+	t.Parallel()
+
+	_, err := canon.Encode(nestedObjects(canon.MaxDepth), canon.MaxInput)
+	if err != nil {
+		t.Fatalf("depth %d: %v", canon.MaxDepth, err)
+	}
+
+	_, err = canon.Encode(nestedObjects(canon.MaxDepth+1), canon.MaxInput)
+	if got := asCode(err); got != "DEPTH" {
+		t.Fatalf("depth %d: got %q, want DEPTH", canon.MaxDepth+1, got)
+	}
+}
+
+func TestStringKeepsSpace(t *testing.T) {
+	t.Parallel()
+
+	val := newValue(canon.String)
+	val.Text = "a b"
+
+	out, err := canon.Encode(val, canon.MaxInput)
+	if err != nil || string(out) != "\"a b\"" {
+		t.Fatalf("encode: %q, %v", out, err)
+	}
+
+	got, err := canon.Parse([]byte("\"a b\""), canon.MaxInput)
+	if err != nil || got.Text != "a b" {
+		t.Fatalf("parse: %q, %v", got.Text, err)
+	}
+}
+
+func TestParseNestedArrayLength(t *testing.T) {
+	t.Parallel()
+
+	got, err := canon.Parse([]byte("[1,[2,3]]"), canon.MaxInput)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Items) != 2 || len(got.Items[1].Items) != 2 {
+		t.Fatalf("lengths %d and %d, want 2 and 2", len(got.Items), len(got.Items[1].Items))
+	}
+}
+
+func TestWordFollowedByLetter(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{"truez", "trueA", "trueZ"} {
+		_, err := canon.Parse([]byte(text), canon.MaxInput)
+		if got := asCode(err); got != "SYNTAX" {
+			t.Errorf("%s: got %q, want SYNTAX", text, got)
+		}
+	}
+}
+
+func TestParseUnicodeEscapes(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		`"\u001A"`: escapeCode,
+		`"\u0020"`: escapeCode,
+		`"\u0041"`: escapeCode,
+		`"\uDA00"`: "SURROGATE",
+		`"\uDF00"`: "SURROGATE",
+		`"\u001f"`: "",
+	}
+
+	for text, want := range cases {
+		got, err := canon.Parse([]byte(text), canon.MaxInput)
+
+		code := ""
+		if err != nil {
+			code = asCode(err)
+		}
+
+		if code != want {
+			t.Errorf("%s: got %q, want %q", text, code, want)
+		}
+
+		if want == "" && got.Text != "\x1f" {
+			t.Errorf("%s: text %q", text, got.Text)
+		}
 	}
 }
