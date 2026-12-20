@@ -6,7 +6,7 @@ log/tile/0/0	200	public, max-age=60	application/octet-stream	-
 log/tile/0/1.p/3	200	public, max-age=60	application/octet-stream	-
 chain/owner/acme/0	200	public, max-age=60	application/octet-stream	-
 package/acme/geometry.json	200	public, max-age=60	application/json	-
-cache/acme/sha256/baaa1a4fb994cafed7f463f8a16dd751a411255d8d8b41485f6de80838a17699	200	public, max-age=86400	application/octet-stream	-
+cache/acme/sha256/baaa1a4fb994cafed7f463f8a16dd751a411255d8d8b41485f6de80838a17699	200	public, max-age=60	application/octet-stream	-
 heads/sha256/170a20d15e99d851c3ce16d9d8521599a1ea269824fb833b5f45a472c8d57591	200	public, max-age=86400	application/octet-stream	-
 evidence/sha256/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881	200	public, max-age=86400	application/octet-stream	-
 receipt/sha256/a1fce4363854ff888cff4b8e7875d600c2682390412a8cf79b37d0b11148b0fa	200	public, max-age=86400	application/octet-stream	-
@@ -18,6 +18,6 @@ key/140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe	404	public,
 log/tile/0/2	404	no-store	-	-
 chain/owner/new/0	404	no-store	-	-
 package/acme/new.json	404	no-store	-	-
-cache/acme/sha256/140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe	404	public, max-age=10	-	-
+cache/acme/sha256/140bedbf9c3f6d56a9846d2ba7088798683f4da0c248231336e6a05679e4fdfe	404	no-store	-	-
 package/acme/geometry.json	429	no-store	-	-
 blob/sha256/c2a9ba83702d29a69423632c1cb24ee4ed653c0a859ff8e678530dc8fca2c214	503	no-store	-	-

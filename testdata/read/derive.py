@@ -79,7 +79,7 @@ def test_key(name):
 
 def fresh_result(now, cosigntime, expires, locked, max_age):
     if cosigntime - now > WITNESS_SKEW:
-        return "clock_skew"
+        return "time_ahead"
     if max_age and now - cosigntime > max_age:
         return "trust_expired"
     limit = min(expires - 1, cosigntime + ROLE_LIFE)
@@ -88,6 +88,43 @@ def fresh_result(now, cosigntime, expires, locked, max_age):
     if locked and now <= limit + STALE_GRACE:
         return "stale"
     return "trust_expired"
+
+
+def graph_shape(edges):
+    nodes = {"r"}
+    out = {}
+    for edge in edges.split(","):
+        a, b = edge.split(">")
+        nodes |= {a, b}
+        out.setdefault(a, []).append(b)
+    state = {}
+    visiting = set()
+
+    def walk(node):
+        if node in visiting:
+            raise ValueError
+        if node in state:
+            return state[node]
+        visiting.add(node)
+        best = 1 + max([walk(n) for n in out.get(node, [])] or [0])
+        visiting.discard(node)
+        state[node] = best
+        return best
+
+    try:
+        return len(nodes), walk("r")
+    except ValueError:
+        return len(nodes), MAX_TREE_DEPTH + 1
+
+
+def graph_edges(spec):
+    if spec == "-" or ">" in spec:
+        return spec
+    count = int(spec.split("+")[0])
+    names = ["r"] + ["n%d" % i for i in range(1, count)]
+    edges = [names[i] + ">" + names[i + 1] for i in range(count - 1)]
+    edges.append("r>" + names[-1])
+    return ",".join(edges)
 
 
 def tree_result(packages, depth, size, entries, mismatch):
@@ -181,7 +218,7 @@ def keep_lines(indexes):
 
 
 def serve_row(path, status):
-    never = "sha256/" in path or path.startswith("key/")
+    never = ("sha256/" in path and not path.startswith("cache/")) or path.startswith("key/")
     if status in (429, 503):
         cache = "no-store"
     elif status == 404:
@@ -257,11 +294,11 @@ def build():
             "chain": "owner/acme",
             "format": 1,
             "keys": [
-                {"added": 1, "ends": 0, "id": id_one, "origin": "key", "since": 1766188000, "state": "in_force", "via": ""},
-                {"added": 7, "ends": 0, "id": id_two, "origin": "login", "since": 1766188500, "state": "in_force", "via": "login"},
+                {"added": 1, "ends": 0, "id": id_one, "origin": "own", "since": 1766188000, "state": "in_force", "via": ""},
+                {"added": 7, "ends": 0, "id": id_two, "origin": "login", "since": 1766188500, "state": "in_force", "via": ""},
             ],
             "packages": [{"name": "acme/geometry", "rule": "key"}],
-            "released": True,
+            "released": False,
             "reserved": False,
             "tag": "k7q2",
             "waiting": [],
@@ -351,25 +388,32 @@ def build():
     )
 
     rows = []
-    for case, packages, depth, size, entries, mismatch in [
-        ("root-only", 1, 1, 1000, 50, 0),
-        ("small", 3, 2, 1000, 50, 0),
-        ("packages-at", MAX_TREE_PACKAGES, 5, 1000, 50, 0),
-        ("packages-over", MAX_TREE_PACKAGES + 1, 5, 1000, 50, 0),
-        ("depth-at", 100, MAX_TREE_DEPTH, 1000, 50, 0),
-        ("depth-over", 100, MAX_TREE_DEPTH + 1, 1000, 50, 0),
-        ("bytes-at", 100, 5, MAX_TREE_BYTES, 50, 0),
-        ("bytes-over", 100, 5, MAX_TREE_BYTES + 1, 50, 0),
-        ("entries-at", 100, 5, 1000, MAX_TREE_ENTRIES, 0),
-        ("entries-over", 100, 5, 1000, MAX_TREE_ENTRIES + 1, 0),
-        ("mismatch", 3, 2, 1000, 50, 1),
-        ("mismatch-over-limit", MAX_TREE_PACKAGES + 1, 2, 1000, 50, 1),
-        ("one-name-two-versions", 2, 2, 1000, 50, 0),
+    for case, edges, packages, depth, size, entries, mismatch in [
+        ("root-only", "-", 1, 1, 1000, 50, 0),
+        ("small", "-", 3, 2, 1000, 50, 0),
+        ("packages-at", "-", MAX_TREE_PACKAGES, 5, 1000, 50, 0),
+        ("packages-over", "-", MAX_TREE_PACKAGES + 1, 5, 1000, 50, 0),
+        ("depth-at", "-", 100, MAX_TREE_DEPTH, 1000, 50, 0),
+        ("depth-over", "-", 100, MAX_TREE_DEPTH + 1, 1000, 50, 0),
+        ("bytes-at", "-", 100, 5, MAX_TREE_BYTES, 50, 0),
+        ("bytes-over", "-", 100, 5, MAX_TREE_BYTES + 1, 50, 0),
+        ("entries-at", "-", 100, 5, 1000, MAX_TREE_ENTRIES, 0),
+        ("entries-over", "-", 100, 5, 1000, MAX_TREE_ENTRIES + 1, 0),
+        ("mismatch", "-", 3, 2, 1000, 50, 1),
+        ("mismatch-over-limit", "-", MAX_TREE_PACKAGES + 1, 2, 1000, 50, 1),
+        ("one-name-two-versions", "-", 2, 2, 1000, 50, 0),
+        ("dag-short-and-long", "r>a,a>b,b>c,r>c", 0, 0, 1000, 50, 0),
+        ("dag-long-path-at-limit", "%d+short" % MAX_TREE_DEPTH, 0, 0, 1000, 50, 0),
+        ("dag-long-path-over-limit", "%d+short" % (MAX_TREE_DEPTH + 1), 0, 0, 1000, 50, 0),
+        ("cycle", "r>a,a>b,b>a", 0, 0, 1000, 50, 0),
     ]:
-        rows.append((case, packages, depth, size, entries, mismatch, tree_result(packages, depth, size, entries, mismatch)))
+        edges = graph_edges(edges)
+        if edges != "-":
+            packages, depth = graph_shape(edges)
+        rows.append((case, edges, packages, depth, size, entries, mismatch, tree_result(packages, depth, size, entries, mismatch)))
     files["tree.tsv"] = table(
         "spec/read.md Dependency trees",
-        ["case", "packages", "depth", "bytes", "entries", "mismatch", "want"],
+        ["case", "edges", "packages", "depth", "bytes", "entries", "mismatch", "want"],
         rows,
     )
 

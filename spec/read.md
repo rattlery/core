@@ -40,7 +40,7 @@ Under the `read` base of `trust.json`, except the last two rows. `<hex>` is the 
 ## Serving
 
 - The blob base serves every file, a tombstone too, as `application/octet-stream` with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`. Every other file carries `nosniff` too. `*.json` is `application/json`, `log/checkpoint` and `log/seal` are `text/plain; charset=utf-8`, and the rest is `application/octet-stream`.
-- A file whose path holds `sha256/`, and `key/<id>`, never changes and is cached for `CACHE_BLOB`. A cache file (`cache/<owner>/sha256/<hex>`) grows and is cached for `CACHE_CHANGING` with every other file. The header is `Cache-Control: public, max-age=<seconds>`.
+- A file whose path holds `sha256/`, and `key/<id>`, never changes and is cached for `CACHE_BLOB`, except a cache file. A cache file (`cache/<owner>/sha256/<hex>`) grows and is cached for `CACHE_CHANGING` with every other file. The header is `Cache-Control: public, max-age=<seconds>`.
 - A path that holds nothing is answered as not found. That answer is cached for `CACHE_MISS` on a path that never changes, and is `no-store` on any other path, a cache file included, so it never hides the next tile, a new chain page, a new package or a new cache line. The hub puts a checkpoint on a source no sooner than `CACHE_MISS` after the last file below it.
 - A source may answer 429 or 503 when too many reads were asked of it, with `Retry-After` and `Cache-Control: no-store`. That is a refusal of this source for a time. It is never a not-found answer and never a fault of the reader. A reader waits for no `Retry-After` longer than `WRITE_RETRY` (api.md), counted from its first send. A source refuses nobody for what the connection is: not for the key exchange of its TLS, not for an address. It may label the traffic.
 
@@ -52,11 +52,11 @@ Canonical JSON. A member is a name that ledger.md gives to a view. The vectors h
 | --- | --- | --- |
 | `notices.json` | `format, notices`: objects with `at, id, text` of at most `MAX_TEXT` bytes, and `url` | The hub's settings. The one file here that a role signs, and still only text to show |
 | `package/<owner>/<name>.json` | `format, more, name, publishers, rule, versions`: objects with `version, manifest, publish, index, by, state, labels, withdrawn` | One package of `Chain.Owner` |
-| `owner/<owner>.json` | `format, chain, reserved, released, tag, keys, waiting, packages`: `keys` and `waiting` as ledger.md gives them, `packages` objects with `name` and `rule` | `Chain.Owner` |
+| `owner/<owner>.json` | `format, chain, reserved, released, tag, keys, waiting, packages`: `keys` and `waiting` as ledger.md gives them, `packages` objects with `name` and `rule`. `lapses` is not published | `Chain.Owner` |
 | `search/<prefix>.json` | `format, prefix`, and either `packages`: objects with `description, name, version`, or `shards`: the longer prefixes it was split into | Every package whose name starts with the prefix: its newest available version, and the description of its manifest |
 | `cache/<owner>/sha256/<hex>` | `format, key, owner, lines`: objects with `index, manifest` | Every manifest of that owner with that `cache_key` (manifest.md), and the log index of its publish entry |
 
-- `key` of a cache file is the `cache_key` in the hash form. A key in `keys` has `id, origin, state, added, since, ends, via`, and `via` is `login` for a key that its owner registered while logged in. So a key added that way shows on the owner's page.
+- `key` of a cache file is the `cache_key` in the hash form. A key in `keys` has `id, origin, state, added, since, ends, via`. `origin` is `own` or `login` and shows who added the key. `via` is `key` or `login` and shows how the key was ended, and is empty while it is in force. `released` is false on a live chain.
 - `format` is 1 in every file. `withdrawn` is a boolean. A package of `Chain.Owner` has no `rechecks` or `roles`, and a display file carries none.
 - A key id in a file is the bare 64 digits. A `by` is `key:<id>`, as log.md has it.
 
@@ -116,17 +116,16 @@ func Release(product string, mode Mode, c *ledger.Chain, index int64, checksums,
 
 ### Freshness
 
-Freshness is trust.md's. The time of a checkpoint is `cosigntime`, the Required-th newest of its cosignature times, and the limit is the lower of `expires - 1` and `cosigntime + ROLE_LIFE` (Load). The checkpoint's size equals the timestamp's `cosigned`, and `trust.Update` decides everything about its size. Checked in this order:
+Freshness is trust.md's. The time of a checkpoint is `cosigntime`, the Required-th newest of its cosignature times, and the limit is the lower of `expires - 1` and `cosigntime + ROLE_LIFE` (Load). The checkpoint's size equals the timestamp's `cosigned`, and `trust.Update` decides everything about its size. A cosignature dated more than `WITNESS_SKEW` ahead of the reader's clock is `time_ahead`, which `trust.Update` and `translog.VerifyCheckpoint` give for any verified cosignature, and it passes unchanged. Checked in this order:
 
-1. A `cosigntime` more than `WITNESS_SKEW` ahead of `now` is `clock_skew`.
-2. A reader may ask for a fresher state with `--max-age` (cli.md): `now - cosigntime` above that is `trust_expired`, and no grace applies. A value above `ROLE_LIFE` changes nothing, since the limit is lower.
-3. `now` up to the limit: fresh. Above it, a project with a lock goes on for `STALE_GRACE` with every version marked `stale` for `Facts`, to use what it already holds and take nothing new. Above that, or with no lock, it is `trust_expired`.
+1. A reader may ask for a fresher state with `--max-age` (cli.md): `now - cosigntime` above that is `trust_expired`, and no grace applies. A value above `ROLE_LIFE` changes nothing, since the limit is lower.
+2. `now` up to the limit: fresh. Above it, a project with a lock goes on for `STALE_GRACE` with every version marked `stale` for `Facts`, to use what it already holds and take nothing new. Above that, or with no lock, it is `trust_expired`.
 
 Nothing in the root chain has an end date. A reader never refuses on the age of a root, only on the roles above.
 
 ### Sources
 
-Each source may serve any file. A source that is older is used as far as it goes. A reader asks each source in order, then the first once more. A source's final answer is the file, 404, a refusal (429 or 503), or bytes whose hash is not the name. The last three are faults of that source, and the reader does not tell them apart. The result of a path that a verified checkpoint, chain or manifest names:
+Each source may serve any file. A source that is older is used as far as it goes. A reader asks each source in order, then the first once more. A source's final answer is the file, 404, a refusal (429 or 503), or bytes whose hash is not the name. A tombstone path is the exception: its name is the hash of the blob it speaks of, so it is judged by the entry behind it and never by its own hash. The last three are faults of that source, and the reader does not tell them apart. The result of a path that a verified checkpoint, chain or manifest names:
 
 - Any source gave the file: the file.
 - Every source answered 404: for a blob, the tombstone question, for any other path `ErrNotFound`.
@@ -136,7 +135,7 @@ The tombstone question asks every source for `blob/tombstone/sha256/<hex>`. No s
 
 ## Dependency trees
 
-`Tree` walks without recursion, with a visited set of manifest hashes, so a cycle by name ends. The root counts as one package at depth 1, and `depth` is the longest chain of manifests from the root. It hashes the bytes `Source.File` gives. Every manifest it fetches must carry the name and version the dependency named, else `dep_mismatch`. It counts distinct manifest hashes, so one name at two versions is allowed, the store is keyed by manifest hash and the lock lists both. A tree that has at most the limit in each of `MAX_TREE_PACKAGES`, `MAX_TREE_DEPTH`, `MAX_TREE_BYTES` of declared size and `MAX_TREE_ENTRIES` archive entries is allowed. One more in any of the four is `tree_limit`. A mismatch is found when the manifest is fetched, before it is counted, so it wins over a limit. `Limits` can only lower these constants. rtly checks free bytes and free inodes against the totals before it unpacks.
+`Tree` walks without recursion, with a visited set of manifest hashes, so a walk always ends. The root counts as one package at depth 1, and `depth` is the number of manifests on the longest path from the root through the graph of distinct manifests, whatever order the walk took. A dependency cycle has no longest path and is `tree_limit`. It hashes the bytes `Source.File` gives. Every manifest it fetches must carry the name and version the dependency named, else `dep_mismatch`. It counts distinct manifest hashes, so one name at two versions is allowed, the store is keyed by manifest hash and the lock lists both. A tree that has at most the limit in each of `MAX_TREE_PACKAGES`, `MAX_TREE_DEPTH`, `MAX_TREE_BYTES` of declared size and `MAX_TREE_ENTRIES` archive entries is allowed. One more in any of the four is `tree_limit`. A mismatch is found when the manifest is fetched, before it is counted, so it wins over a limit. `Limits` can only lower these constants. rtly checks free bytes and free inodes against the totals before it unpacks.
 
 ## Cache hits
 
@@ -183,7 +182,7 @@ The errors of `verify` itself, closed. Errors of the packages it calls pass thro
 | `bad_evidence` | Evidence | A signature or a bundle that does not verify, a `by` the evidence does not give, an entry whose `time` lies outside its statement's life, or a publish bundle outside that life |
 | `lock_mismatch` | Package | The manifest is not the one the lock names |
 | `dep_mismatch` | Tree | A manifest with another name or version than the dependency named |
-| `tree_limit` | Tree | A dependency tree past one of its four limits |
+| `tree_limit` | Tree | A dependency tree past one of its four limits, or with a cycle |
 | `bad_file` | Package | A file with the right hash and another size or other entries than the manifest states |
 | `gone` | Package | A tombstone that an entry stands behind. The message says which reason |
 | `bad_tombstone` | Package | A tombstone that parses and that no entry stands behind |
@@ -231,7 +230,7 @@ Refused:
 - A manifest whose name differs from the dependency.
 - A tombstone no entry stands behind, a `blocked` tombstone whose entry is not by an operator key, a file refused for a tombstone while a source serves it with its hash.
 - A not-found answer, a 429 or a 503 from one source taken as final for a path that a verified file names.
-- A checkpoint past the limit of freshness (unless the lock grace applies) or with a cosignature time ahead of the reader's clock by more than `WITNESS_SKEW`.
+- A checkpoint past the limit of freshness (unless the lock grace applies) or with any verified cosignature time ahead of the reader's clock by more than `WITNESS_SKEW` (`time_ahead`).
 - A map file that is not the one the status role names, a stop above the cosigned size that is passed over, an entry logged after its statement expired.
 - A cache line whose entry the owner's chain does not hold, a cache line of a stranger, a cache file whose name is not the `cache_key` of the manifest a line names, a display file used for a decision, a display file of an unknown format used at all.
 - A release of `rtly` with a key signature and no bundle, and one with a bundle and no `match`. A toolchain release with one `match`, with two from one key or one builder name, or with a `recheck` asked by the release key.

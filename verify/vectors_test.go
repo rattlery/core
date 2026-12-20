@@ -32,7 +32,7 @@ func codes() []string {
 
 func results() []string {
 	return append(codes(), "ok", "stale", "tombstone", "unavailable", "use", "skip",
-		"clock_skew", "trust_expired", "refused")
+		"time_ahead", "trust_expired", "refused")
 }
 
 func vectors() fs.FS { return os.DirFS("../testdata/read") }
