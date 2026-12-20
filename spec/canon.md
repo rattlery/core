@@ -98,7 +98,7 @@ The rest is prose, and the prose is binding.
 
 ## Errors
 
-`Parse` checks in this order and returns the first that fails.
+`Parse` returns every code of the table below except `VALUE` and `BASE64`. It checks in this order and returns the first that fails.
 
 1. Size. Empty input is `EMPTY` whatever the cap, so a cap of 0 gives `EMPTY` for empty input and `TOO_LARGE` for any other. Then more bytes than the cap in force is `TOO_LARGE`.
 2. The whole input is UTF-8, else `BAD_UTF8`.
@@ -126,6 +126,8 @@ Every refusal has exactly one code, chosen by that first offset. What a caller d
 | `CONTROL` | A raw byte from 01 to 1F in a string, not after a backslash. |
 | `DUP_KEY` | A key equal to the one before it. |
 | `KEY_ORDER` | A key less than the one before it. A key that repeats an earlier, non-adjacent key is this code. |
+| `VALUE` | `Encode` only: a value whose kind is not one of the five. |
+| `BASE64` | `DecodeBase64` only: a text that is not canonical base64. |
 
 How the scan picks a code:
 
@@ -154,7 +156,7 @@ Errors. `Encode` walks the value depth first and writes bytes in order. It retur
 4. For an object, `DUP_KEY`: two equal keys, found after sorting and before any member is visited. Then for each member in sorted order: the key (`BAD_UTF8`, then `NUL`), then the value.
 5. For a string, `BAD_UTF8` (not valid UTF-8), then `NUL` (holds U+0000).
 
-`Encode(v, 0)` is `TOO_LARGE` for every value, since no output is empty. The cap in force is the one of `Parse`.
+The checks of a value run before any byte of that value is written, so `TOO_LARGE` applies only to a value that passes them. `Encode(v, 0)` is therefore `VALUE`, `NUMBER_RANGE`, `DEPTH` or `DUP_KEY` for a value whose own checks fail at its start, and `TOO_LARGE` for any other value, since no output is empty. The cap in force is the one of `Parse`.
 
 The cases are in `encode.tsv`, as lines of cap, value text and result. Value text is JSON with these differences: whitespace, any key order, repeated keys and any digit string up to 18446744073709551615 are allowed, \xHH in a string is one raw byte (so a string can be invalid UTF-8), and `@invalid` is a value of no kind. The result is a code, or `=` followed by the output.
 

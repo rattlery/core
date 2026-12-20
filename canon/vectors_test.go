@@ -73,9 +73,8 @@ func TestEncodeCases(t *testing.T) {
 	t.Parallel()
 
 	codes := specCodes(t)
-	codes["VALUE"] = true
 
-	for _, cols := range tsvLines(t, "encode.tsv", capColumns) {
+	for _, cols := range tsvLines(t, "encode.tsv") {
 		_, err := strconv.Atoi(cols[0])
 		if err != nil || cols[1] == "" {
 			t.Errorf("bad encode line %q", cols)
@@ -91,7 +90,7 @@ func TestEncodeCases(t *testing.T) {
 	}
 }
 
-func tsvLines(tb testing.TB, name string, columns int) [][]string {
+func tsvLines(tb testing.TB, name string) [][]string {
 	tb.Helper()
 
 	raw, err := fs.ReadFile(vectors(), name)
@@ -108,8 +107,8 @@ func tsvLines(tb testing.TB, name string, columns int) [][]string {
 
 	for line := range strings.SplitSeq(body, "\n") {
 		cols := strings.Split(line, "\t")
-		if len(cols) != columns {
-			tb.Fatalf("%s: want %d columns, got %d in %q", name, columns, len(cols), line)
+		if len(cols) != capColumns {
+			tb.Fatalf("%s: want %d columns, got %d in %q", name, capColumns, len(cols), line)
 		}
 
 		lines = append(lines, cols)
@@ -123,7 +122,7 @@ func TestCaps(t *testing.T) {
 
 	codes := specCodes(t)
 
-	for _, cols := range tsvLines(t, "caps.tsv", capColumns) {
+	for _, cols := range tsvLines(t, "caps.tsv") {
 		dir, name, _ := strings.Cut(cols[0], "/")
 
 		_, err := strconv.Atoi(cols[1])
@@ -152,7 +151,7 @@ func TestCaps(t *testing.T) {
 func TestBase64Vectors(t *testing.T) {
 	t.Parallel()
 
-	for _, cols := range tsvLines(t, "base64.tsv", capColumns) {
+	for _, cols := range tsvLines(t, "base64.tsv") {
 		switch cols[0] {
 		case "ok":
 			want, err := hex.DecodeString(cols[1])
@@ -250,6 +249,12 @@ func TestRefusalCodes(t *testing.T) {
 
 		used[item.code] = true
 	}
+
+	for _, cols := range tsvLines(t, "encode.tsv") {
+		used[cols[2]] = true
+	}
+
+	used["BASE64"] = true
 
 	for code := range codes {
 		if !used[code] {
