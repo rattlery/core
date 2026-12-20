@@ -18,6 +18,7 @@ strict_recovered	a recovered owner has only login keys, so only the login loosen
 strict_recovered_edge	the loosening has not run one second before	a login-asked loosening waits to the second
 strict_regain_cancel	an own key in force cancels a login-asked loosening	a stolen login cannot loosen a strict name that still has an own key
 strict_name	strict name: only own keys count and a login-asked loosening waits	a strict name ignores keys that login added
+stolen_login	on a strict name a login may ask only the loosening	a stolen login cannot end own keys of a strict name and its loosening is cancelled
 strict_loosen	loosening strict waits DELAY_ADD and is asked by an own key	turning strict off waits
 bind_ci	bind add waits once a publish exists, remove is at once	a CI publisher bound, used and removed
 withdraw	withdraw waits DELAY_WITHDRAW per role and is cancelable	a withdraw of the output role matures, one of the proof role is cancelled
@@ -36,11 +37,13 @@ later_kinds	kinds with no effect yet give later and still chain	kinds that have 
 chain_link	prev must be the head, evidence is used once	a broken link and a repeated statement
 never_sealed	a wait with no covering seal never counts	a delayed entry with no seal does not mature
 late_seal	a seal counts only for entries logged after it	validity looks only at seals below the entry
-carried_stop	a carried stop is judged at its carried time, inside an opening	a stop carried at 55 does not see the revoke carried at 60
+carried_stop	a carried stop is judged in index order at its carried time, inside an opening	a stop carried at 55 is judged before the revoke carried at 60 and one carried at 70 finds the key ended
 product_release	a release is above all earlier ones and at most one major up	release order on a product chain
 other_chain	an entry of another chain, an order and a seal are not chain entries	facts that belong to no part of this chain change nothing and keep the head
 lapse_boundary	a claim lapses at LAPSE_CLAIM to the second	one second before and on the second
 operator_void	an operator add is void when the operator range ended before it matured	a key added by an operator whose range ended never acts
+operator_rotation	an operator add acts when its operator held the role at the add and at the first entry at or after the wait	a key added by an operator survives a rotation of the operator key
+release_hash	a release may not re-name the checksums of an earlier release or of an advisory	advisories name hashes as well as versions
 release_advised	an advised release is not counted when a release is ordered	a release that was advised no longer blocks the honest ones
 product_recheck	a product chain holds rechecks of a job key and they change no view	only a job key with the role logs a recheck on a product chain
 role_window	a role holds for an index range	a release key replaced at index 150

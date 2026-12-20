@@ -54,7 +54,7 @@
       "publish": "sha256:cc67798537924709af3bf4473ecc1b6cafe5ece5d689657d961cb50d1cbeccaa",
       "state": "available",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }

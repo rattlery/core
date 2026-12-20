@@ -2,6 +2,7 @@
 asof	1797811220
 role	operator	ff10ddb99cd0dcff5f48fa9f9289c242b7c431f9ebcb3b5399a85484467c9371	0	0
 role	release	f9c70922f40023b7643239dd5cdd63d8eea5a46639a7174cfe58f982af0fcadb	0	0
+block	sha256:d334e59d33841cf4c2f136649e6e0e41e80c67aa2c078ff18d128f34a40e8316	150	0
 fact	100	-1	0	{"by":"login:sha256:f792acfd04bf3f63e458aaf3cd8c0a3b531ff5e3dc2a3914d2d44c22340de2fa","evidence":"sha256:e0366f3d69c96320a72dff8f215f3b0efc4be4feb958d9591935b7ecfdcd3111","format":1,"key":"2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","kind":"owner","owner":"acme","time":1797811200}
 fact	110	-1	0	{"by":"key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","evidence":"sha256:27b1f8219f33468c551031d612b5a245c82c64525818930cf5129e88ce4c4f27","format":1,"kind":"bind","name":"acme/geo","op":"add","prev":"sha256:165949416dc9088bdc7287c1745f0809a2d595d970bccbc3365bc693f0b6fb2c","publisher":"key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","time":1797811201}
 fact	120	-1	0	{"by":"key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9","evidence":"sha256:693f2a16c8047ab895ebdb12d6dd261bb0c12a2144e195a20a2f72fd1a26490d","format":1,"kind":"publish","manifest":"sha256:19ef419cd95681767f197d90949f15af41077b9ac8aa6f2125456ee3f56cb7da","name":"acme/geo","prev":"sha256:eb014a96c545ac56175ffd9696b8976128e363ffd964140971c87cc217f852a0","time":1797811202,"version":"1.0.0"}

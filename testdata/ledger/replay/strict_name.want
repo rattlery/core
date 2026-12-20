@@ -2,28 +2,28 @@
  "findings": [
   {
    "code": "no_right",
-   "entry": "sha256:782ba28b201ef11e4e72669106b455f10d55718d3d970d864cf9a3010e6a0fb7",
+   "entry": "sha256:d56020e6849de035b4bce261ec6eba8863379a08a4a9278a371645e5bce4071f",
    "index": 160
   },
   {
    "code": "no_right",
-   "entry": "sha256:acdf39cdbcdf9f1fe1281e88357ee196f2ddfc5e409fd33c3251f3356b732186",
+   "entry": "sha256:99790bd14d5aa40f8564fcfb75654f4958226034c71296ebd2e295ca79de4c90",
    "index": 180
   },
   {
    "code": "no_right",
-   "entry": "sha256:2b00b4e11fa5de12f7f812b6c6cc4543f6991427e5bb328da780a2da720145c8",
+   "entry": "sha256:8ec13103fa242470a858c505e3fbd2d5ed2fa9011b13acd3f4e0094e67fce6c9",
    "index": 190
   },
   {
    "code": "no_right",
-   "entry": "sha256:80885af3791cf36d72dae3342611fc00bf86c8de52bd34df17ff86346bffc524",
-   "index": 210
+   "entry": "sha256:cf0430b46a342202b1000ae7979d352652616fb012432d3177486c5ec9213806",
+   "index": 200
   },
   {
-   "code": "no_right",
-   "entry": "sha256:634db0be0e56bdb0be9383c558c352f49e8d71cacd8cbfe892801072e4471c43",
-   "index": 230
+   "code": "no_op",
+   "entry": "sha256:0f74a76108467793738765397c558c64a27c51d292a55a2526c6edeaa1032148",
+   "index": 220
   }
  ],
  "view": {
@@ -31,28 +31,28 @@
   "keys": [
    {
     "added": 100,
-    "ends": 1797811217,
+    "ends": 0,
     "id": "2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
     "origin": "own",
     "since": 1797811200,
-    "state": "revoked",
-    "via": "login"
-   },
-   {
-    "added": 150,
-    "ends": 0,
-    "id": "43a0b8eb71c25cf6f25335e15329387a9da3053c9952d75f43f9c09397a6fc6c",
-    "origin": "login",
-    "since": 1797811212,
     "state": "in_force",
     "via": ""
    },
    {
     "added": 140,
     "ends": 0,
+    "id": "43a0b8eb71c25cf6f25335e15329387a9da3053c9952d75f43f9c09397a6fc6c",
+    "origin": "login",
+    "since": 1797811204,
+    "state": "in_force",
+    "via": ""
+   },
+   {
+    "added": 130,
+    "ends": 0,
     "id": "48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
     "origin": "login",
-    "since": 1797811211,
+    "since": 1797811203,
     "state": "in_force",
     "via": ""
    }
@@ -78,7 +78,7 @@
       "publish": "sha256:be1acff3f91b14e413224686c80f0f434acf8e03ee4d7a6e92d3ce7a8261d609",
       "state": "available",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }
@@ -89,15 +89,15 @@
   "waiting": [
    {
     "counts": 1798070414,
-    "entry": "sha256:a45995315dc8726e7ea8c2313137f862de1260bcde210fc48e131f7adbcd2318",
+    "entry": "sha256:384f96ca43237ce7845905776862df2aac10acb6e48254be8e4b1ec611cfb680",
     "index": 170,
     "of": "add_bind",
     "subject": "acme/geo key:48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad"
    },
    {
     "counts": 0,
-    "entry": "sha256:ad0cec33865bcc5a79b761f6961a9a0e5a8851ed47d84b519322c0b16dfdcbd7",
-    "index": 220,
+    "entry": "sha256:e540a2fbe96f0a87ea440454c430cd629172bc3cc57a7eb845af5198f04e0ef8",
+    "index": 210,
     "of": "rule",
     "subject": "acme/geo login"
    }

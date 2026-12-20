@@ -159,7 +159,7 @@ def is_stop(e):
     if kind == "bind":
         return e["op"] == "remove"
     if kind == "cancel":
-        return e["of"] in ("add", "recover", "unhold", "rule", "quarantine")
+        return e["of"] in ("add", "recover", "unhold", "rule")
     if kind == "policy":
         return e["op"] == "hold" or (e["op"] == "recover" and e.get("value") == "key")
     if kind == "label":
@@ -167,6 +167,14 @@ def is_stop(e):
     if kind == "order":
         return e["op"] == "freeze"
     return False
+
+
+def carryable(e):
+    return is_stop(e) or (e["kind"] == "cancel" and e["of"] in ("revoke", "withdraw", "quarantine"))
+
+
+def etime(e):
+    return e.get("carried", e["time"]) if carryable(e) else e["time"]
 
 
 class Item:
@@ -216,6 +224,8 @@ class Ledger:
         self.lapsed = []
         self.released_at = None
         self.seen_owner = False
+        self.ftimes = []
+        self.last = 0
 
     def known(self, it, i):
         return it.delay is None or (it.seal >= 0 and it.seal < i)
@@ -226,6 +236,12 @@ class Ledger:
         if not self.known(it, i):
             return None
         return (it.counts + it.delay, 0, it.idx)
+
+    def mat_idx(self, when, i):
+        for ix, ft in self.ftimes:
+            if ft >= when:
+                return ix
+        return self.last if i == INF else i
 
     def sim(self, i, t):
         S = State()
@@ -262,7 +278,7 @@ class Ledger:
             name = p.get("name")
             if k in ("bindadd", "withdraw") and S.rule.get(name, "login") == "key" and rec["origin"] != "own":
                 return False
-        if it.delay is not None and it.ask.startswith("operator:") and not self.roles.holds("operator", it.ask[9:], i):
+        if it.delay is not None and it.ask.startswith("operator:") and not self.roles.holds("operator", it.ask[9:], self.mat_idx(t, i)):
             return False
         if k == "owner":
             S.reserved = p["reserved"]
@@ -355,6 +371,8 @@ class Ledger:
             self.findings.append({"index": i, "entry": h, "code": code})
             return code
         self.head = h
+        self.ftimes.append((i, etime(e)))
+        self.last = i
         self.evidence.add(e["evidence"])
         if code:
             self.findings.append({"index": i, "entry": h, "code": code})
@@ -373,7 +391,7 @@ class Ledger:
     def judge(self, fact, h):
         e = fact["entry"]
         i = fact["index"]
-        t = e.get("carried", e["time"]) if is_stop(e) else e["time"]
+        t = etime(e)
         kind = e["kind"]
         if self.outside(e):
             return "bad_target"
@@ -388,6 +406,7 @@ class Ledger:
             or (kind == "policy" and (e["op"] != "recover" or "name" not in e))
             or (kind == "label" and (e["label"] != "yanked" or "version" not in e or "name" not in e))
             or (kind == "cancel" and e["of"] in ("recover", "unhold"))
+            or (kind == "advisory" and "hashes" in e and not self.chain.startswith("product/"))
             or (kind == "key" and e["op"] not in ("add", "revoke", "recover"))
         )
         if later:
@@ -403,6 +422,8 @@ class Ledger:
         if self.released(S, t):
             return "no_right"
         who = self.who(by, S, i)
+        if self.login(who) and any(v == "key" for v in S.rule.values()) and not (kind == "policy" and e.get("value") == "login"):
+            return "no_right"
         if kind == "key":
             return self.j_key(fact, h, S, t, who, matured, failed)
         if kind == "bind":
@@ -487,7 +508,7 @@ class Ledger:
         return None
 
     def add_item(self, fact, h, kind, delay, ask, p):
-        return self.stage(kind=kind, idx=fact["index"], hash=h, t=fact["entry"].get("carried", fact["entry"]["time"]), delay=delay, ask=ask, p=p, seal=fact["seal"], counts=fact["counts"])
+        return self.stage(kind=kind, idx=fact["index"], hash=h, t=etime(fact["entry"]), delay=delay, ask=ask, p=p, seal=fact["seal"], counts=fact["counts"])
 
     def waiting_alive(self, matured, failed, pred):
         return [it for it in self.items if it.dead is None and it.delay is not None and it.n not in matured and it.n not in failed and pred(it)]
@@ -749,11 +770,20 @@ class Ledger:
             for v in e["versions"]:
                 if v not in have:
                     return "bad_target"
-            self.stage(kind="advisory", idx=i, hash=h, t=t, delay=None, ask=by, p={"versions": e["versions"]}, seal=-1, counts=0)
+            sums = {r["checksums"] for r in S.releases}
+            for x in e.get("hashes", []):
+                if x not in sums:
+                    return "bad_target"
+            if not e["versions"] and not e.get("hashes"):
+                return "bad_target"
+            self.stage(kind="advisory", idx=i, hash=h, t=t, delay=None, ask=by, p={"versions": e["versions"], "hashes": e.get("hashes", [])}, seal=-1, counts=0)
             return None
         if kind == "recheck":
             if not by.startswith("job:") or not self.roles.holds("job", by[4:], i):
                 return "no_right"
+            S, _, _ = self.sim(i, t)
+            if not any(r["version"] == e["version"] and r["checksums"] == e["manifest"] for r in S.releases):
+                return "bad_target"
             return None
         if kind != "release":
             return "bad_target"
@@ -762,6 +792,10 @@ class Ledger:
         S, _, _ = self.sim(i, t)
         ver = e["version"]
         advised = {v for it in self.items if it.kind == "advisory" and it.dead is None for v in it.p["versions"]}
+        hashes = {x for it in self.items if it.kind == "advisory" and it.dead is None for x in it.p["hashes"]}
+        advised |= {r["version"] for r in S.releases if r["checksums"] in hashes}
+        if e["checksums"] in hashes or any(r["checksums"] == e["checksums"] for r in S.releases):
+            return "bad_version"
         counted = [r for r in S.releases if r["version"] not in advised]
         if counted:
             top = counted[0]["version"]
@@ -784,7 +818,7 @@ class Ledger:
             advs = []
             for it in self.items:
                 if it.kind == "advisory" and it.dead is None:
-                    advs.append({"versions": it.p["versions"], "entry": it.hash})
+                    advs.append({"versions": it.p["versions"], "hashes": it.p["hashes"], "entry": it.hash})
             return {"chain": self.chain, "releases": rel, "advisories": advs}
         released = self.released(S, asof)
         keys = []
@@ -819,7 +853,7 @@ class Ledger:
                     if nn != n:
                         continue
                     labels, state = self.labels(S, matured, failed, nn, v, r)
-                    vers.append({"version": v, "manifest": r["manifest"], "publish": r["hash"], "index": r["idx"], "by": r["by"], "state": state, "labels": labels, "withdrawn": sorted(S.withdrawn.get((nn, v), set()))})
+                    vers.append({"version": v, "manifest": r["manifest"], "publish": r["hash"], "index": r["idx"], "by": r["by"], "state": state, "labels": labels, "withdrawn": bool(S.withdrawn.get((nn, v)))})
                 import functools
                 vers.sort(key=functools.cmp_to_key(lambda a, b: vcmp(a["version"], b["version"])))
                 packages[n] = {"name": n, "rule": S.rule.get(n, "login"), "publishers": pubs, "versions": vers}
@@ -907,13 +941,17 @@ class Log:
         return self.prev
 
 
-def replay_text(title, log, asof):
+def replay_text(title, log, asof, led=None):
     text = "# source: spec/ledger.md, built by derive.py: " + title + "\n"
     text += "asof\t" + str(asof) + "\n"
     if log.opening is not None:
         text += "opening\t" + str(log.opening) + "\n"
     for r in log.roles:
         text += "role\t" + "\t".join(str(x) for x in r) + "\n"
+    for it in (led.items if led else []):
+        if it.kind == "quarantine":
+            for x in it.p["blocks"]:
+                text += "block\t" + x + "\t" + str(it.idx) + "\t" + str(it.dead or 0) + "\n"
     for f in log.facts:
         text += "fact\t" + "\t".join([str(f["index"]), str(f["seal"]), str(f["counts"])]) + "\t" + cj(f["entry"]).decode() + "\n"
         if f["files"]:
@@ -932,7 +970,7 @@ def case(name, rules, title, log, asof, checks=None):
         for f in log.facts:
             e = f["entry"]
             if f["index"] > log.opening and "carried" in e:
-                if not is_stop(e) or e["carried"] < before or e["carried"] > e["time"]:
+                if not carryable(e) or e["carried"] < before or e["carried"] > e["time"]:
                     fail(name + ": carried outside its bounds at " + str(f["index"]))
     for f, code in zip(log.facts, got):
         if f["want"] != code and f["want"] != "-":
@@ -943,13 +981,17 @@ def case(name, rules, title, log, asof, checks=None):
             checks(view, led)
         except AssertionError as err:
             fail("%s: check failed %s" % (name, err))
-    emit("replay/" + name + ".replay", replay_text(title, log, asof))
+    emit("replay/" + name + ".replay", replay_text(title, log, asof, led))
     want = {"findings": led.findings, "view": view}
     emit("replay/" + name + ".want", json.dumps(want, sort_keys=True, indent=1) + "\n")
     CASES.append((name, rules, title))
 
 
 
+
+
+def SUM(v):
+    return H(("checksums " + v).encode())
 
 
 K1, K2, K3 = kid("k1"), kid("k2"), kid("k3")
@@ -1110,7 +1152,8 @@ def build_cases():
     pub_(LL, T0 + 5, bykey("k1"), "1.0.0", want="no_right")
     LL.add("policy", bylogin("ann"), T0 + 6, name=G, op="recover", value="key", want=None)
     pub_(LL, T0 + 7, bykey("k1"), "1.0.0", want="no_right")
-    keyop(LL, T0 + 8, bylogin("ann"), "add", K1, want="no_op")
+    keyop(LL, T0 + 8, bylogin("ann"), "add", K1, want="no_right")
+    keyop(LL, T0 + 9, bykey("k2"), "add", K1, want="no_op")
     case("revoked_never_returns", "a revoked key never publishes again, strict or not", "a strict name set after a revoke does not bring the key back", LL, T0 + 10)
 
     L = Log(OWN)
@@ -1153,18 +1196,32 @@ def build_cases():
 
     L = Log(OWN)
     base(L)
+    keyop(L, T0 + 3, bylogin("ann"), "add", K2, want=None)
+    keyop(L, T0 + 4, bylogin("ann"), "add", K3, want=None)
     L.add("policy", bykey("k1"), T0 + 10, name=G, op="recover", value="key", want=None)
-    keyop(L, T0 + 11, bylogin("ann"), "add", K2, want=None)
-    keyop(L, T0 + 12, bylogin("ann"), "add", K3, want=None)
     bind(L, T0 + 13, bykey("k2"), pub=bykey("k2"), want="no_right")
     bind(L, T0 + 14, bykey("k1"), pub=bykey("k2"), want=None, sealed=(2, 0))
     L.add("withdraw", bykey("k2"), T0 + 15, name=G, version="1.0.0", roles="both", want="no_right")
     L.add("label", bykey("k2"), T0 + 16, name=G, version="1.0.0", label="yanked", op="set", reason="x", ref=REF, want="no_right")
-    keyop(L, T0 + 17, bylogin("ann"), "revoke", K1, want=None)
-    pub_(L, T0 + 18, bykey("k1"), "1.1.0", want="no_right")
+    keyop(L, T0 + 17, bylogin("ann"), "revoke", K1, want="no_right")
     L.add("policy", bylogin("ann"), T0 + 19, name=G, op="recover", value="login", want=None)
-    f = L.add("policy", bykey("k1"), T0 + 20, name=G, op="recover", value="login", want="no_right")
+    L.add("policy", bykey("k1"), T0 + 20, name=G, op="recover", value="login", want="no_op")
     case("strict_name", "strict name: only own keys count and a login-asked loosening waits", "a strict name ignores keys that login added", L, T0 + 30)
+
+    L = Log(OWN)
+    claim(L)
+    keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(L, T0 + 2, bykey("k1"))
+    pub_(L, T0 + 3, bykey("k1"), "1.0.0")
+    L.add("policy", bykey("k1"), T0 + 10, name=G, op="recover", value="key", want=None)
+    keyop(L, T0 + 11, bylogin("ann"), "add", K3, want="no_right")
+    keyop(L, T0 + 12, bylogin("ann"), "revoke", K1, want="no_right")
+    keyop(L, T0 + 13, bylogin("ann"), "revoke", K2, want="no_right")
+    keyop(L, T0 + 14, bylogin("ann"), "recover", K3, want="no_right")
+    f = L.add("policy", bylogin("ann"), T0 + 15, name=G, op="recover", value="login", want=None, sealed=(2, 0))
+    L.add("cancel", bykey("k2"), T0 + 16, owner="acme", of="rule", target=H(cj(f["entry"])), want=None)
+    case("stolen_login", "on a strict name a login may ask only the loosening", "a stolen login cannot end own keys of a strict name and its loosening is cancelled", L, T0 + REGAIN + 100,
+         lambda v, led: [None for _ in [0] if find(v, G)["rule"] == "key" and [k["state"] for k in v["keys"]] == ["in_force", "in_force"] or (_ for _ in ()).throw(AssertionError("stolen"))])
 
     L = Log(OWN)
     base(L)
@@ -1195,7 +1252,7 @@ def build_cases():
     L.add("cancel", bykey("k1"), T0 + 15, owner="acme", of="withdraw", target=H(cj(g["entry"])), want="bad_target")
     L.add("cancel", bykey("k1"), T0 + 16, owner="acme", of="add", target=H(cj(f["entry"])), want="bad_target")
     case("withdraw", "withdraw waits DELAY_WITHDRAW per role and is cancelable", "a withdraw of the output role matures, one of the proof role is cancelled", L, T0 + 10 + WDR + 5,
-         lambda v, led: [None for _ in [0] if find(v, G)["versions"][0]["withdrawn"] == ["output"] or (_ for _ in ()).throw(AssertionError("withdrawn"))])
+         lambda v, led: [None for _ in [0] if find(v, G)["versions"][0]["withdrawn"] is True or (_ for _ in ()).throw(AssertionError("withdrawn"))])
 
     L = Log(OWN)
     base(L)
@@ -1291,7 +1348,7 @@ def build_cases():
     L.add("policy", OPERATOR, T0 + 6, name=G, op="hold", want="later")
     L.add("cancel", bykey("k1"), T0 + 8, owner="acme", of="unhold", target=H(b"x"), want="later")
     L.add("label", bykey("k1"), T0 + 9, name=G, version="1.0.0", label="impersonation", op="set", reason="x", ref=REF, want="later")
-    L.add("release", RELEASE, T0 + 10, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want="bad_target", skip=True)
+    L.add("release", RELEASE, T0 + 10, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want="bad_target", skip=True)
     case("later_kinds", "kinds with no effect yet give later and still chain", "kinds that have no effect in this release", L, T0 + 20)
 
     L = Log(OWN)
@@ -1321,34 +1378,35 @@ def build_cases():
     keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
     bind(L, T0 + 50, bykey("k1"), want=None)
     L.open()
-    keyop(L, T0 + 100, bylogin("ann"), "revoke", K1, want=None, carried=T0 + 60)
-    L.add("bind", bykey("k1"), T0 + 101, name=G, op="remove", publisher=bykey("k1"), want=None, carried=T0 + 55)
-    case("carried_stop", "a carried stop is judged at its carried time, inside an opening", "a stop carried at 55 does not see the revoke carried at 60", L, T0 + 200)
+    L.add("bind", bykey("k1"), T0 + 100, name=G, op="remove", publisher=bykey("k1"), want=None, carried=T0 + 55)
+    keyop(L, T0 + 101, bylogin("ann"), "revoke", K1, want=None, carried=T0 + 60)
+    L.add("bind", bykey("k1"), T0 + 102, name=G, op="remove", publisher=bykey("k1"), want="no_right", carried=T0 + 70)
+    case("carried_stop", "a carried stop is judged in index order at its carried time, inside an opening", "a stop carried at 55 is judged before the revoke carried at 60 and one carried at 70 finds the key ended", L, T0 + 200)
 
     P = Log("product/rtly")
-    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 1, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want="bad_version")
-    P.add("release", RELEASE, T0 + 2, product="rtly", version="0.9.0", commit="a" * 40, checksums=MAN, want="bad_version")
-    P.add("release", RELEASE, T0 + 3, product="rtly", version="3.0.0", commit="a" * 40, checksums=MAN, want="bad_version")
-    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.1", commit="b" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.2", commit="b" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.10", commit="b" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.9", commit="b" * 40, checksums=MAN, want="bad_version")
-    P.add("release", RELEASE, T0 + 5, product="rtly", version="1.1.0", commit="b" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 6, product="rtly", version="2.0.0", commit="c" * 40, checksums=MAN, want=None)
-    P.add("release", OPERATOR, T0 + 7, product="rtly", version="2.1.0", commit="c" * 40, checksums=MAN, want="no_right")
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want=None)
+    P.add("release", RELEASE, T0 + 1, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want="bad_version")
+    P.add("release", RELEASE, T0 + 2, product="rtly", version="0.9.0", commit="a" * 40, checksums=SUM("0.9.0"), want="bad_version")
+    P.add("release", RELEASE, T0 + 3, product="rtly", version="3.0.0", commit="a" * 40, checksums=SUM("3.0.0"), want="bad_version")
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.1", commit="b" * 40, checksums=SUM("1.1.0-rc.1"), want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.2", commit="b" * 40, checksums=SUM("1.1.0-rc.2"), want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.10", commit="b" * 40, checksums=SUM("1.1.0-rc.10"), want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.9", commit="b" * 40, checksums=SUM("1.1.0-rc.9"), want="bad_version")
+    P.add("release", RELEASE, T0 + 5, product="rtly", version="1.1.0", commit="b" * 40, checksums=SUM("1.1.0"), want=None)
+    P.add("release", RELEASE, T0 + 6, product="rtly", version="2.0.0", commit="c" * 40, checksums=SUM("2.0.0"), want=None)
+    P.add("release", OPERATOR, T0 + 7, product="rtly", version="2.1.0", commit="c" * 40, checksums=SUM("2.1.0"), want="no_right")
     P.add("advisory", OPERATOR, T0 + 8, product="rtly", versions=["1.0.0"], ref=REF, want=None)
     P.add("advisory", OPERATOR, T0 + 9, product="rtly", versions=["8.0.0"], ref=REF, want="bad_target")
-    P.add("release", "release:" + kid("old"), T0 + 10, product="rtly", version="2.1.0", commit="c" * 40, checksums=MAN, want="no_right")
+    P.add("release", "release:" + kid("old"), T0 + 10, product="rtly", version="2.1.0", commit="c" * 40, checksums=SUM("2.1.0"), want="no_right")
     case("product_release", "a release is above all earlier ones and at most one major up", "release order on a product chain", P, T0 + 20)
 
     L = Log(OWN)
     claim(L)
     L.add("order", "hub", T0 + 1, op="freeze", reason="x", ref=REF, since=0, want="bad_target", prev=None, skip=True)
     L.add("seal", "hub", T0 + 2, size=1, at=T0, heads=MAN, want="bad_target", prev=None, skip=True)
-    bind(L, T0 + 3, bykey("k1"), name="zed/geo", want="bad_target", skip=True)
-    L.add("release", RELEASE, T0 + 4, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want="bad_target", skip=True)
-    L.add("key", bykey("k1"), T0 + 5, owner="zed", op="add", key=K2, want="bad_target", skip=True)
+    L.add("bind", bykey("k1"), T0 + 3, name="zed/geo", op="add", publisher=bykey("k1"), want="bad_target", prev=H(b"foreign head"), skip=True)
+    L.add("release", RELEASE, T0 + 4, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want="bad_target", prev=H(b"foreign head"), skip=True)
+    L.add("key", bykey("k1"), T0 + 5, owner="zed", op="add", key=K2, want="bad_target", prev=H(b"foreign head"), skip=True)
     bind(L, T0 + 6, bykey("k1"), want=None)
     case("other_chain", "an entry of another chain, an order and a seal are not chain entries", "facts that belong to no part of this chain change nothing and keep the head", L, T0 + 10)
 
@@ -1365,25 +1423,44 @@ def build_cases():
     bind(L, T0 + 1 + ADD + 5, bykey("k1"), want="no_right")
     case("operator_void", "an operator add is void when the operator range ended before it matured", "a key added by an operator whose range ended never acts", L, T0 + 2 * ADD)
 
+    L = Log(OWN, roles=[("operator", kid("operator"), 0, 130), ("release", kid("release"), 0, 0)])
+    L.add("owner", OPERATOR, T0, owner="acme", want=None)
+    keyop(L, T0 + 1, OPERATOR, "add", K1, want=None, sealed=(2, 0))
+    bind(L, T0 + 1 + ADD + 5, bykey("k1"), want=None)
+    pub_(L, T0 + 1 + ADD + 6, bykey("k1"), "1.0.0", want=None)
+    case("operator_rotation", "an operator add acts when its operator held the role at the add and at the first entry at or after the wait", "a key added by an operator survives a rotation of the operator key", L, T0 + 2 * ADD)
+
     P = Log("product/rtly")
-    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 1, product="rtly", version="2.0.0", commit="a" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 2, product="rtly", version="1.1.0", commit="a" * 40, checksums=MAN, want="bad_version")
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want=None)
+    P.add("release", RELEASE, T0 + 1, product="rtly", version="1.1.0", commit="a" * 40, checksums=SUM("1.0.0"), want="bad_version")
+    P.add("advisory", OPERATOR, T0 + 2, product="rtly", versions=[], hashes=[H(b"unknown")], ref=REF, want="bad_target")
+    P.add("advisory", OPERATOR, T0 + 3, product="rtly", versions=[], hashes=[SUM("1.0.0")], ref=REF, want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.2.0", commit="a" * 40, checksums=SUM("1.0.0"), want="bad_version")
+    P.add("release", RELEASE, T0 + 5, product="rtly", version="1.2.0", commit="a" * 40, checksums=SUM("1.2.0"), want=None)
+    case("release_hash", "a release may not re-name the checksums of an earlier release or of an advisory", "advisories name hashes as well as versions", P, T0 + 10)
+
+    P = Log("product/rtly")
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want=None)
+    P.add("release", RELEASE, T0 + 1, product="rtly", version="2.0.0", commit="a" * 40, checksums=SUM("2.0.0"), want=None)
+    P.add("release", RELEASE, T0 + 2, product="rtly", version="1.1.0", commit="a" * 40, checksums=SUM("1.1.0"), want="bad_version")
     P.add("advisory", OPERATOR, T0 + 3, product="rtly", versions=["2.0.0"], ref=REF, want=None)
-    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0", commit="a" * 40, checksums=MAN, want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0", commit="a" * 40, checksums=SUM("1.1.0"), want=None)
+    P.add("release", RELEASE, T0 + 5, product="rtly", version="3.0.0", commit="a" * 40, checksums=SUM("3.0.0"), want="bad_version")
     case("release_advised", "an advised release is not counted when a release is ordered", "a release that was advised no longer blocks the honest ones", P, T0 + 10)
 
     P = Log("product/rtly", roles=[("release", kid("release"), 0, 0), ("job", kid("job"), 0, 0)])
-    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
-    P.add("recheck", "job:" + kid("job"), T0 + 1, product="rtly", version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want=None)
-    P.add("recheck", OPERATOR, T0 + 2, product="rtly", version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want="no_right")
-    P.add("recheck", "job:" + kid("other"), T0 + 3, product="rtly", version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want="no_right")
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want=None)
+    P.add("recheck", "job:" + kid("job"), T0 + 1, product="rtly", version="1.0.0", manifest=SUM("1.0.0"), result="match", job=kid("job")[:32], builder="b1", want=None)
+    P.add("recheck", OPERATOR, T0 + 2, product="rtly", version="1.0.0", manifest=SUM("1.0.0"), result="match", job=kid("job")[:32], builder="b1", want="no_right")
+    P.add("recheck", "job:" + kid("job"), T0 + 4, product="rtly", version="1.0.0", manifest=H(b"other sums"), result="match", job=kid("job")[:32], builder="b1", want="bad_target")
+    P.add("recheck", "job:" + kid("job"), T0 + 5, product="rtly", version="9.9.9", manifest=SUM("9.9.9"), result="match", job=kid("job")[:32], builder="b1", want="bad_target")
+    P.add("recheck", "job:" + kid("other"), T0 + 3, product="rtly", version="1.0.0", manifest=SUM("1.0.0"), result="match", job=kid("job")[:32], builder="b1", want="no_right")
     case("product_recheck", "a product chain holds rechecks of a job key and they change no view", "only a job key with the role logs a recheck on a product chain", P, T0 + 10)
 
     P = Log("product/rtly", roles=[("release", kid("release"), 0, 115)])
-    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 1, product="rtly", version="1.1.0", commit="a" * 40, checksums=MAN, want=None)
-    P.add("release", RELEASE, T0 + 2, product="rtly", version="1.2.0", commit="a" * 40, checksums=MAN, want="no_right")
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want=None)
+    P.add("release", RELEASE, T0 + 1, product="rtly", version="1.1.0", commit="a" * 40, checksums=SUM("1.1.0"), want=None)
+    P.add("release", RELEASE, T0 + 2, product="rtly", version="1.2.0", commit="a" * 40, checksums=SUM("1.2.0"), want="no_right")
     case("role_window", "a role holds for an index range", "a release key replaced at index 150", P, T0 + 20)
 
 
@@ -1457,12 +1534,38 @@ def build_names():
     return out
 
 
+def build_fold():
+    O = Log(OWN, start=100, step=20)
+    claim(O)
+    bind(O, T0 + 1, bykey("k1"), want=None)
+    pub_(O, T0 + 2, bykey("k1"), "1.0.0", want=None)
+    pub_(O, T0 + 3, bykey("k2"), "1.1.0", want="no_right")
+    P = Log("product/rtly", start=110, step=20)
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want=None)
+    P.add("release", RELEASE, T0 + 1, product="rtly", version="1.0.0", commit="a" * 40, checksums=SUM("1.0.0"), want="bad_version")
+    asof = T0 + 100
+    chains, views, found = {}, {}, {}
+    for L in (O, P):
+        led, got = L.reduce(asof)
+        for f, code in zip(L.facts, got):
+            if f["want"] != code:
+                fail("fold: " + L.chain + " at " + str(f["index"]) + " gave " + repr(code))
+        chains[L.chain] = [{"counts": f["counts"], "entry": f["entry"], "files": f["files"], "index": f["index"], "seal": f["seal"]} for f in L.facts]
+        views[L.chain] = led.view(asof)
+        found[L.chain] = led.findings
+    last = max(f["index"] for L in (O, P) for f in L.facts)
+    fold = {"chains": chains, "format": 1, "index": last, "root": H(b"root of the roundtrip fold")}
+    emit("fold/roundtrip.fold", cj(fold).decode() + "\n")
+    emit("fold/roundtrip.want", json.dumps({"asof": asof, "findings": found, "views": views}, sort_keys=True, indent=1) + "\n")
+
+
 def main():
+    build_fold()
     tsv("constants.tsv", "the Constants table of spec/ledger.md, the rows that ledger owns. Durations are whole seconds", ["name", "value"], [(k, v) for k, v in C.items()])
     build_cases()
     names = build_names()
-    tsv("names.tsv", "spec/ledger.md, section Names: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved is spec/reserved.txt. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py", ["row", "owner", "github_login", "tag", "now", "result"], names)
-    tsv("skeleton.tsv", "spec/ledger.md, section Names: the skeleton of an owner name, as manifest.Skeleton gives it", ["owner", "skeleton"], [(n, skeleton(n)) for n in ["acme", "big-corp", "bigcorp", "b-igcorp", "num1", "numl", "acme0", "acmeo", "vvhat", "what", "c0re", "core", "rnail", "mail", "il1", "lll", "a1b", "a-b", "x-0-1"]])
+    tsv("names.tsv", "spec/ledger.md, section Hub: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved is spec/reserved.txt. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py", ["row", "owner", "github_login", "tag", "now", "result"], names)
+    tsv("skeleton.tsv", "spec/ledger.md, section Hub: the skeleton of an owner name, as manifest.Skeleton gives it", ["owner", "skeleton"], [(n, skeleton(n)) for n in ["acme", "big-corp", "bigcorp", "b-igcorp", "num1", "numl", "acme0", "acmeo", "vvhat", "what", "c0re", "core", "rnail", "mail", "il1", "lll", "a1b", "a-b", "x-0-1"]])
     findings = [
         ("no_right", "claim_publish", "the publish by key k2"), ("no_op", "key_add_wait", "the second add of k2"),
         ("name_taken", "claim_publish", "the second owner entry"), ("version_exists", "claim_publish", "the second publish of 1.0.0"),

@@ -1,4 +1,4 @@
-# source: spec/ledger.md, section Names: the skeleton of an owner name, as manifest.Skeleton gives it
+# source: spec/ledger.md, section Hub: the skeleton of an owner name, as manifest.Skeleton gives it
 # columns: owner, skeleton
 acme	acme
 big-corp	blgcorp

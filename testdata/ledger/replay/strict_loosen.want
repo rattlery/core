@@ -49,7 +49,7 @@
       "publish": "sha256:be1acff3f91b14e413224686c80f0f434acf8e03ee4d7a6e92d3ce7a8261d609",
       "state": "available",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }

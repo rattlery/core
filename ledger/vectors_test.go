@@ -147,7 +147,7 @@ func TestReplayFilesAreWellFormed(t *testing.T) {
 			cells := strings.SplitN(line, "\t", 5)
 
 			switch cells[0] {
-			case "asof", "role", "files", "opening":
+			case "asof", "role", "files", "opening", "block":
 			case "fact":
 				last = checkFact(t, row[0], cells, last)
 			default:
@@ -263,5 +263,29 @@ func TestNameRowsHaveKnownResults(t *testing.T) {
 		if !slices.Contains([]string{"ok", "name_taken", "no_right"}, row[5]) {
 			t.Errorf("%s: result %q", row[0], row[5])
 		}
+	}
+}
+
+func TestFoldIsCanonical(t *testing.T) {
+	t.Parallel()
+
+	raw := read(t, "fold/roundtrip.fold")
+
+	var fold struct {
+		Chains map[string][]json.RawMessage `json:"chains"`
+		Root   string                       `json:"root"`
+		Format int                          `json:"format"`
+	}
+
+	err := json.Unmarshal([]byte(raw), &fold)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	good := fold.Format == 1 && len(fold.Chains) > 0
+	good = good && strings.HasPrefix(fold.Root, "sha256:") && strings.HasSuffix(raw, "}\n")
+
+	if !good {
+		t.Errorf("fold is not well formed: %d chains, format %d", len(fold.Chains), fold.Format)
 	}
 }

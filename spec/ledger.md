@@ -13,7 +13,7 @@ Version 1. This is the contract for `core/ledger`, the one reducer that turns th
 
 This file fixes the chains of an owner and of a product, and the checks the hub makes before it logs. It does not fix who may ask (the statement and its signature are translog's), how a login becomes a tag, how a rate limit works or what the hub shows before a checkpoint covers an entry. Limits on counts, such as keys for each owner or packages for each owner, are settings of the hub and are not in this file. Only formats and rules that a client must repeat are here.
 
-Entries of kinds that have no effect yet (recheck on an owner chain, policy other than recover on a name, labels other than yanked, a cancel of recover or unhold, a key op other than add, revoke and recover) get the finding `later`. They stay in the chain and keep the links. A later version of this file gives them effect, and a reader of this version shows nothing for them.
+Entries of kinds that have no effect yet (recheck on an owner chain, policy other than recover on a name, labels other than yanked, a label with no version, an advisory with hashes on an owner chain, a cancel of recover or unhold, a key op other than add, revoke and recover) get the finding `later`. They stay in the chain and keep the links. A later version of this file gives them effect, and a reader of this version shows nothing for them.
 
 ## Go API
 
@@ -25,6 +25,7 @@ type Fact struct {
     Index  int64
     Seal   int64
     Counts int64
+    Files  []string
 }
 
 type Roles interface {
@@ -44,7 +45,7 @@ type Lapse struct {
 
 type Chain struct{ /* unexported */ }
 
-func Reduce(name string, facts []Fact, roles Roles) (*Chain, error)
+func Reduce(name string, facts []Fact, roles Roles, blocks Blocks) (*Chain, error)
 func (c *Chain) Sealed(index, seal, counts int64)
 func (c *Chain) Findings() []Finding
 func (c *Chain) Lapses(asOf int64) []Lapse
@@ -59,36 +60,114 @@ type Claim struct {
     Login string
     Tag   string
     Now   int64
-    Files []string
+}
+
+type Blocks interface {
+    Blocked(file string, index int64) bool
 }
 
 func NewHub(roles Roles, reserved []string) *Hub
+func LoadHub(data []byte, roles Roles, reserved []string) (*Hub, string, error)
+func (h *Hub) Marshal(root string) []byte
 func (h *Hub) Check(f Fact, claim Claim) string
 func (h *Hub) Apply(f Fact, claim Claim) string
 func (h *Hub) Chain(name string) *Chain
+
+type OwnerView struct {
+    Chain    string        `json:"chain"`
+    Reserved bool          `json:"reserved"`
+    Released bool          `json:"released"`
+    Tag      string        `json:"tag"`
+    Keys     []KeyView     `json:"keys"`
+    Waiting  []WaitView    `json:"waiting"`
+    Lapses   []Lapse       `json:"lapses"`
+    Packages []PackageView `json:"packages"`
+}
+
+type KeyView struct {
+    ID     string `json:"id"`
+    Origin string `json:"origin"`
+    State  string `json:"state"`
+    Added  int64  `json:"added"`
+    Since  int64  `json:"since"`
+    Ends   int64  `json:"ends"`
+    Via    string `json:"via"`
+}
+
+type WaitView struct {
+    Entry   string `json:"entry"`
+    Index   int64  `json:"index"`
+    Of      string `json:"of"`
+    Subject string `json:"subject"`
+    Counts  int64  `json:"counts"`
+}
+
+type PackageView struct {
+    Name       string          `json:"name"`
+    Rule       string          `json:"rule"`
+    Publishers []PublisherView `json:"publishers"`
+    Versions   []VersionView   `json:"versions"`
+}
+
+type PublisherView struct {
+    Publisher string `json:"publisher"`
+    Bound     int64  `json:"bound"`
+    Since     int64  `json:"since"`
+}
+
+type VersionView struct {
+    Version   string   `json:"version"`
+    Manifest  string   `json:"manifest"`
+    Publish   string   `json:"publish"`
+    Index     int64    `json:"index"`
+    By        string   `json:"by"`
+    State     string   `json:"state"`
+    Labels    []string `json:"labels"`
+    Withdrawn bool     `json:"withdrawn"`
+}
+
+type ProductView struct {
+    Chain      string         `json:"chain"`
+    Releases   []ReleaseView  `json:"releases"`
+    Advisories []AdvisoryView `json:"advisories"`
+}
+
+type ReleaseView struct {
+    Version   string `json:"version"`
+    Commit    string `json:"commit"`
+    Checksums string `json:"checksums"`
+    Index     int64  `json:"index"`
+    Hash      string `json:"hash"`
+}
+
+type AdvisoryView struct {
+    Versions []string `json:"versions"`
+    Hashes   []string `json:"hashes"`
+    Entry    string   `json:"entry"`
+}
 
 type Error struct{ Code string }
 
 func (e *Error) Error() string
 ```
 
-- The views are exported types with the JSON members of the section Views as their tags. `OwnerView` has `Chain, Reserved, Released, Tag string/bool, Keys []KeyView, Waiting []WaitView, Lapses []Lapse, Packages []PackageView`. `PackageView` has `Name, Rule, Publishers []string, Versions []VersionView`. `VersionView` has `Version, Manifest, Publish, Index, By, State, Labels, Withdrawn`. `ProductView` has `Chain, Releases []ReleaseView, Advisories []AdvisoryView`. A reader such as read.md may rely on these and on nothing else of the chain.
+- The views are the exported types above, with the JSON members of the section Views as their tags. A reader such as read.md may rely on these and on nothing else of the chain. `Withdrawn` is true when any role of the version is withdrawn.
 - `name` is the chain name of translog: `owner/<owner>` or `product/<product>`. A chain holds only the entries of that chain, in log order. A fact that is not of this chain, an order or a seal included, is `bad_target`. It does not move the head and does not use its evidence.
 - `Index` is the log index of the entry. `Seal` is the log index of the first seal that covers the entry, or -1 if none does. `Counts` is the second from which a wait of the entry counts, which is the lower of the seal's at and the seal's time, or 0 if Seal is -1. All of them are int64, as in translog.
 - `Roles` answers whether a key held a role at a log index. The role is operator, release or job. A key holds it from the index that put it in the trust bundle up to but not including the index that took it out. The implementation is trust.Bundle.
-- `Reduce` applies every fact in order with Apply and never refuses one. Its error is an `*Error` with the code `bad_name` for a name that is neither of the two forms, or `bad_order` for indexes that do not rise, and the chain is then nil. A refused fact is a Finding and changes nothing, except that a fact that links is part of the chain and moves the head. A fact the hub refused as `blocked` is never logged, so Reduce never sees one.
+- `Reduce` applies every fact in order with Apply and never refuses one. Its error is an `*Error` with the code `bad_name` for a name that is neither of the two forms, or `bad_order` for indexes that do not rise, and the chain is then nil. A refused fact is a Finding and changes nothing, except that a fact that links is part of the chain and moves the head. `blocks` answers whether a file was blocked at a log index by the quarantine entries of the whole log, from any chain, that were live then: a quarantine blocks from the index after its own, and a cancel lifts the block from its own index. A publish with a blocked file is `blocked`. The hub refuses it and never logs it, so a chain that a client reads holds none, and it does not move the head. The `.replay` files carry the blocks as `block` rows.
 - `Sealed` tells a chain that a seal now covers an entry. Reduce over facts that hold their final Seal and Counts gives the same chain as Apply of each fact followed by Sealed when its seal passes.
 - `Check` gives the finding code Apply would give and changes nothing. `Check` and `Apply` of a chain that has no owner give `no_right` for any entry that is not an owner entry. `Apply` gives the same code and then changes the chain. The empty string means the entry has effect or is a delayed entry that is now waiting.
 - `Owner` and `Product` give the view at a time in seconds. Neither changes the chain. The view of a name that is not a chain of that form is the zero view. `Lapses` lists every lapse at that time, a claim that is about to lapse included, and the tag of each is barred from a new claim.
-- `Hub` holds many chains, the reserved names and the blocked files. `Check` and `Apply` send the fact to its chain, which is made on the first owner entry or, for a product, on its first entry, and do the admission rules of the section Hub. `Claim` is what the hub knows about the asker and the entry cannot say: the GitHub login name, the tag of that login, the hub's clock and the file hashes of a publish.
+- `Hub` holds many chains, the reserved names and the blocked files. `Chain(name)` is nil for a chain the hub does not hold. `Check` and `Apply` send the fact to its chain, which is made on the first owner entry or, for a product, on its first entry, and do the admission rules of the section Hub. `Claim` is what the hub knows about the asker and the entry cannot say: the GitHub login name, the tag of that login, and the hub's clock.
 - `reserved` is the lines of `spec/reserved.txt`. NewHub takes them as given. The file holds valid owner names, one in a line, sorted bytewise, with no repeat, no two of the same skeleton and a final line feed.
 
 ## Judging an entry
 
 An entry is judged once, in log order, against the chain as it stands at the entry's index. Judging gives a finding code or none. A refused entry changes nothing.
 
-- The time of an entry is its `carried` if it has one and its `time` if not. `carried` counts only on a stop, and the class table of translog's log.md says which entries are stops, which this file does not repeat. On any other entry `carried` is ignored. Everything below that says "at the time" means that.
-- An entry whose `prev` is not the head of the chain is `bad_link`. It is not part of the chain, does not move the head and does not use its evidence. The first entry of a chain has no prev and the head is then empty.
+- The time of an entry is its `carried` if it has one and its `time` if not. `carried` counts only on a carryable entry, as the class table of translog's log.md says: a stop, or a cancel whose `of` is revoke, withdraw or quarantine. On any other entry `carried` is ignored. Entries are judged in index order, so a carried entry never sees the effect of a later index that carries an earlier time. A carried stop is tested, including its asker, at its carried time. Everything below that says "at the time" means that.
+- Checks go in this order: chain membership (`bad_target`), then `bad_link`, then `replayed`, then `later`, then the rights and the rest. An entry whose `prev` is not the head of the chain is `bad_link`. It is not part of the chain, does not move the head and does not use its evidence. The first entry of a chain has no prev and the head is then empty.
 - An entry whose `evidence` an earlier entry of the chain has already used is `replayed`. A refused entry other than bad_link and bad_target of another chain uses its evidence all the same, so a refused statement cannot be asked again. The used evidence stays after a lapse restarts the chain.
 - An entry that is not of this chain's kind set, or names an owner or a product other than the chain's, is `bad_target`.
 - A kind that has no effect yet is `later`. This is judged before the rights, so a later entry is later for anyone.
@@ -100,6 +179,7 @@ A delayed entry does not act when it is logged. It acts at `Counts` plus its del
 
 - The effects of a chain are replayed in order of the time they act. At the same time, a wait that ends comes before an entry that acts at once, and then the lower index comes first.
 - A delayed entry that acts but whose asker is a key that is no longer in force at that time has no effect. An operator-asked add is void if the operator range has ended by then. A bind add or a withdraw asked by a login-origin key is tested against strict again when it acts.
+- A waiting act needs its right twice: at the index of the asking entry and at the maturing entry. The maturing entry is the first entry of the chain whose time is at or after the second the wait ends, or the judged entry if none is. A role that ended between them voids it. A view uses the head index when no such entry exists. A role rotation after the maturing entry changes nothing.
 - A wait is inclusive: an entry acts at the second `Counts` plus the delay, not one second before.
 - A cancel removes a waiting entry. It cannot remove one that has acted, that has no effect or that is already cancelled, which is `bad_target`. Log.md's class table says what a cancel may target. A wait that is only the matured part of a revoke, or the asker of a wait that is no longer in force, is judged again when the wait ends, so a right that went in the meantime stops it.
 
@@ -114,7 +194,7 @@ The first column is the kind, the others the forms of `by` that may ask it. A fo
 | key revoke | yes | no | no | yes | no | no | no |
 | key recover | no | no | no | yes | no | no | no |
 | bind | yes | no | no | no | no | no | no |
-| cancel (add, rule, withdraw) | yes | no | no | yes | no | no | no |
+| cancel (add, recover, unhold, rule, withdraw) | yes | no | no | yes | no | no | no |
 | cancel (revoke) | yes | no | no | yes | no | no | no |
 | cancel (quarantine) | no | no | no | no | yes | no | no |
 | policy recover with the value key | yes | no | no | yes | no | no | no |
@@ -127,6 +207,8 @@ The first column is the kind, the others the forms of `by` that may ask it. A fo
 | release | no | no | no | no | no | yes | no |
 | recheck (product chain) | no | no | no | no | no | no | job: yes |
 
+- The login wrapper of log.md, the unsigned form, covers only key add, revoke and recover, policy recover with the value key or login, and cancel.
+- On a strict name a login may ask one thing, the loosening, which waits `DELAY_REGAIN`. Every other act of a login there, including revoke, recover and add, is `no_right` until the loosening has acted. Any own key in force cancels it. An own key that is in force cancels the loosening for good.
 - An account key is a key that the chain knows and has not ended, whether it has a publisher binding or not. On a strict name only own keys count as account keys for that name. A key that is ended never asks and never publishes again.
 - The form hub acts on no chain and gets `no_right`. The form job acts only on a product chain, and only with a recheck.
 - On a name that is not strict the login is the identity and acts at once. A stolen login that owns a name that is not strict is the accepted price. Strict mode is the only defence. The trust in a login rests on the hub's word, and the tag in `login:<tag>` must derive from the immutable GitHub account number, never from the login name.
@@ -140,7 +222,7 @@ The first column is the kind, the others the forms of `by` that may ask it. A fo
 
 - `owner` by a login with a key claims the name. The key is an own key from the time of the entry. `owner` by the operator without a key reserves the name for the operator and has no tag. Any other form, or a key on a reservation, or no key on a claim, is `no_right`.
 - A second owner entry on a chain that is not released is `name_taken`.
-- A claim with no effective publish `LAPSE_CLAIM` after its time is released. A released chain acts as empty: every entry but an owner entry is `no_right` and the view says released. A new owner entry on a released chain starts the chain again with nothing carried over, and the lapsed claim stays as a lapse record in `Lapses` that the hub reads. A reservation never lapses. A chain that has had an effective publish never lapses.
+- A claim with no effective publish (any accepted publish) `LAPSE_CLAIM` after its time is released. A released chain acts as empty: every entry but an owner entry is `no_right` and the view says released. A new owner entry on a released chain starts the chain again with nothing carried over, and the lapsed claim stays as a lapse record in `Lapses` that the hub reads. A reservation never lapses. A chain that has had an effective publish never lapses.
 
 ### Keys
 
@@ -168,7 +250,7 @@ A name is `login` by default. `policy recover` with the value `key` makes it `ke
 
 - Setting strict is a stop. An account key or the login asks, and it acts at once. Already strict is `no_op`.
 - Turning strict off is a rule change that waits. An own key asks and the wait is `DELAY_ADD`. The login asks and the wait is `DELAY_REGAIN`, and any own key in force may cancel it. A login-origin key cannot ask. A name already login, or with a waiting loosening, is `no_op`.
-- On a strict name only own keys count as account keys for bind, withdraw, yank and cancel on that name. The login can still add and revoke keys, but it cannot bind or publish, and a key it adds never acts on a strict name. The owner who loses every own key regains a strict name by the login's loosening after `DELAY_REGAIN`, which any own key in force can cancel.
+- On a strict name only own keys count as account keys for bind, withdraw, yank and cancel on that name. The login cannot add, revoke or recover keys, bind or publish there. Only the loosening is open to it. The owner who loses every own key regains a strict name by the login's loosening after `DELAY_REGAIN`, which any own key in force can cancel.
 - A binding made before the name turned strict stays. The owner removes it.
 
 ### Cancel
@@ -177,19 +259,21 @@ A name is `login` by default. `policy recover` with the value `key` makes it `ke
 
 - To cancel a key add or a key revoke: an account key or the login. To cancel a retro wait: an own key in force. To cancel a bind add, a rule or a withdraw: an own key if the name is strict, any account key or the login if not.
 - `cancel of quarantine` is the operator's. It ends the quarantine and its blocks at once.
-- A cancel is a stop. It acts at once.
+- A cancel acts at once. The class table of log.md says which cancels are stops. A cancel of quarantine is not a stop but is carryable.
 
 ### Quarantine and advisory
 
 - `quarantine`. The operator asks. The target is one version of a name of the chain, or the whole owner. A version that does not exist is `bad_target`. A version already quarantined is `no_op`, and a whole-owner quarantine is never `no_op`. It acts at once. The version has the state `quarantined` and a hub does not serve it. A quarantine of the whole owner covers every version below the entry's index and none that come later. `blocks` are file hashes the hub refuses in a later publish, from any name, until the quarantine is cancelled.
 - `recheck`. A `job:` key that holds the role `job` at the entry's index asks, and any other form is `no_right`. It is logged and has no effect on any view in this version. On an owner chain a recheck is `later`.
-- `advisory`. The operator asks. Every listed version must exist or the entry is `bad_target`. It gives the label `advisory` to each. It is never lifted.
+- `advisory`. The operator asks. Every listed version or hash must exist or the entry is `bad_target`. On a product chain it may name hashes of release checksums as well as versions and an empty entry is `bad_target`. It gives the label `advisory` to each. It is never lifted.
 
 ### Revoked versions
 
-A key revoke may carry `from`, a log index. When the revoke has acted, every version that the key published at an index of `from` or above is `revoked`, and every binding the key added at or above `from` ends with them. With no `from` the index is that of the revoke itself, so a version published before the revoke stays. While a revoke or its retro wait is pending, the versions it will cover and that exist already carry the label `pending`, until it is cancelled or fails. A revoked version has the state `revoked`, is not resolved by a client and is not hidden by the hub.
+A key revoke may carry `from`, a log index. When the revoke has acted, every version that the key published at an index of `from` or above is `revoked`, and every binding the key added at or above `from` ends with them. A version published through such a binding is revoked too, at or above `from`. A key already ended gets `no_op` for a later retro. With no `from` the index is that of the revoke itself, so a version published before the revoke stays. While a revoke or its retro wait is pending, the versions it will cover and that exist already carry the label `pending`, until it is cancelled or fails. A revoked version has the state `revoked`, is not resolved by a client and is not hidden by the hub.
 
 ## The product chain
+
+A release may not re-name a checksums hash that an earlier release or an advisory named, which is `bad_version`. A recheck names the checksums hash of its release as `manifest`, with the product and version of that release, or is `bad_target`. Releases whose hash an advisory names count as advised for the major limit. The major limit counts unadvised releases only.
 
 A product chain is `product/<product>` and holds `release`, `advisory` and `recheck`.
 
@@ -209,9 +293,13 @@ The hub makes these checks and a client does not repeat them, since they need wh
 
 ## Views
 
-`Owner` gives, as JSON members of a view: `chain`, `reserved`, `released`, `tag` (empty if reserved), `keys`, `waiting`, `lapses`, `packages`. A key is `id`, `origin`, `state` (in_force or revoked), `added` (the log index), `since` (seconds), `ends` (seconds, 0 if in force) and `via` (key or login, empty if in force), sorted by id. A wait is `entry`, `index`, `of`, `subject` and `counts`, which is the second it acts, or 0 while no seal covers it, sorted by index. `of` is add_key, add_bind, revoke, retro, rule or withdraw, and `subject` is the key id, `<name> <publisher>`, `<name> <value>` or `<name> <version>`. `lapses` is the list of `tag` and `at`. A package is `name`, `rule`, `publishers` and `versions`, packages sorted by name, publishers by publisher and versions by `CompareVersions`. A version is `version`, `manifest`, `publish`, `index`, `by`, `state`, `labels` and `withdrawn`. `state` is available, revoked or quarantined, and quarantined beats revoked, which beats available. `labels` is bytewise ascending from advisory, pending, quarantined, revoked and yanked. A reader adds `stale` for a checkpoint it holds too long, which this file does not decide. `Product` gives `chain`, `releases` in version order, each `version`, `commit`, `checksums`, `index` and `hash`, and `advisories`, each `versions` and `entry`.
+`Owner` gives, as JSON members of a view: `chain`, `reserved`, `released`, `tag` (empty if reserved), `keys`, `waiting`, `lapses`, `packages`. A key is `id`, `origin`, `state` (in_force or revoked), `added` (the log index), `since` (seconds), `ends` (seconds, 0 if in force) and `via` (key or login, empty if in force), sorted by id. A wait is `entry`, `index`, `of`, `subject` and `counts`, which is the second it acts, or 0 while no seal covers it, sorted by index. `of` is add_key, add_bind, revoke, retro, rule or withdraw, and `subject` is the key id, `<name> <publisher>`, `<name> <value>` or `<name> <version>`. `lapses` is the list of `tag` and `at`. A package is `name`, `rule`, `publishers` and `versions`, packages sorted by name, publishers by publisher and versions by `CompareVersions`. A version is `version`, `manifest`, `publish`, `index`, `by`, `state`, `labels` and `withdrawn`. `state` is available, revoked or quarantined, and quarantined beats revoked, which beats available. `labels` is bytewise ascending from advisory, pending, quarantined, revoked and yanked. A reader adds `stale` for a checkpoint it holds too long, which this file does not decide. `Product` gives `chain`, `releases` in version order, each `version`, `commit`, `checksums`, `index` and `hash`, and `advisories`, each `versions`, `hashes` and `entry`. A `publishers` list is of `bound`, `publisher` and `since`.
 
 The labels held, disputed and impersonation and the states held and lapsed are reserved for the later versions. No view of this version holds one.
+
+## Fold
+
+`Hub.Marshal(root)` writes the canonical JSON `{"chains":{name:[{entry,index,seal,counts,files}]},"format":1,"index":n,"root":"sha256:..."}`, with sorted keys, no spaces and a final newline. The root is the seal or tree hash the fold is taken at. `LoadHub` replays each chain with Reduce, gives back the root and returns a `bad_fold` error when an index does not rise or the format is not 1. The vector `fold/roundtrip.fold` with its `.want` holds one round trip.
 
 ## Findings
 
@@ -282,9 +370,9 @@ The rows this contract owns. constants.tsv holds the same rows. Counts of keys, 
 
 ## Decided here
 
-- Rights of a login: a logged-in owner adds, revokes and recovers keys at once. The answer to a lost key is the login, not a second key or a person. The hub tells the owner by email and the log shows every key and its origin, so a wrong key is seen. Whether the email is sent is the hub's matter.
+- Rights of a login: a logged-in owner adds, revokes and recovers keys at once. The answer to a lost key is the login, not a second key or a person. The hub sends no mail. The public log shows every key and its origin, so a wrong key is seen, and strict mode is the owner's protection.
 - Strict names are per name and opted into. They make the login unable to bind or publish for that name. The login can loosen the rule after `DELAY_REGAIN` unless an own key cancels it.
-- There is no cap in this file on keys, bindings, names or versions and no daily limit. A hub setting applies them and the reducer never knows.
+- There is no cap in this file on keys, bindings, names or versions and no daily limit. A hub setting applies them and the reducer never knows. A label with no version is `later` in this version, decision 159 is out of v0.
 - Quarantine, advisory, label yanked and the lifting of a quarantine are all at once. Withdraw is the only wait that an owner cannot shorten.
 - Operator reservations never lapse and need an operator key with the role. The operator's first key for a reserved owner waits like any other add, so the log shows it.
 - `Hold`, `recheck`, `disputed`, `impersonation` and `order` are left out of this version. The labels, over_cap, frozen and waiting findings of the earlier outline are dropped, and `from` acts as the section Revoked versions says.

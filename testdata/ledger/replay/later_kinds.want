@@ -22,7 +22,7 @@
   },
   {
    "code": "bad_target",
-   "entry": "sha256:0e09aa22368dd8ac83b2c329ad673e28103e5799f7fd6e6830e2e22fa619da5b",
+   "entry": "sha256:2e470b584e44c4d2d1134c65fd20b9415d3e5afc5cc5278704e392dd9a0513c9",
    "index": 170
   }
  ],
@@ -60,7 +60,7 @@
       "publish": "sha256:be1acff3f91b14e413224686c80f0f434acf8e03ee4d7a6e92d3ce7a8261d609",
       "state": "available",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }

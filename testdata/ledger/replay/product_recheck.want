@@ -2,13 +2,23 @@
  "findings": [
   {
    "code": "no_right",
-   "entry": "sha256:6a6876a10decff0ae7bc6ef705ac9e3eca7703da4c46947f155745365615c7a7",
+   "entry": "sha256:4364e9517e5ab2d96ba61d34438fd5c6773c7b96609cad926f82d103a10044bd",
    "index": 120
   },
   {
-   "code": "no_right",
-   "entry": "sha256:f6f295181151bf9ace6d06c90fc32211790e04916440c6dd6cb51928aeb9bfb5",
+   "code": "bad_target",
+   "entry": "sha256:d438cae24b0a86814cf0ad2d911ad4f1e65f618d4a883031a2a637f31e7a90ff",
    "index": 130
+  },
+  {
+   "code": "bad_target",
+   "entry": "sha256:e10cd85624e320bc72bc27a801843b2c67e1fba6a3cffc1a3ddcd03409616e07",
+   "index": 140
+  },
+  {
+   "code": "no_right",
+   "entry": "sha256:0dce44907161ed7c131553f0215ce6b91770f6dc47b97420c10a968e532f1b1d",
+   "index": 150
   }
  ],
  "view": {
@@ -16,9 +26,9 @@
   "chain": "product/rtly",
   "releases": [
    {
-    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "checksums": "sha256:ad5bb81c56d864bbd9f9be80b0a8bcacc30e0aadc145896bd66b92f4644540a5",
     "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "hash": "sha256:c82a5b4059ee221731d4302cbcb929460254b4a50e116bbe79507f9355382861",
+    "hash": "sha256:bbc8c80c09fcaae41f3eabd787103ec1acc9785131410633c904431e588de9be",
     "index": 100,
     "version": "1.0.0"
    }

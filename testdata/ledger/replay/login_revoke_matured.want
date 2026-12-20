@@ -50,7 +50,7 @@
       "publish": "sha256:be1acff3f91b14e413224686c80f0f434acf8e03ee4d7a6e92d3ce7a8261d609",
       "state": "revoked",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      },
      {
       "by": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
@@ -62,7 +62,7 @@
       "publish": "sha256:da0c3111b6328618fe4b5a25b9eff0dcfecd5af0cecd5b23103a767fb849b5ff",
       "state": "revoked",
       "version": "1.1.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }

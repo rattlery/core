@@ -48,7 +48,7 @@
       "publish": "sha256:0b8b126dfa7d10849d685e0ce815378e08d9addc728dec78b661b005f0893c19",
       "state": "available",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      },
      {
       "by": "key:48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
@@ -58,7 +58,7 @@
       "publish": "sha256:b322fc0be76ca36f10421e0f3e6f72c48c0a207185b3cab7309e4562fd571a09",
       "state": "available",
       "version": "1.1.0",
-      "withdrawn": []
+      "withdrawn": false
      },
      {
       "by": "key:48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad",
@@ -70,7 +70,7 @@
       "publish": "sha256:ab23d618248dc82b036dd6bc467409703995d3f90d6ba465d6163a32862516b7",
       "state": "revoked",
       "version": "1.2.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }

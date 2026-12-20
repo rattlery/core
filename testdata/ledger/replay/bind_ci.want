@@ -50,7 +50,7 @@
       "publish": "sha256:be1acff3f91b14e413224686c80f0f434acf8e03ee4d7a6e92d3ce7a8261d609",
       "state": "available",
       "version": "1.0.0",
-      "withdrawn": []
+      "withdrawn": false
      },
      {
       "by": "ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*",
@@ -60,7 +60,7 @@
       "publish": "sha256:abb75ada91e78b6d4ef315fea3ba2db773e7e81d65f0e6bc7815dbd14fba6019",
       "state": "available",
       "version": "1.1.0",
-      "withdrawn": []
+      "withdrawn": false
      },
      {
       "by": "ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*",
@@ -70,7 +70,7 @@
       "publish": "sha256:100070ad887e4311f18e77e71fa2dbccf22b8ed043615683af37306a9c796fe6",
       "state": "available",
       "version": "1.2.0",
-      "withdrawn": []
+      "withdrawn": false
      }
     ]
    }

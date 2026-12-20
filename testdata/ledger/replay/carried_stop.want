@@ -1,5 +1,11 @@
 {
- "findings": [],
+ "findings": [
+  {
+   "code": "no_right",
+   "entry": "sha256:61d760d45c3ccf7aca03a34aabebf03644cb460b14799b5bc2a2c4d6e78c8d10",
+   "index": 160
+  }
+ ],
  "view": {
   "chain": "owner/acme",
   "keys": [

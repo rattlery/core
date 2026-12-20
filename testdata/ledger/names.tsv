@@ -1,4 +1,4 @@
-# source: spec/ledger.md, section Names: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved is spec/reserved.txt. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py
+# source: spec/ledger.md, section Hub: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved is spec/reserved.txt. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py
 # columns: row, owner, github_login, tag, now, result
 free	newco	newco	new	1797811200	ok
 live	acme	acme	new	1797811200	name_taken
