@@ -132,7 +132,7 @@ func FuzzSealPositions(f *testing.F) {
 		target := int(pick) % len(input.facts)
 
 		if seal < 0 || counts < 0 {
-			t.Skip()
+			t.Skip("negative seal or counts are outside the fuzzed domain")
 		}
 
 		changed := slices.Clone(input.facts)

@@ -12,18 +12,19 @@ const (
 )
 
 func Kernel() (Reading, error) {
-	var tx syscall.Timex
+	var timex syscall.Timex
 
-	state, err := syscall.Adjtimex(&tx)
+	state, err := syscall.Adjtimex(&timex)
 	if err != nil {
 		return Reading{}, fmt.Errorf("clock: adjtimex: %w", err)
 	}
 
-	synced := state != timeError && tx.Status&staUnsync == 0
+	synced := state != timeError && timex.Status&staUnsync == 0
 
 	return Reading{
 		Seconds: time.Now().Unix(),
-		Bound:   time.Duration(tx.Maxerror) * time.Microsecond,
+		Bound:   time.Duration(timex.Maxerror) * time.Microsecond,
 		Synced:  synced,
+		Newest:  0,
 	}, nil
 }

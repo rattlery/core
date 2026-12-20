@@ -70,11 +70,14 @@ func Evidence(
 		return verifyKeyed(statement, id, pub)
 	}
 
-	if strings.HasPrefix(entry.By(), "ci:") {
+	switch {
+	case strings.HasPrefix(entry.By(), "ci:"):
 		return verifyBundle(statement, entry.By(), expires, life, bundle, keyless)
+	case entry.By() == "hub", strings.HasPrefix(entry.By(), "login:"):
+		return nil
 	}
 
-	return nil
+	return badEvidence("by")
 }
 
 //nolint:gocritic // other packages' values are passed whole
