@@ -1,6 +1,8 @@
 package canon_test
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"io/fs"
 	"os"
 	"regexp"
@@ -13,6 +15,7 @@ import (
 const (
 	maxInput    = 1048576
 	listColumns = 6
+	capColumns  = 3
 	bomText     = "\xef\xbb\xbf"
 	spaceBytes  = " \t\r\n"
 )
@@ -40,12 +43,131 @@ func specCodes(tb testing.TB) map[string]bool {
 		tb.Fatal(err)
 	}
 
+	return codeSet(specSection(tb, string(raw), "## Errors"))
+}
+
+func specSection(tb testing.TB, doc, heading string) string {
+	tb.Helper()
+
+	_, rest, ok := strings.Cut(doc, heading+"\n")
+	if !ok {
+		tb.Fatalf("no section %s", heading)
+	}
+
+	body, _, _ := strings.Cut(rest, "\n## ")
+
+	return body
+}
+
+func codeSet(text string) map[string]bool {
 	codes := map[string]bool{}
-	for _, m := range codeRow.FindAllStringSubmatch(string(raw), -1) {
+	for _, m := range codeRow.FindAllStringSubmatch(text, -1) {
 		codes[m[1]] = true
 	}
 
 	return codes
+}
+
+func TestAcceptMapping(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../spec/canon.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mapped := codeSet(specSection(t, string(raw), "## Accept mapping"))
+	for code := range specCodes(t) {
+		if !mapped[code] {
+			t.Errorf("code %s has no accept mapping", code)
+		}
+	}
+
+	if len(mapped) != len(specCodes(t)) {
+		t.Errorf("the mapping names %d codes, the error table %d", len(mapped), len(specCodes(t)))
+	}
+}
+
+func tsvLines(tb testing.TB, name string, columns int) [][]string {
+	tb.Helper()
+
+	raw, err := fs.ReadFile(vectors(), name)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	body, ok := strings.CutSuffix(string(raw), "\n")
+	if !ok {
+		tb.Fatalf("%s has no final newline", name)
+	}
+
+	var lines [][]string
+
+	for line := range strings.SplitSeq(body, "\n") {
+		cols := strings.Split(line, "\t")
+		if len(cols) != columns {
+			tb.Fatalf("%s: want %d columns, got %d in %q", name, columns, len(cols), line)
+		}
+
+		lines = append(lines, cols)
+	}
+
+	return lines
+}
+
+func TestCaps(t *testing.T) {
+	t.Parallel()
+
+	codes := specCodes(t)
+
+	for _, cols := range tsvLines(t, "caps.tsv", capColumns) {
+		dir, name, _ := strings.Cut(cols[0], "/")
+
+		_, err := strconv.Atoi(cols[1])
+		if err != nil {
+			t.Errorf("%s: cap %q is not a number", cols[0], cols[1])
+		}
+
+		if cols[2] != "ok" && !codes[cols[2]] {
+			t.Errorf("%s: unknown result %q", cols[0], cols[2])
+		}
+
+		if dir != "valid" && dir != "refuse" {
+			t.Errorf("%s: unknown folder", cols[0])
+
+			continue
+		}
+
+		readInput(t, dir, name)
+	}
+}
+
+func TestBase64Vectors(t *testing.T) {
+	t.Parallel()
+
+	for _, cols := range tsvLines(t, "base64.tsv", capColumns) {
+		switch cols[0] {
+		case "ok":
+			want, err := hex.DecodeString(cols[1])
+			if err != nil || base64.StdEncoding.EncodeToString(want) != cols[2] {
+				t.Errorf("ok line %q does not encode to its text", cols[1])
+			}
+		case "refuse":
+			text, err := hex.DecodeString(cols[1])
+			if err != nil {
+				t.Errorf("refuse line %q is not hex", cols[1])
+
+				continue
+			}
+
+			got, err := base64.StdEncoding.Strict().DecodeString(string(text))
+			if err == nil && base64.StdEncoding.EncodeToString(got) == string(text) {
+				t.Errorf("refuse line %q is canonical", cols[1])
+			}
+		default:
+			t.Errorf("unknown base64 line kind %q", cols[0])
+		}
+	}
 }
 
 func readRefusals(tb testing.TB) []refusal {

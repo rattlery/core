@@ -37,6 +37,21 @@ dup-same-value	DUP_KEY	ok	ok	ok	all three keep the last
 em-space-outside-string	SYNTAX	err	err	err	
 empty	EMPTY	err	err	err	
 empty-member	SYNTAX	err	err	err	
+escape-before-control-01	ESCAPE	err	err	err	
+escape-before-del	ESCAPE	err	err	err	
+escape-before-newline	ESCAPE	err	err	err	
+escape-before-nul	ESCAPE	err	err	err	
+escape-long-backspace	ESCAPE	ok	ok	ok	
+escape-long-formfeed	ESCAPE	ok	ok	ok	
+escape-long-return	ESCAPE	ok	ok	ok	
+escape-long-space	ESCAPE	ok	ok	ok	
+escape-long-tab	ESCAPE	ok	ok	ok	
+escape-long-uppercase-0b	ESCAPE	ok	ok	ok	
+escape-long-uppercase-1f-in-key	ESCAPE	ok	ok	ok	
+escape-u-at-end	SYNTAX	err	err	err	
+escape-u-then-control	ESCAPE	err	err	err	
+escape-u-then-newline	ESCAPE	err	err	err	
+escape-u-then-nul	ESCAPE	err	err	err	
 escaped-key	ESCAPE	ok	ok	ok	all three read key a
 escaped-single-quote	ESCAPE	err	err	err	
 escaped-space	ESCAPE	err	err	err	
@@ -81,6 +96,12 @@ nul-raw-key	NUL	err	err	err
 null	NULL	ok	ok	ok	
 null-in-array	NULL	ok	ok	ok	
 null-member	NULL	ok	ok	ok	
+number-16-digits-above	NUMBER_RANGE	ok	ok	ok	
+number-17-digits	NUMBER_RANGE	ok	ok	ok	
+number-5000-digits	NUMBER_RANGE	err	err	ok	
+number-5000-digits-in-array	NUMBER_RANGE	err	err	ok	
+number-leading-zero-long	NUMBER	err	err	err	
+number-long-fraction	NUMBER	ok	ok	ok	
 order-case	KEY_ORDER	ok	ok	ok	
 order-control-keys	KEY_ORDER	ok	ok	ok	
 order-empty-last	KEY_ORDER	ok	ok	ok	
@@ -133,4 +154,22 @@ utf8-overlong-slash	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
 utf8-stray-continuation	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
 utf8-truncated	BAD_UTF8	ok	err	ok	py refuses, go and js read U+FFFD
 vertical-tab	SYNTAX	err	err	err	
+word-array-falsey	SYNTAX	err	err	err	
+word-array-null1	NULL	err	err	err	
+word-array-nullx	SYNTAX	err	err	err	
+word-array-true1	SYNTAX	err	err	err	
+word-array-truex	SYNTAX	err	err	err	
+word-falsey	SYNTAX	err	err	err	
+word-key-after-comma-null	SYNTAX	err	err	err	
+word-key-negative	SYNTAX	err	err	err	
+word-key-null	SYNTAX	err	err	err	
+word-key-number	SYNTAX	err	err	err	
+word-key-true	SYNTAX	err	err	err	
+word-key-whitespace	WHITESPACE	ok	ok	ok	
+word-nul	SYNTAX	err	err	err	
+word-null1	NULL	err	err	err	
+word-nullx	SYNTAX	err	err	err	
+word-true-true	SYNTAX	err	err	err	
+word-true1	TRAILING	err	err	err	
+word-truex	SYNTAX	err	err	err	
 zero-exponent	NUMBER	ok	ok	ok	

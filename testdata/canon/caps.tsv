@@ -1,0 +1,15 @@
+valid/one-member	7	ok
+valid/one-member	6	TOO_LARGE
+valid/one-member	0	TOO_LARGE
+valid/one-member	-1	TOO_LARGE
+valid/one-member	1	TOO_LARGE
+refuse/empty	0	EMPTY
+refuse/empty	7	EMPTY
+valid/at-cap	1048576	ok
+valid/at-cap	2000000	ok
+valid/at-cap	1048575	TOO_LARGE
+refuse/bom-object	2	TOO_LARGE
+refuse/bom-object	5	BOM
+refuse/utf8-lone-ff	2	TOO_LARGE
+refuse/space-inside-object	3	WHITESPACE
+refuse/space-inside-object	2	TOO_LARGE

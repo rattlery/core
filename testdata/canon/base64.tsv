@@ -1,0 +1,34 @@
+ok		
+ok	66	Zg==
+ok	666f	Zm8=
+ok	666f6f	Zm9v
+ok	666f6f62	Zm9vYg==
+ok	666f6f6261	Zm9vYmE=
+ok	666f6f626172	Zm9vYmFy
+ok	3f3f3f	Pz8/
+ok	fb	+w==
+ok	ff	/w==
+ok	000000	AAAA
+ok	00	AA==
+refuse	5a673d	one pad missing
+refuse	5a67	both pads missing
+refuse	5a683d3d	non-zero left-over bits
+refuse	5a6d393d	non-zero left-over bits
+refuse	5a6d39760a	trailing line feed
+refuse	5a673d3d0a	trailing line feed after padding
+refuse	5a20673d3d	space inside
+refuse	5a6d39763d3d3d3d	too much padding
+refuse	5a673d3d3d	extra pad
+refuse	507a385f	URL-safe alphabet
+refuse	2d773d3d	URL-safe alphabet
+refuse	3d	padding only
+refuse	3d3d3d3d	padding only
+refuse	5a673d61	data after padding
+refuse	5a6d397659673d3d5a673d3d	padding in the middle
+refuse	5a6d397659	length not a multiple of 4
+refuse	5a6d39760d0a596d4679	line break inside
+refuse	5a6d392076	space inside
+refuse	5a6d397620	trailing space
+refuse	41423d3d	non-zero left-over bits
+refuse	5a3d3d3d	one character and padding
+refuse	5a6d397621413d3d	bad character
