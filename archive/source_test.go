@@ -105,3 +105,18 @@ func TestSourceHashRefusesBadArchive(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestSourceHashIgnoresExecutableBit(t *testing.T) {
+	t.Parallel()
+
+	plain := fstest.MapFS{"a": mapFile([]byte("x")), manifestName: mapFile([]byte("1"))}
+	exec := fstest.MapFS{"a": mapFile([]byte("x")), manifestName: mapFile([]byte("1"))}
+	exec["a"].Mode = 0o755
+
+	onePlain, errPlain := archive.SourceHash(packed(t, plain))
+	oneExec, errExec := archive.SourceHash(packed(t, exec))
+
+	if errPlain != nil || errExec != nil || onePlain != oneExec {
+		t.Errorf("%v %v %v %v", errPlain, errExec, onePlain, oneExec)
+	}
+}

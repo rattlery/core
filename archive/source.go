@@ -3,6 +3,7 @@ package archive
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 
 	"github.com/rattlery/core/manifest"
 )
@@ -12,6 +13,17 @@ const ManifestName = "rattlery.json"
 type Source struct {
 	Hash string
 	Size int64
+}
+
+func plain(blk *[block]byte) {
+	copy(blk[offMode:], modeFile)
+
+	for pos := offSum; pos < offSum+sumLen; pos++ {
+		blk[pos] = ' '
+	}
+
+	copy(blk[offSum:], fmt.Sprintf("%06o", checksum(blk)))
+	blk[offSum+sumDigits] = 0
 }
 
 func SourceHash(tar []byte) (Source, error) {
@@ -37,7 +49,13 @@ func SourceHash(tar []byte) (Source, error) {
 
 		end := off + block + int(padded(ent.size))
 		if ent.path != ManifestName || ent.leaf == dirKind {
-			_, _ = digest.Write(tar[off:end])
+			head := *blk
+			if ent.leaf != dirKind {
+				plain(&head)
+			}
+
+			_, _ = digest.Write(head[:])
+			_, _ = digest.Write(tar[off+block : end])
 
 			size += int64(end - off)
 		}
