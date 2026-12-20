@@ -8,6 +8,7 @@ The accept core of Rattlery: manifest in, accept or one stable reject code out. 
 | --- | --- |
 | spec/accept.md | The spec. Binding for both checkers. |
 | testdata/cases | The shared test set, one `.manifest` and one `.want` per case. |
+| spec/hybrid.md | The hybrid signature contract. Vectors in testdata/hybrid. |
 | accept/ | The Go twin: a pure function, no I/O. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
