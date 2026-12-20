@@ -93,7 +93,7 @@ Verify returns nil only when both halves verify over the same M'. There is no se
 
 ### The strict Ed25519 check
 
-A signature is 32 bytes R, then 32 bytes S, little-endian. The function `verifyEd25519(key, message, signature)` takes 32 bytes, any message and 64 bytes and returns a bool. It owns rules 1 to 6. Verify calls it for the Ed25519 half, and `ed25519.json` drives it. The half verifies only when all of these hold:
+A signature is 32 bytes R, then 32 bytes S, little-endian. The function `verifyEd25519(key, message, signature)` takes 32 bytes, any message and 64 bytes and returns a bool. It owns rules 1 to 6, and `ed25519.json` drives it. Verify checks the Ed25519 half with the same code minus rule 4 and rule 6 for A, since a PublicKey exists only after ParsePublicKey applied them. The half verifies only when all of these hold:
 
 1. S is below the group order L. S + L is refused.
 2. The public key A and R are canonical encodings (the code reads the 32 bytes as a little-endian number with the top bit as the sign of x): the y value is below p = 2^255 - 19, and an encoding with y of 1 or p - 1 has its sign bit clear (a sign bit on x = 0 is refused).
@@ -120,7 +120,7 @@ Rules 2 and 3 apply to R as well as to A. A cofactored verifier accepts signatur
 
 ParsePublicKey applies rules 2, 3, 4 and 6 to the Ed25519 half of a key (rule 6 needs one scalar multiplication by L), so a key that fails them is never made. It also refuses a key whose ML-DSA half has `t1` all zero (bytes 32 to 1951), since such a key accepts a forgery from anyone. The zero value of PublicKey is not a key: Verify on it returns `invalid_signature`, Bytes returns nothing, ID returns the empty string and MarshalText returns `bad_public_key` and no text. So one key has one encoding and one key id. No honest key is refused: a key made from a seed is in the prime-order subgroup, and an ML-DSA key has `t1` all zero with a chance of 2^-15360.
 
-Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself, for A and for R, before it calls Verify. It checks rules 4 and 6 for A when the key is parsed, and `verifyEd25519` checks rule 6 itself too, so that `ed25519.json` drives it whole (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
+Implementer note for Go. `crypto/ed25519.Verify` already applies rules 1 and 5 and refuses a non-canonical R. It accepts a non-canonical A, a small-order A and a small-order R. So the code checks rules 2 and 3 itself, for A and for R, before it calls Verify. It checks rules 4 and 6 for A when the key is parsed, and Verify does not repeat them. `verifyEd25519` checks them itself too, so that `ed25519.json` drives it whole, and it shares every other step with Verify (`math/big` is enough: x squared is (y squared - 1) over (d y squared + 1), and it must be a square mod p). Another language's code is checked the same way against the vectors.
 
 ## Contexts
 
