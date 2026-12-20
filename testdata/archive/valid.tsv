@@ -1,0 +1,22 @@
+# source: written by hand from the format of archive.md, then checked with GNU tar 1.35 (tar -tvf) and Python 3.15 tarfile, which list the same names, sizes and types as the entries of the case; a case marked tar is byte for byte the output of GNU tar 1.35 run as tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=u=rw,go=r --no-recursion -b 1 -cf out -T list over the files of write.tsv
+# columns: file in valid/ without .tar, tar or hand, the hash of the file, the entries Validate counts, the bytes of file data it counts, a note
+empty	tar	sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef	0	0	no entry, only the two zero blocks
+one-file	tar	sha256:12d9a49f75f7448581b60bd85c8296be5b06b5da927211845bf021886f495a05	1	6	one regular file
+empty-file	tar	sha256:3e7d1af49cd2fe5f347520cd7dfc9df1b666c4a42e328306ba3d273f695d543b	1	0	a file of size 0 has a header and no data block
+exec-file	hand	sha256:5735a6ceb3e98132d638ef3ed95c97fe9bb4eeff9b3731796462737f3360f4b9	1	10	a file with the owner execute bit has mode 0000755
+empty-dir	hand	sha256:48b309929ca93a2bc27e6621b93ec6728dc8b2469f55822adf24b545b6fac394	1	0	an empty directory has one directory entry and no trailing slash
+tree	hand	sha256:51199144bb92781676842844fb9cb4bf46ceeab5b3df1baec69b66b15838f18b	6	32	upper case sorts before lower case, a.rattle sorts before a/b.rattle, the empty directory has an entry and no other directory does
+size-512	tar	sha256:da339054937ba30c4f207dda817c8dd5a7de3e52c5b7f19aa5cfd9b43e485b54	1	512	a file of exactly one block has no padding
+size-513	tar	sha256:f54e4a66cd41f91c0be959f65c091b103851010a03658bcf6cb2bce1736d36c3	1	513	a file of one byte more than a block has 511 bytes of padding
+size-1	tar	sha256:7ab25642f51851304f87d253c584c1fd869880741c14aa3c5b16386fa744b476	1	1	a file of one byte
+path-100	tar	sha256:fada422a0335e8b3f9b4b5db215791f58c1b9671cb703c037d6fc42f598b4a07	1	1	a path of 100 bytes goes whole into name
+path-101	tar	sha256:14a9b319901c765c27414a4844227cb9a8232adb2bf3e0b1cafbddea22d53ba2	1	1	a path of 101 bytes is split at its slash
+path-240	tar	sha256:82d088011608e6a7f09af96537dac008f4608606d766cdc4bc9b4e7aee8ded83	1	1	a path of MAX_PATH bytes, split at its last slash, so the prefix is 139 bytes
+path-split-last	tar	sha256:a54e559c6571265c3cb7f4efbcd921a4129aa9556b679589c825317862aeaef6	1	1	a path with three possible splits is split at the last one
+depth-32	tar	sha256:947b01e550b212966294013da6a4e2d90a08215a30d75fb6a25644891ee4ad81	1	1	a path of MAX_PATH_DEPTH parts
+part-100	tar	sha256:09e78a55440b0373284f36d11ef7a63acc92f45a994bf8500eb950691d53137f	1	1	two parts of 100 bytes
+device-lookalikes	tar	sha256:eb8dd9c2330d7c330053a7b87dcaebf31c7a609c33f2abc860685e0056819c7f	8	0	names that are no Windows device name, since the naming page of Microsoft lists COM1 to COM9 and LPT1 to LPT9 and no COM0 or LPT0
+characters	tar	sha256:b4cc3f61235d9038c26b24a66968f36056fbf73aaf94b44ee5aeaf1993bbd46b	10	0	every kind of character a path may hold
+split-inner-slash	tar	sha256:b883429b92b4ace3720658e6fc8b02248accb8c4b3f694d08d7c9d062b26bb5c	1	1	the split is at the slash after 151 bytes, so name holds a slash
+split-prefix-155	tar	sha256:5e2369f4a7caa11dd446dd97a0b539ab67883590e7c9480ecd3ecbe0d6d626f7	1	1	a prefix of exactly 155 bytes
+many-dirs	hand	sha256:8d9ca499f119d2f78d8af03dffed5379feb562cd91692ae72316bb95055d9996	20	0	twenty empty directories

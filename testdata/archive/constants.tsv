@@ -1,0 +1,6 @@
+# source: the Constants table of archive.md, with MAX_FILE that of manifest.md
+# columns: name, value
+MAX_ARCHIVE_ENTRIES	100000
+MAX_PATH	240
+MAX_PATH_DEPTH	32
+MAX_FILE	4294967296

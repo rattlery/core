@@ -1,0 +1,19 @@
+# source: the rules of Extract in archive.md; own is the hash of the archive file, other is the hash of the text other, malformed is the text sha256:abc; the target before is absent (no path), file (a file of one byte), dir (an empty directory) or link (a symbolic link to an empty directory), no-parent (the parent of the path does not exist) or parent-file (the parent of the path is a file); the target after ok is a directory that holds the entries of the archive with the contents of write.tsv where it has them
+# columns: the archive, the stated size (= for the length of the file), the hash given, the target before, the result (ok, a code, or io-error for an error that is no code), the target after (tree for the entries of the archive, unchanged for the state before, with no other path made beside it), a note
+valid/tree	=	own	absent	ok	tree	a valid archive into a path where nothing exists
+valid/empty	=	own	absent	ok	tree	an archive of no entry makes an empty directory
+valid/one-file	=	other	absent	HASH_MISMATCH	unchanged	a valid archive and the hash of other bytes, and no directory is left beside the target
+valid/one-file	=	malformed	absent	HASH_MISMATCH	unchanged	a hash that is not in hash form
+valid/one-file	=	own	file	io-error	unchanged	a file at the target path
+valid/one-file	=	own	dir	io-error	unchanged	a directory at the target path, even an empty one
+valid/one-file	=	own	link	io-error	unchanged	a symbolic link at the target path, even one to an empty directory, which is never followed
+valid/one-file	=	other	file	io-error	unchanged	the target is checked before any read, so a file there wins over a wrong hash
+refuse/late-unsorted	=	own	absent	BAD_ORDER	unchanged	what was written before the rule failed is removed with its directory
+refuse/late-unsorted	=	other	absent	BAD_ORDER	unchanged	a rule failure comes before the hash check
+refuse/late-unsorted	=	own	file	io-error	unchanged	the target is checked before any read, so a file there wins over a rule failure
+refuse/late-unsorted	=	other	link	io-error	unchanged	a link there wins over a rule failure and a wrong hash
+refuse/late-truncated	3584	own	absent	BAD_SIZE	unchanged	a stream that ends inside an entry, with the stated size of refuse.tsv
+valid/one-file	=	own	no-parent	io-error	unchanged	the parent of the target does not exist
+valid/one-file	=	own	parent-file	io-error	unchanged	the parent of the target is a file
+refuse/late-unsorted	=	own	no-parent	io-error	unchanged	a missing parent comes before a rule failure
+refuse/type-symlink-then-file	=	own	absent	BAD_TYPE	unchanged	a link is refused before anything is written through it

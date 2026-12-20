@@ -1,0 +1,27 @@
+# source: the rules of archive.md for Write, which refuses what Validate refuses and gives the code of the first failure of the order that archive.md gives
+# columns: case, the entries of the tree as KIND:PATH joined by commas (f file, d empty directory, l symbolic link, with @N for a file of N bytes, and dirs:N or chains:N as in archive.md), the code Write gives, a note
+case-dir-and-file	d:A,f:a/x	CLASH	an empty directory A beside a/x
+case-pair	f:A,f:a	CLASH	A beside a
+clash-before-distinct	dirs:99998,f:e/A,f:e/a/x	CLASH	an entry that clashes and also takes the distinct paths over the cap
+colon	f:a:b	BAD_PATH	a colon
+count-before-path	dirs:100000,f:z y	TOO_MANY	a bad path in the entry that is over the count: the count is checked first
+count-over	dirs:100001	TOO_MANY	one entry over MAX_ARCHIVE_ENTRIES
+depth-33	f:d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/f	BAD_PATH	one part over MAX_PATH_DEPTH
+device-con-txt	f:CON.txt	BAD_PATH	a Windows device name with an extension
+device-nested	f:a/aux/x	BAD_PATH	a device name as a directory
+distinct-before-path	chains:3126,f:d x	TOO_MANY	a bad path in a later entry than the one that crosses the cap
+distinct-before-size	chains:3126,f:z@4294967296	TOO_MANY	too many paths and an archive that is too large: the size is last
+distinct-over	chains:3126	TOO_MANY	parents that take the distinct paths over MAX_ARCHIVE_ENTRIES
+length-241	f:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	BAD_PATH	a path of MAX_PATH and one bytes
+multi-clash-before-path	f:A,f:a,f:b c	CLASH	a clash before a bad path in the sorted entries
+multi-path-before-clash	f:a b,f:c,f:C	BAD_PATH	a bad path before a clash in the sorted entries
+multi-type-first	f:A,f:a,l:z	BAD_TYPE	a clash and a link, where the link is found first in collection
+no-slash-200	f:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	BAD_PATH	a path of 200 bytes with no slash that splits it
+no-split-203	f:xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy/z	BAD_PATH	a path of 203 bytes whose parts fit but whose split does not
+non-ascii	f:café	BAD_PATH	a letter outside ASCII
+part-101	f:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/x	BAD_PATH	a part of 101 bytes
+size-over-max-file	f:a@4294967296	BAD_SIZE	a file of MAX_FILE bytes, so the archive is larger than MAX_FILE
+space	f:a b	BAD_PATH	a space
+symlink	l:a	BAD_TYPE	a symbolic link
+symlink-and-file	l:a,f:b	BAD_TYPE	a symbolic link beside a file
+trailing-dot	f:a.	BAD_PATH	a part that ends in a dot
