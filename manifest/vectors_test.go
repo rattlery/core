@@ -26,6 +26,7 @@ const (
 	maxName     = 64
 	maxLicence  = 128
 	maxIDs      = 4
+	fieldCount  = 9
 )
 
 var (
@@ -257,8 +258,8 @@ func checkValidFile(tb testing.TB, name string) {
 	}
 
 	key, keyIsString := doc["cache_key"].(string)
-	if !keyIsString || !hashForm.MatchString(key) {
-		tb.Errorf("%s: cache_key is not a hash", name)
+	if !keyIsString || !hashForm.MatchString(key) || len(doc) != fieldCount {
+		tb.Errorf("%s: cache_key is not a hash or a field is missing", name)
 	}
 
 	version, versionIsString := doc["version"].(string)
@@ -281,6 +282,30 @@ func TestValidVectors(t *testing.T) {
 	for _, name := range files(t, "valid") {
 		if !listed[name] {
 			t.Errorf("valid/%s.json is not in valid.tsv", name)
+		}
+	}
+}
+
+func TestValidateVectors(t *testing.T) {
+	t.Parallel()
+
+	codes := append(specCodes(t), "-")
+
+	for _, row := range tsv(t, "validate.tsv", 6) {
+		if row[1] != "-" {
+			readFile(t, "valid/"+row[1]+".json")
+		}
+
+		if !slices.Contains(codes, row[4]) || !slices.Contains(codes, row[5]) {
+			t.Errorf("%s: unknown code", row[0])
+		}
+
+		if row[3] != "-" && !hashForm.MatchString(row[3]) {
+			t.Errorf("%s: key is not a hash", row[0])
+		}
+
+		if (row[3] != "-") == (row[4] != "-") {
+			t.Errorf("%s: CacheKey gives a key or a code, not both", row[0])
 		}
 	}
 }
@@ -395,7 +420,12 @@ func TestSkeletonVectors(t *testing.T) {
 func licenceIDs(tb testing.TB) []string {
 	tb.Helper()
 
-	lines := strings.Split(strings.TrimSuffix(readFile(tb, "licences.txt"), "\n"), "\n")
+	raw := readFile(tb, "licences.txt")
+	if !strings.HasSuffix(raw, "\n") || strings.HasSuffix(raw, "\n\n") {
+		tb.Error("licences.txt must end with exactly one line feed")
+	}
+
+	lines := strings.Split(strings.TrimSuffix(raw, "\n"), "\n")
 	if !strings.HasPrefix(lines[0], "SPDX License List ") {
 		tb.Fatal("licences.txt does not name its list")
 	}
@@ -424,8 +454,8 @@ func TestLicenceVectors(t *testing.T) {
 			t.Errorf("bad line %q", row)
 		}
 
-		if row[1] == "ok" && !licenceOK(row[0], ids) {
-			t.Errorf("%q is listed ok", row[0])
+		if (row[1] == "ok") != licenceOK(row[0], ids) {
+			t.Errorf("%q does not fit %s", row[0], row[1])
 		}
 	}
 }

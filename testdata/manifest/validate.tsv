@@ -1,0 +1,11 @@
+# source: written by hand from the rules and the order of manifest.md, for manifests built in code
+# columns: case, the valid/ file the Manifest starts from (- for the zero Manifest), edits as Field=value joined by semicolons (Ck is CacheKey, an empty value is the zero value, Deps=- is nil, otherwise name version manifest-hash joined by commas) or - for none, the key of CacheKey (- for the empty string), the code of CacheKey (- for none), the code of Validate (- for none)
+zero-manifest	-	-	-	DESCRIPTION	CACHE_KEY
+minimal	minimal	-	sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369fd4a02	-	-
+minimal-nil-deps	minimal	Deps=-	sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369fd4a02	-	-
+blank-derived-field	minimal	Ck=	sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369fd4a02	-	CACHE_KEY
+other-derived-field	minimal	Ck=sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa	sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369fd4a02	-	CACHE_KEY
+two-broken-rules	minimal	Description=;Version=1.2	-	DESCRIPTION	DESCRIPTION
+unsorted-deps-and-blank-field	minimal	Ck=;Deps=zeta/stats 1.0.0 sha256:d3ae1a1c4c5d29bb08c99fabfd4eda02a921aebeb6849803f7f1062fa5eceef9,acme/algebra 1.0.0 sha256:ddfac145f7765477015fc2e9af451250fd2a748366edf5f7d34c67d55997522a	-	DEPS	CACHE_KEY
+bad-version	minimal	Version=1.2	-	VERSION	VERSION
+empty-toolchain	minimal	Toolchain=	-	TOOLCHAIN	TOOLCHAIN

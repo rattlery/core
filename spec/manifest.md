@@ -34,10 +34,13 @@ func Parse(data []byte) (Manifest, Code)
 func Hash(data []byte) string
 func ParseHash(text string) ([32]byte, error)
 func Validate(m Manifest) Code
+func Encode(m Manifest) ([]byte, error)
 func CacheKey(m Manifest) (string, Code)
 func CompareVersions(a, b string) int
 func ParseName(text string) (owner, name string, err error)
 func Skeleton(owner string) string
+
+func (c Code) Error() string
 ```
 
 - `Parse` passes `MAX_MANIFEST` to `canon.Parse` itself, since it takes no cap. On success the code is empty. On failure the manifest is the zero value and the code is the first failure of the order below. `Files` and `Deps` keep the order of the manifest.
@@ -45,6 +48,8 @@ func Skeleton(owner string) string
 - `ParseHash` is the one definition of the hash form for every format: `sha256:` and 64 digits of `0-9a-f`, with nothing before or after, not even a line feed. An upper-case digit is refused. It returns the 32 bytes, or an error.
 - `Validate` is for a manifest built in code, such as the client's before it signs. It applies the rules of steps 4 and 5 below to the struct, in the same order, and gives the first failure. An empty `Deps` is the empty array, and any other empty value breaks the rule of its field. A manifest that `Parse` returns gives the empty code.
 - `CacheKey` gives the key of the section below from the toolchain hash, the hash of the first file with role `source`, and the dependencies in the order of `Deps`. It ignores `m.CacheKey`. When `m` breaks a rule of step 4 other than the one on `cache_key`, it gives the empty string and the code `Validate` gives for that rule, so a key never exists for a manifest that cannot be published.
+- `Encode` runs `Validate` and, on any code, returns no bytes and that code as the error. Otherwise it writes the one canonical spelling through `canon`: all nine fields, `format` 1, an empty or nil `Deps` as `[]`, keys in bytewise order. `Parse(Encode(m))` gives `m` back, with a nil `Deps` read back as empty, and `Encode(Parse(data))` gives `data` again for every manifest that `Parse` accepts. `Encode` is the only way `rtly` writes manifest bytes. `Code.Error` is the code text, and `Encode` never returns the empty code as an error.
+- `Validate` and `CacheKey` give the first failing rule in the order of step 4, the same one `Parse` gives for the same field values. `CacheKey` gives the empty string and the code of the first such rule, never one for `cache_key` itself, so `Validate` and `CacheKey` may differ: a manifest with an empty `CacheKey` and unsorted `Deps` gives `CACHE_KEY` from `Validate` and `DEPS` from `CacheKey`.
 - `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that obey the version rule. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
 - `Skeleton` is the one definition of the look-alike skeleton, which `ledger` calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
@@ -78,7 +83,7 @@ A hash is the form of `ParseHash`.
 
 ### Licences
 
-`licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it.
+`licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. Every line, the last too, ends with one line feed, and no line is empty. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it.
 
 ### Names
 
@@ -163,10 +168,11 @@ All are in `testdata/manifest/`. Each `.tsv` starts with a `# source:` line that
 
 | File | Holds |
 | --- | --- |
-| `valid/*.json`, `valid.tsv` | Manifests `Parse` accepts, whole hashes, each with a note. The header of `valid.tsv` says how each hash and key is made |
+| `valid/*.json`, `valid.tsv` | Manifests `Parse` accepts, whole hashes, each with a note. `Encode` of what `Parse` reads from each gives the same bytes. The header of `valid.tsv` says how each hash and key is made |
 | `refuse/*.json`, `refuse.tsv` | Inputs `Parse` refuses. Columns: file without `.json`, the code, every other code the input would give if the checks before it passed (`-` for none, commas between several), a note |
 | `order.tsv` | Two versions and `CompareVersions` of them: -1, 0 or 1 |
-| `cachekey.tsv` | Toolchain hash, source hash, the dependencies as `name version manifest-hash` joined by commas (`-` for none), the key |
+| `cachekey.tsv` | Toolchain hash, source hash, the dependencies as `name version manifest-hash` joined by commas (`-` for none), the key. Checked on the key text, not through `CacheKey` |
+| `validate.tsv` | A manifest built in code from a `valid/` file or the zero value, with edits to its fields, the key and the code `CacheKey` gives, and the code `Validate` gives (`-` for none). The vectors test checks its shape only |
 | `names.tsv` | A text, `ok` or `refuse`, then the owner and the name (`-` when refused), a note |
 | `skeleton.tsv` | An owner and its skeleton |
 | `licence.tsv` | A `license` text, `ok` or `refuse`, a note. Checked through `Parse` of `valid/minimal.json` with the field replaced |

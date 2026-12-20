@@ -36,6 +36,7 @@ deps-prefix-order	DEPS	-	a name sorts after its own prefix
 deps-repeated-name	DEPS	-	one name twice
 deps-second-item-bad	DEPS	-	the fault is in the second item
 deps-unsorted	DEPS	-	not ascending by name
+deps-unsorted-then-unknown	DEPS	UNKNOWN_FIELD	an item is compared with the one before it before the next item is read
 depth-nine	NOT_CANONICAL	NOT_OBJECT	canon DEPTH
 description-201	DESCRIPTION	-	one byte over
 description-201-non-ascii	DESCRIPTION	-	bytes are counted, not characters, and it is also non-ASCII
@@ -74,6 +75,7 @@ files-size-true	FILES	-	a boolean
 files-size-zero	FILES	-	a file of no bytes
 files-unknown-role	FILES	-	a role that is not one of three
 files-unsorted	FILES	-	not ascending by role
+files-unsorted-then-missing	FILES	MISSING_FIELD	an item is compared with the one before it before the next item is read
 format-0	FORMAT	-	format is not the number 1
 format-2	FORMAT	-	format is not the number 1
 format-and-unknown	FORMAT	UNKNOWN_FIELD	format before unknown fields
@@ -86,6 +88,7 @@ format-true	FORMAT	-	format is not the number 1
 fraction-size	NOT_CANONICAL	FILES	canon NUMBER
 invalid-utf8	NOT_CANONICAL	DESCRIPTION	canon BAD_UTF8
 keys-out-of-order	NOT_CANONICAL	-	canon KEY_ORDER
+licence-129-bytes	LICENSE	-	one byte over the byte cap
 licence-and-name	LICENSE	NAME	license before name
 licence-brackets	LICENSE	-	see licence.tsv
 licence-dangling-operator	LICENSE	-	see licence.tsv
@@ -93,6 +96,7 @@ licence-deprecated-id	LICENSE	-	see licence.tsv
 licence-double-space	LICENSE	-	see licence.tsv
 licence-empty	LICENSE	-	see licence.tsv
 licence-five-ids	LICENSE	-	see licence.tsv
+licence-five-ids-repeated	LICENSE	-	ids are counted with repeats
 licence-leading-operator	LICENSE	-	see licence.tsv
 licence-licenseref	LICENSE	-	see licence.tsv
 licence-lower-case	LICENSE	-	see licence.tsv
@@ -121,7 +125,7 @@ missing-license	MISSING_FIELD	-	field absent
 missing-license-and-name	MISSING_FIELD	NAME	license is reached before name
 missing-manifest-in-dep	MISSING_FIELD	-	a dependency without a manifest hash
 missing-name	MISSING_FIELD	-	field absent
-missing-role-in-file	MISSING_FIELD	-	a file without a role
+missing-role-in-file	MISSING_FIELD	FILES	a file without a role, and no source after the last file
 missing-toolchain	MISSING_FIELD	-	field absent
 missing-version	MISSING_FIELD	-	field absent
 name-and-toolchain	NAME	TOOLCHAIN	name before toolchain

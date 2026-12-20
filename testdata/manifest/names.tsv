@@ -12,6 +12,8 @@ console/x	ok	console	x	accepted
 x/connect	ok	x	connect	accepted
 x/nulls	ok	x	nulls	accepted
 x/com10	ok	x	com10	accepted
+x/com1-x	ok	x	com1-x	accepted
+nul-x/y	ok	nul-x	y	accepted
 x/lpt	ok	x	lpt	accepted
 x/aux1	ok	x	aux1	accepted
 9/z9	ok	9	z9	accepted

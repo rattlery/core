@@ -5,6 +5,10 @@ Apache-2.0	ok	one id
 Apache-2.0 OR MIT	ok	two ids by OR
 Apache-2.0 AND MIT	ok	two ids by AND
 MIT OR MIT	ok	a repeated id is allowed
+BSD-3-Clause-No-Nuclear-License-2014 OR Brian-Gladman-3-Clause-no-conversion OR HPND-sell-variant-MIT-disclaimer-rev OR ANTLR-PD	ok	at the byte cap
+BSD-3-Clause-No-Nuclear-License-2014 OR Brian-Gladman-3-Clause-no-conversion OR HPND-sell-variant-MIT-disclaimer-rev OR Aspell-RU	refuse	one byte over the byte cap
+MIT OR MIT OR MIT OR MIT OR MIT	refuse	five ids, one repeated, counted with repeats
+MIT OR 	refuse	trailing operator and space
 MIT OR Apache-2.0 OR BSD-2-Clause OR BSD-3-Clause	ok	four ids
 MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause	ok	four ids by AND
 GPL-2.0-only	ok	a non-deprecated id

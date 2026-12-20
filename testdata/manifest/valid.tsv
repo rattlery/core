@@ -5,6 +5,7 @@ deps-hyphen-owner	ascending by the whole name text: acme-b/x before acme/x
 file-at-cap	a file at the size cap
 file-one-byte	a file of one byte
 full	three files, two dependencies, a pre-release version, an OR licence
+licence-128-bytes	a licence field at the byte cap
 licence-four-ids	four identifiers joined by AND
 licence-repeated-id	one identifier twice is not refused
 longest-fields	owner, name and description at their caps, a version at its largest numbers
