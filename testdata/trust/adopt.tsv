@@ -1,0 +1,12 @@
+# source: spec/trust.md, section Adopt: a saved state, the root built into the program, its build time, and the result
+# columns: name, saved, builtin, built, want, state
+fresh	-	adopt/fresh.builtin.json	1795219200	ok	adopt/fresh.want.json
+keeps-saved	adopt/keeps-saved.saved.json	adopt/keeps-saved.builtin.json	1795219200	ok	adopt/keeps-saved.want.json
+newer-builtin	adopt/newer-builtin.saved.json	adopt/newer-builtin.builtin.json	1795305600	ok	adopt/newer-builtin.want.json
+older-builtin	adopt/older-builtin.saved.json	adopt/older-builtin.builtin.json	1795219200	ok	adopt/older-builtin.want.json
+same-version-other-bytes	adopt/same-version-other-bytes.saved.json	adopt/same-version-other-bytes.builtin.json	1795219200	ok	adopt/same-version-other-bytes.want.json
+built-never-lowers	adopt/built-never-lowers.saved.json	adopt/built-never-lowers.builtin.json	1795219195	ok	adopt/built-never-lowers.want.json
+builtin-wrong-signer	-	adopt/builtin-wrong-signer.builtin.json	1795219200	bad_root	-
+builtin-two-signers	-	adopt/builtin-two-signers.builtin.json	1795219200	bad_root	-
+builtin-not-root	-	adopt/builtin-not-root.builtin.json	1795219200	bad_root	-
+corrupt-saved	adopt/corrupt-saved.saved.json	adopt/corrupt-saved.builtin.json	1795219200	bad_state	-

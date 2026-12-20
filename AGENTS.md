@@ -14,6 +14,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/log.md, translog/ | The transparency log: entries, statements, tiles, checkpoints, seals, the witness step and the budget. Vectors in testdata/log. |
 | spec/ledger.md, ledger/ | The ledger: the reducer of the owner and product chains, the waits, the hub's admission rules and the views. Vectors in testdata/ledger. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
+| spec/trust.md, trust/ | The chain of trust: root, roles, trust.json, the state file and the update walk. Vectors in testdata/trust. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
 A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass. The accept rule comes as its own contract, with a Rattle checker and a Go twin that must both accept.

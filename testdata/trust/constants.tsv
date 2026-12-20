@@ -1,0 +1,15 @@
+# source: the Constants table of spec/trust.md, the rows that trust owns. Durations are whole seconds
+# columns: name, value
+MAX_ROOT	32768
+MAX_ROLE	8192
+MAX_TRUST	393216
+MAX_RANGES	16
+MAX_WITNESSES	4
+MAX_SOURCES	4
+MAX_ISSUERS	4
+MAX_URL	200
+MAX_ROOT_STEPS	64
+ROLE_LIFE	691200
+ROLE_EVERY	21600
+ROLE_AHEAD	777600
+STALE_GRACE	2592000
