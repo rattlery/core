@@ -53,6 +53,7 @@ func ParseHash(text string) ([32]byte, error)
 func Validate(m Manifest) Code
 func Encode(m Manifest) ([]byte, error)
 func CacheKey(m Manifest) (string, Code)
+func ValidVersion(text string) bool
 func CompareVersions(a, b string) int
 func ParseName(text string) (owner, name string, err error)
 func Skeleton(owner string) string
@@ -67,7 +68,8 @@ func (c Code) Error() string
 - `CacheKey` gives the key of the section below from the toolchain hash, the hash of the first file with role `source`, and the dependencies in the order of `Deps`. It ignores `m.CacheKey`. When `m` breaks a rule of step 4 other than the one on `cache_key`, or the size rule of `Validate`, it gives the empty string and the code `Validate` gives for that rule, so a key never exists for a manifest that cannot be published.
 - `Encode` runs `Validate` and, on any code, returns no bytes and that code as the error. Otherwise it writes the one canonical spelling through `canon`: all nine fields, `format` 1, an empty or nil `Deps` as `[]`, keys in bytewise order. `Parse(Encode(m))` gives `m` back, with a nil `Deps` read back as empty, and `Encode(Parse(data))` gives `data` again for every manifest that `Parse` accepts. `Encode` is the only way `rtly` writes manifest bytes. `Code.Error` is the code text, and `Encode` never returns the empty code as an error.
 - `Validate` and `CacheKey` give the first failing rule in the order of step 4, the same one `Parse` gives for the same field values. `CacheKey` gives the empty string and the code of the first such rule, never one for `cache_key` itself, so `Validate` and `CacheKey` may differ: a manifest with an empty `CacheKey` and unsorted `Deps` gives `CACHE_KEY` from `Validate` and `DEPS` from `CacheKey`.
-- `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that obey the version rule. For any other text the result is not defined.
+- `ValidVersion` reports whether a text obeys the rule of `version`. It is the one definition of that rule for every format, so no other package copies it.
+- `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that `ValidVersion` accepts. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
 - `Skeleton` is the one definition of the look-alike skeleton, which `ledger` calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
 - `Code` and the list below are the one definition of why a manifest is refused. `accept` uses the type as `accept.Code = manifest.Code` and adds its own codes to it. A code never changes its meaning. A new code means a new format number.
