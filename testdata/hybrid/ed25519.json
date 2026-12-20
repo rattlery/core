@@ -1,0 +1,516 @@
+{
+  "source": "Crafted Ed25519 cases from a second implementer's review of the contract. Each answer is the contract's strict check: canonical A and R, A and R not of small order, S below L, and the cofactorless equation. All values are hex.",
+  "cases": [
+    {
+      "name": "00 honest",
+      "key": "36c4d2658b305aae67a1b2c298bada2f86ddf35feb209104c7307decd93e0a7d",
+      "message": "61747461636b206d657373616765",
+      "signature": "0cb4343c8eba2cfde03876e30007688b78ad4aff1b9f678442670b1c4bfa397c54762d1c94442399cd5ba5a7c75c777642216bda15014531f88e12727b94c80d",
+      "valid": true
+    },
+    {
+      "name": "01 S+L",
+      "key": "36c4d2658b305aae67a1b2c298bada2f86ddf35feb209104c7307decd93e0a7d",
+      "message": "61747461636b206d657373616765",
+      "signature": "0cb4343c8eba2cfde03876e30007688b78ad4aff1b9f678442670b1c4bfa397c414a2379aea735f1a3f89c4aa656568b42216bda15014531f88e12727b94c81d",
+      "valid": false
+    },
+    {
+      "name": "02 small-order-A-identity canonical",
+      "key": "0100000000000000000000000000000000000000000000000000000000000000",
+      "message": "61747461636b206d657373616765",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "03 A identity noncanonical y=p+1",
+      "key": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message": "61747461636b206d657373616765",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "04 A identity sign-bit-set (-0)",
+      "key": "0100000000000000000000000000000000000000000000000000000000000080",
+      "message": "61747461636b206d657373616765",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "05 A identity, R noncanonical y=p+1",
+      "key": "0100000000000000000000000000000000000000000000000000000000000000",
+      "message": "61747461636b206d657373616765",
+      "signature": "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f0000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "06 A order4 noncanonical y=p, R identity, S=0",
+      "key": "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+      "message": "61747461636b206d657373616765",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "07 A order4 canonical y=0, R identity, S=0",
+      "key": "0000000000000000000000000000000000000000000000000000000000000000",
+      "message": "61747461636b206d657373616765",
+      "signature": "01000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "valid": false
+    },
+    {
+      "name": "08 cofactored-only: R has torsion",
+      "key": "36c4d2658b305aae67a1b2c298bada2f86ddf35feb209104c7307decd93e0a7d",
+      "message": "61747461636b206d657373616765",
+      "signature": "1dd960b291c53514fece1341fc0dcd8a648b3934c2c533666f737a654ff1e1bfde05d2ffed43c7accc02bd6f859cb2639e5929af21d0e6aff3151b5388a4200a",
+      "valid": false
+    },
+    {
+      "name": "09 A has torsion, k=6 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "00",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a0863a35c7e4697b2ed55b93c5a436eaca88ad039c1a2304277b0e502b18ab808",
+      "valid": false
+    },
+    {
+      "name": "10 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "01",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a8b07e04d8b1ab6724e29b1573a6e18a38cc37bc417de4359c032203b59857309",
+      "valid": false
+    },
+    {
+      "name": "11 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "02",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a673526355bbb084b58820c70bbee9fd034547a526b5213fc20992de37c6d6a09",
+      "valid": false
+    },
+    {
+      "name": "12 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "03",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ad852c1c4b1836f6e6090e22f67e31d9759fce821e44b31e5a01b728b6d231105",
+      "valid": false
+    },
+    {
+      "name": "13 A has torsion, k=2 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "04",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a4a6fba197685433e2a39b2484f7acb06b8c64fa549e678f16dddbc67cf93a40a",
+      "valid": false
+    },
+    {
+      "name": "14 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "05",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a29922cf9ca45b7a4ee12aa4f56c7483c757077fc7834fffe899cdb140d661304",
+      "valid": false
+    },
+    {
+      "name": "15 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "06",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ab3496776c7d00e88c345b7081250557dab491bab2cb76110b8ea04c0dd70290c",
+      "valid": false
+    },
+    {
+      "name": "16 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "07",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ab3cdfa287ceddd0317c1ff98fda99b056ee2241f73796d266aa453c56c460b08",
+      "valid": false
+    },
+    {
+      "name": "17 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "08",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac34a055fa82f4b99658f947d39fb5e84b5ef758f00048582867a016a7f6dc10b",
+      "valid": false
+    },
+    {
+      "name": "18 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "09",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ab25620db4ecbf6da26156059fe487e3fc62aefa5e3ee192fb0704805b92f2102",
+      "valid": false
+    },
+    {
+      "name": "19 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "0a",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac066208a13a616633852dee5cd0b22f96c0a3eaad2c03d94e02154ec03b2920d",
+      "valid": false
+    },
+    {
+      "name": "20 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "0b",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32abd8975345d241847343111439ef1560dcb0e608aef282ac317fd5418a8a5ee0a",
+      "valid": false
+    },
+    {
+      "name": "21 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "0c",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a3d875fd336fc35770d5a8afcf64c52494a9331bb0e2f7a12ba62d56f00da740d",
+      "valid": false
+    },
+    {
+      "name": "22 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "0d",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32abf2f9ef80ddcdfe1474cdf7961e74b732489e3b43c547614085a7b612810fc0e",
+      "valid": false
+    },
+    {
+      "name": "23 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "0e",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a7042a95ce2fbfc82322987aecb0f559258bba6cf54203d360b1c4f423d822b0b",
+      "valid": false
+    },
+    {
+      "name": "24 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "0f",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a99c37c365e3c2c8a2ed30aa0ce05c0e999f7d20b5cb7ed2620272692b6a6e403",
+      "valid": false
+    },
+    {
+      "name": "25 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "10",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32afc46cff14920729a89fdf092f5a1bfb46730618e5990f6c4a0f4985ac6b5e704",
+      "valid": true
+    },
+    {
+      "name": "26 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "11",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aeddc09614fa7ef123b1287539accff31a292c048d5209210a7b6a94bfd29ab02",
+      "valid": true
+    },
+    {
+      "name": "27 A has torsion, k=2 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "12",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a544c4e3709662a26685f3717080705efa3b2ab3406a5ec9a836e4f526300ee07",
+      "valid": false
+    },
+    {
+      "name": "28 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "13",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32adad19e4c122394ef4eeb43206cef50f01dba85cb38a2a27866d83340d005cd03",
+      "valid": false
+    },
+    {
+      "name": "29 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "14",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a387beb27ba1784c16c2b98a7aa8eadd566919d1c5c0049790af54d37e5da750c",
+      "valid": false
+    },
+    {
+      "name": "30 A has torsion, k=6 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "15",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aecdd6773bf11e1f4931c72badb6f196d263a3d7df1e09a21677aada1812ffc00",
+      "valid": false
+    },
+    {
+      "name": "31 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "16",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a40052d6aebef2c857044b6e58dad351fbfc1ae5951b05e1f08565ac2bef9ae07",
+      "valid": false
+    },
+    {
+      "name": "32 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "17",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ae80fc84031d342ed3ac824296c1531c44245f86e3118712f276e2f5ea024cf0a",
+      "valid": false
+    },
+    {
+      "name": "33 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "18",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32af822a50eac15c5656bc458cd2d314a5e60a9c0650697e430c993a2387715400b",
+      "valid": false
+    },
+    {
+      "name": "34 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "19",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32abb878663bf41d7cc59725325ac1de7beb3175e9b5b389d4f437fe92d7565ef06",
+      "valid": true
+    },
+    {
+      "name": "35 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "1a",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a3a2d4501738d37e8af353d10c127aee6942ad06b34fbe5dda04306b6fc1e0e08",
+      "valid": false
+    },
+    {
+      "name": "36 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "1b",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ad1beb956359cc6ce5ade290d42d8409b43e4b9a84b6fb7489462fdd95385eb0c",
+      "valid": false
+    },
+    {
+      "name": "37 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "1c",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac9599c77f7fbdc4c18ba41c025b0ddfd4be1d0e900b70a2b1959df9c0fa8240f",
+      "valid": false
+    },
+    {
+      "name": "38 A has torsion, k=2 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "1d",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a298b027bd91801d12b7c0a84fbedffc4813479948cce37c0085d331990d37603",
+      "valid": false
+    },
+    {
+      "name": "39 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "1e",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a3e563ed954d2e6ec74bf2bceae6c9bda4ba6fe9921ed2db463a02da57a265101",
+      "valid": false
+    },
+    {
+      "name": "40 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "1f",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a19593835b4a8a23db7f3018c4ea91a56364ef9a70a457c005b53796cc6655904",
+      "valid": false
+    },
+    {
+      "name": "41 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "20",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aa9e91c1ac5e85355d7d5c6ed94e9b9682c5d0c18c077abdfae661a87baed040c",
+      "valid": true
+    },
+    {
+      "name": "42 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "21",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac5e09c964213b9be9bb19343c10b4dd3d48cb6bb29116343862083a7d3d2860e",
+      "valid": false
+    },
+    {
+      "name": "43 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "22",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ab5627331ac64e69caeefed847ed7dbb2f5798b4d16ddd917217058e309b9b603",
+      "valid": false
+    },
+    {
+      "name": "44 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "23",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a05d5723613c232e0e8aa2a11db470be22f763aa18b3e272b3be2c0f7052b1907",
+      "valid": false
+    },
+    {
+      "name": "45 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "24",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac7e978b58f05c93687727b3f34bf0de8e953a263355b468441ee38adaabcc60a",
+      "valid": false
+    },
+    {
+      "name": "46 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "25",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ab35a6536f627f094213e35f20ea16addf455f5c377182fc6dcc85fbad95d7402",
+      "valid": false
+    },
+    {
+      "name": "47 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "26",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32af61e552430640ce7b0bf16244df1f26b4458e15ff1608b22da7c5bad55070a00",
+      "valid": false
+    },
+    {
+      "name": "48 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "27",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a379374c75a9984726fd68b5617ba195afde8c02c2f5504b42094833e74b00404",
+      "valid": false
+    },
+    {
+      "name": "49 A has torsion, k=6 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "28",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a62c582c23c4c0587359aaafee7237167d36edb0f5888ace310baa8015461c60c",
+      "valid": false
+    },
+    {
+      "name": "50 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "29",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a47b6d9d81811b5eb856b47a8661f2ac2eb2044c32f3203eb13007c52fed6a20a",
+      "valid": false
+    },
+    {
+      "name": "51 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "2a",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ac4dd6491d2b51222349cc337bd67645fb1c400fcc7abbcbcdf29fbdefaade30b",
+      "valid": true
+    },
+    {
+      "name": "52 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "2b",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a198393847b2d12f57fe1a83d87da8c7d32f3bde5df2b2108dba7b72f101af50f",
+      "valid": false
+    },
+    {
+      "name": "53 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "2c",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a808302646546c7e3323d3e46d75c4f832b1fdab0dafa985296b87fa8c769b802",
+      "valid": false
+    },
+    {
+      "name": "54 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "2d",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a5607c80e5098ae88280ed65cace22df83421d67cd69239c05a319c1b6061a90b",
+      "valid": true
+    },
+    {
+      "name": "55 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "2e",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a373bb01cae4aef47de299cd50bb24db902a1912febe4e05022fb591ff6adce00",
+      "valid": false
+    },
+    {
+      "name": "56 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "2f",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a1f0ee442caba4a196a325b92792272b1f30a45736651c74713c67c853d34b80e",
+      "valid": false
+    },
+    {
+      "name": "57 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "30",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a3aa0a40c27f99bc7357946c69f9da482b75b9f60bab2a605139eeffd204f2305",
+      "valid": false
+    },
+    {
+      "name": "58 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "31",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a375107af23b2ca11242e48f08dbed8c5a59cc051744fadcfa53a97a6378a6602",
+      "valid": false
+    },
+    {
+      "name": "59 A has torsion, k=0 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "32",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ade10fcf2ab3be9de633021ac0b719943b09aa280462c24385c47d6e6c3797404",
+      "valid": true
+    },
+    {
+      "name": "60 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "33",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ab27d5f92f45a1986d2ea9166e1325826ee9153e61a02f4545e28fa27b343e300",
+      "valid": false
+    },
+    {
+      "name": "61 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "34",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a31392c5db6f30ba6361836c7b675c63194900a1bcfa9d0e5f4a5dc14809eb406",
+      "valid": false
+    },
+    {
+      "name": "62 A has torsion, k=3 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "35",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a2407c9779e0f0113a101c81b68f41a54df401890fce38527990d722a1a7b6905",
+      "valid": false
+    },
+    {
+      "name": "63 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "36",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a0e934e17d18fcde9ffad95cb445e3deb41d0fddd0b8db66568f023c5c02c920e",
+      "valid": false
+    },
+    {
+      "name": "64 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "37",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aad24975a6e66129ca3cd3d5b1fc64e1c555a0c7204d10e164132cd8d302b6200",
+      "valid": false
+    },
+    {
+      "name": "65 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "38",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a423b92fd5a4cf8138d1899a0dfeb1189e8d58f4343e44c343c1d9ef3937b5109",
+      "valid": false
+    },
+    {
+      "name": "66 A has torsion, k=1 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "39",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a9c5f163d809b67784d02f53842fc6d97cf7fb18773c7ee1076983f4ddc6a9108",
+      "valid": false
+    },
+    {
+      "name": "67 A has torsion, k=7 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "3a",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a15e5226b0e5cf85b0d43901d4e18b516822245bb5f734219889d912ee22e1009",
+      "valid": false
+    },
+    {
+      "name": "68 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "3b",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a579f391978681d5b93f5b0089550ddf2cf6a7805ce54b52ac1fecc5e90d45106",
+      "valid": false
+    },
+    {
+      "name": "69 A has torsion, k=6 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "3c",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32a77fdc2949ff94e218737aa23c7f581a9fea9a70d4813d5b6013e79e679a88708",
+      "valid": false
+    },
+    {
+      "name": "70 A has torsion, k=4 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "3d",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32ae7f7a73ffed1bf80ada4ba26583cee11c1277511c6a71bbe9e6923a2e5f1b104",
+      "valid": false
+    },
+    {
+      "name": "71 A has torsion, k=5 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "3e",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aff4356222c70de7f2a90e63eed2c1da71b4403fd99961299676179775322c10d",
+      "valid": false
+    },
+    {
+      "name": "72 A has torsion, k=2 mod 8",
+      "key": "e9318a3d64501f1fd75399be9df7473462a0b1afd3fa6cf9bf2b209343b4cded",
+      "message": "3f",
+      "signature": "7db0dc9222f3c183457ddde4c708de8e5ea6bf3d5c4404cca14b32729a05c32aad96cd2e64339c10453ef68cc45a5ab9c4d1346b893ffaeddbd6f2687d68e80e",
+      "valid": false
+    }
+  ]
+}

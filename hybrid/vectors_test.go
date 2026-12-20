@@ -54,6 +54,7 @@ func opFields() map[string][]string {
 		"sign":             {"seed", fieldCtx, fieldMsg},
 		"verify":           {"public_key", fieldCtx, fieldMsg, "signature"},
 		"open":             {"keys", fieldCtx, fieldMsg, "envelope"},
+		"unmarshal_text":   {"text"},
 	}
 }
 
@@ -234,7 +235,7 @@ func TestEnvelopeVectors(t *testing.T) {
 
 	load(t, "envelope.json", &vec)
 
-	if vec.Source == "" || len(vec.Keys) != 2 || len(vec.Cases) == 0 {
+	if vec.Source == "" || len(vec.Keys) != 4 || len(vec.Cases) == 0 {
 		t.Fatal("envelope.json is incomplete")
 	}
 
@@ -242,6 +243,60 @@ func TestEnvelopeVectors(t *testing.T) {
 
 	for i := range vec.Cases {
 		checkCase(t, &vec.Cases[i], ids[vec.Cases[i].Key])
+	}
+}
+
+type edCase struct {
+	Name      string `json:"name"`
+	PublicKey string `json:"key"`
+	Message   string `json:"message"`
+	Signature string `json:"signature"`
+	Valid     bool   `json:"valid"`
+}
+
+type edVectors struct {
+	Source string   `json:"source"`
+	Cases  []edCase `json:"cases"`
+}
+
+func wellFormedEd(tcase *edCase) bool {
+	pub, errPub := hex.DecodeString(tcase.PublicKey)
+	_, errMsg := hex.DecodeString(tcase.Message)
+	sig, errSig := hex.DecodeString(tcase.Signature)
+
+	return errPub == nil && errMsg == nil && errSig == nil && len(pub) == 32 && len(sig) == 64
+}
+
+func TestEd25519Vectors(t *testing.T) {
+	t.Parallel()
+
+	var vec edVectors
+
+	load(t, "ed25519.json", &vec)
+
+	if vec.Source == "" || len(vec.Cases) == 0 {
+		t.Fatal("ed25519.json is incomplete")
+	}
+
+	names := map[string]bool{}
+	valid := 0
+
+	for i := range vec.Cases {
+		tcase := &vec.Cases[i]
+
+		if !wellFormedEd(tcase) || names[tcase.Name] {
+			t.Errorf("%s: malformed or duplicate", tcase.Name)
+		}
+
+		names[tcase.Name] = true
+
+		if tcase.Valid {
+			valid++
+		}
+	}
+
+	if valid == 0 || valid == len(vec.Cases) {
+		t.Error("ed25519.json needs both accepted and refused cases")
 	}
 }
 
