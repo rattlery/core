@@ -15,10 +15,12 @@ DATA = HERE.parent
 MAX_FACTS_LINE = 512
 MAX_MANIFEST = 65536
 MAX_COUNT = MAX_MANIFEST + 1
-MAX_PIN_PUBLISHER = 256
+MAX_PIN_PUBLISHER = 320
 MAX_LOCK_PINS = 2048
-MAX_LOCK = 1048576
-LICENCES = "sha256:" + hashlib.sha256((Path(__file__).resolve().parent.parent / "manifest" / "licences.txt").read_bytes()).hexdigest()
+MAX_LOCK = 2097152
+MAX_CHECK_OUT = 256
+MAX_CHECK_MS = 10000
+LICENCES = "sha256:" + hashlib.sha256((HERE.parent.parent / "manifest" / "testdata" / "licences.txt").read_bytes()).hexdigest()
 BACKSLASH = chr(92)
 
 HARD = ["held", "quarantined", "revoked"]
@@ -104,6 +106,7 @@ def case_list():
     add("accept-warn-all-soft", mini, line(labels=SOFT), "accept signed key warn " + ",".join(SOFT), "9", "-", "every soft label, bytewise")
     add("accept-warn-other-refused", mini, line(labels=["yanked"], refuse=["stale"]), "accept signed key warn yanked", "9", "-", "a refused label that is not set refuses nothing")
     add("accept-disputed-rechecked", mini, line(rechecked=True, labels=["disputed"]), "accept signed key warn disputed", "9", "-", "a disputed version is never re-checked")
+    add("canon-valid-at-cap", "canon/valid/at-cap.json", line(), "reject MANIFEST_SIZE", "1", "-", "a valid canon vector over MAX_MANIFEST: rule 1 decides")
     add("accept-size-at-cap", "manifest/valid/size-at-cap.json", line(), "accept signed key", "9", "-", "a manifest of exactly MAX_MANIFEST bytes")
     add("accept-deps-at-cap", "manifest/valid/deps-at-cap.json", line(), "accept signed key", "9", "-", "MAX_DEPS dependencies")
     add("accept-longest-fields", "manifest/valid/longest-fields.json", line(), "accept signed key", "9", "-", "owner, name and description at their caps")
@@ -255,6 +258,10 @@ def small_locks():
     f["refuse/prerelease-numeric-text.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-10"), pin("acme/algebra", "1.0.0-2")])
     f["refuse/prerelease-text-numeric.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-a"), pin("acme/algebra", "1.0.0-10")])
     f["refuse/prerelease-longer-first.lock"] = lock_text([FORMAT, DEFAULT, pin("acme/algebra", "1.0.0-a.1"), pin("acme/algebra", "1.0.0-a")])
+    names3 = [pin("acme/a", "1.0.0"), pin("acme/b", "1.0.0"), pin("acme/c", "1.0.0")]
+    f["refuse/bad-name-then-cr.lock"] = lock_text([FORMAT, DEFAULT, pin("Acme/a", "1.0.0"), names3[1], names3[2] + "\r"])
+    f["refuse/cr-then-bad-name.lock"] = lock_text([FORMAT, DEFAULT, names3[0] + "\r", names3[1], pin("Acme/c", "1.0.0")])
+    f["refuse/cr-in-unterminated-last-line.lock"] = lock_text([FORMAT, DEFAULT, names3[0], names3[1], names3[2] + "\r"], final=False)
     f["refuse/pin-repeated.lock"] = lock_text([FORMAT, DEFAULT, one, one])
     f["refuse/pin-repeated-other-publisher.lock"] = lock_text([FORMAT, DEFAULT, one, one.replace("key:77b2", "ci:x")])
     return f
@@ -268,6 +275,7 @@ LOCK_FAULT_LINE = {
     "version-leading-zero": 3, "version-build": 3, "hash-upper": 3, "hash-short": 3, "publisher-over-cap": 3,
     "publisher-non-ascii": 3, "names-unsorted": 4, "name-order-hyphen": 4, "versions-unsorted": 4,
     "prerelease-after-release": 4, "prerelease-numeric-text": 4, "prerelease-text-numeric": 4, "prerelease-longer-first": 4,
+    "bad-name-then-cr": 3, "cr-then-bad-name": 3, "cr-in-unterminated-last-line": 5,
     "pin-repeated": 4, "pin-repeated-other-publisher": 4,
     "pins-over-cap": MAX_LOCK_PINS + 3, "pins-over-cap-no-final-lf": MAX_LOCK_PINS + 3, "too-large": 1,
 }
@@ -289,6 +297,9 @@ LOCK_NOTES = {
     "versions-unsorted": "1.10.0 is above 1.9.0 by number", "prerelease-after-release": "a pre-release is below its release",
     "prerelease-numeric-text": "1.0.0-10 is above 1.0.0-2: numeric parts compare as numbers",
     "prerelease-text-numeric": "a numeric part is below a text part", "prerelease-longer-first": "the shorter list is below the longer",
+    "bad-name-then-cr": "a bad name on line 3 and a carriage return on line 5: the first line at fault decides",
+    "cr-then-bad-name": "a carriage return on line 3 and a bad name on line 5: the first line at fault decides",
+    "cr-in-unterminated-last-line": "a good body and a carriage return in the last line, which lacks its line feed",
     "pin-repeated": "one name and version twice", "pin-repeated-other-publisher": "the same pair with another publisher",
     "pins-over-cap": "MAX_LOCK_PINS plus one pins: the fault is the first pin over",
     "pins-over-cap-no-final-lf": "the same, with no final line feed: the first pin over is also the last line",
@@ -365,6 +376,9 @@ def stdin_of(facts_line, manifest):
     return facts_line.encode() + b"\n" + str(len(manifest)).encode() + b"\n" + manifest
 
 
+LONGEST = line(evidence="none", labels=LABELS, lowest="re-checked", publisher="none", refuse=SOFT)
+
+
 def frame_rows():
     f = line().encode()
     mini = (DATA / MINIMAL).read_bytes()
@@ -379,6 +393,8 @@ def frame_rows():
     add("frame-size-at-cap", stdin_of(line(), b" " * MAX_MANIFEST), "reject NOT_CANONICAL", "MAX_MANIFEST bytes that are no manifest: the size is fine, the syntax is not")
     add("frame-size-over-cap", stdin_of(line(), b" " * MAX_COUNT), "reject MANIFEST_SIZE", "MAX_MANIFEST plus one bytes, the most a caller sends")
     add("frame-count-over-max", stdin_of(line(), b" " * (MAX_COUNT + 1)), "error", "a count above MAX_MANIFEST plus one")
+    add("frame-count-max-long-body", f + b"\n" + str(MAX_COUNT).encode() + b"\n" + b" " * (MAX_COUNT + 1), "error", "count MAX_MANIFEST plus one and one byte more: the byte after the count is the fault")
+    add("frame-facts-longest", stdin_of(LONGEST, mini), "reject QUARANTINED", "the longest legal facts line, 357 bytes")
     add("frame-count-short-body", f + b"\n" + str(MAX_COUNT).encode() + b"\n" + b" " * MAX_MANIFEST, "error", "count MAX_MANIFEST plus one with one byte fewer")
     add("frame-count-max-number-empty-body", f + b"\n9007199254740991\n", "error", "the largest count canon allows and no body: never read or allocated")
     add("frame-count-6-digits", f + b"\n100000\n{}", "error", "six digits")
@@ -416,7 +432,14 @@ def write_tsv(path, source, columns, rows):
     path.write_bytes(text.encode())
 
 
+CONSTANTS = [
+    ("MAX_FACTS_LINE", MAX_FACTS_LINE), ("MAX_COUNT", MAX_COUNT), ("MAX_CHECK_OUT", MAX_CHECK_OUT), ("MAX_CHECK_MS", MAX_CHECK_MS),
+    ("MAX_PIN_PUBLISHER", MAX_PIN_PUBLISHER), ("MAX_LOCK_PINS", MAX_LOCK_PINS), ("MAX_LOCK", MAX_LOCK),
+]
+
+
 def write_all():
+    write_tsv(HERE / "constants.tsv", "the Constants table of spec/accept.md, the rows that accept owns", "name, value", [(n, str(v)) for n, v in CONSTANTS])
     write_tsv(HERE / "cases.tsv",
               "written by hand from the rule table of spec/accept.md, each want worked out from the table; manifest files are vectors of testdata/manifest and testdata/canon, and derive.py evaluates every row again from its own copy of the table",
               "id, manifest file under testdata, the input line (facts and policy) exactly as sent, the one line of output or error, the rule that decides or -, the later rules that also apply or -, note",
@@ -430,7 +453,7 @@ def write_all():
               [(t, "ok", n) for t, n in POLICY_OK] + [(t.replace("\n", "\\n"), "error", n) for t, n in POLICY_ERR])
     write_tsv(HERE / "results.tsv",
               "written by hand from the output grammar of spec/accept.md; derive.py parses each line again",
-              "the line with a line feed written as backslash n and a carriage return as backslash r, ok when ParseResult takes it and String gives the same line back or error, note",
+              "the line with a line feed written as backslash n and a carriage return as backslash r and a tab as backslash t, ok when ParseResult takes it and String gives the same line back or error, note",
               [(t, "ok", n) for t, n in RESULT_OK] + [(escape(t), "error", n) for t, n in RESULT_ERR])
     write_tsv(HERE / "merge.tsv",
               "worked out by hand from the merge table of spec/accept.md: the higher tier, the stricter kind, the union of the lists; derive.py computes each row again in both orders",
@@ -601,6 +624,9 @@ RESULT_ERR = [
     ("reject UNSIGNED ", "a space at the end"),
     ("reject yanked", "a label is no code"),
     ("allow signed key", "no such word"),
+    (" accept signed key", "a space at the start"),
+    ("accept\tsigned key", "a tab for a space"),
+    ("accept signed k" + chr(0xe9) + "y", "a byte outside ASCII"),
 ]
 
 
@@ -617,11 +643,11 @@ def parse_result(text):
 
 
 def escape(text):
-    return text.replace("\n", BACKSLASH + "n").replace("\r", BACKSLASH + "r")
+    return text.replace("\n", BACKSLASH + "n").replace("\r", BACKSLASH + "r").replace("\t", BACKSLASH + "t")
 
 
 def unescape(text):
-    return text.replace(BACKSLASH + "n", "\n").replace(BACKSLASH + "r", "\r")
+    return text.replace(BACKSLASH + "n", "\n").replace(BACKSLASH + "r", "\r").replace(BACKSLASH + "t", "\t")
 
 
 def check_results():
@@ -779,6 +805,22 @@ def check_locks():
     print("locks ok", len(rows))
 
 
+def check_constants():
+    assert read_tsv("accept/constants.tsv") == [[n, str(v)] for n, v in CONSTANTS]
+    worst = 4 + 104 + 1 + 64 + 1 + 71 + 1 + MAX_PIN_PUBLISHER + 1
+    assert MAX_LOCK_PINS * worst + 2 * 40 < MAX_LOCK, worst
+    print("constants ok, worst lock", MAX_LOCK_PINS * worst + 80)
+
+
+def check_canon_valid():
+    files = sorted((DATA / "canon" / "valid").glob("*.json"))
+    assert files
+    over = [f.name for f in files if f.stat().st_size > MAX_MANIFEST]
+    assert over == ["at-cap.json"], over
+    assert any(r[1] == "canon/valid/at-cap.json" and r[3] == "reject MANIFEST_SIZE" for r in read_tsv("accept/cases.tsv"))
+    print("canon valid files", len(files))
+
+
 def check_exchange():
     data = (HERE / "stdin.bin").read_bytes()
     assert frame_result(data).encode() + b"\n" == (HERE / "stdout.txt").read_bytes()
@@ -799,6 +841,8 @@ if __name__ == "__main__":
     check_policy_and_merge()
     check_results()
     check_derived()
+    check_constants()
+    check_canon_valid()
     check_exchange()
     check_generated()
     check_locks()

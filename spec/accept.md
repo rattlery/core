@@ -102,7 +102,7 @@ func (l Lock) Encode() []byte
 - `Rechecked` is true when the caller knows that an independent re-check of this version matched. Accept does not look for it.
 - `Check` returns an error, and a zero `Result`, only when the facts or the policy are not valid, and it judges that before it looks at the manifest. A manifest that breaks a rule is a reject, never an error. The facts are valid when the evidence is one of the three kinds and `Labels` holds known labels, each once, in bytewise order. A label that accept does not know, such as one a store shows for a withdrawal under way, makes the facts invalid, so the caller drops it. The policy is valid when `Lowest` is a tier, `Publisher` is a publisher kind and `Refuse` holds soft labels only, each once, in bytewise order. A nil and an empty slice are the same.
 - A reject `Result` has `Accepted` false and only `Code` set. An accept has `Accepted` true, the tier reached, the evidence kind, no code, and one warning for each soft label of the facts in bytewise order. `Warnings` is nil, not empty, when there is none. Two results are equal when their `String` lines are equal.
-- With the default policy a version that carries `advisory`, `impersonation` or `pending` is accepted with a warning. A caller must show `Warnings` to the person who decides.
+- With the default policy a version that carries any soft label is accepted with a warning. A caller must show `Warnings` to the person who decides.
 - `Merge`, `Policy.String` and `Lock.Encode` are defined for valid policies and valid locks only.
 - `Mismatch.Go` and `Mismatch.Other` hold the two `Result.String` lines. `Mismatch.Error` is `accept: checkers differ: go "<Go>" other "<Other>"`. `LockError.Error` is `accept: lock line <Line>: <Reason>`, and `Reason` is a short lower-case phrase. A caller compares neither text.
 - `ParsePolicy` takes one line without its line feed and returns the policy or an error. `Policy.String` writes the line back. A policy that `Merge` returns always passes `ParsePolicy` again.
@@ -129,7 +129,7 @@ The first line of this table that applies decides, and no later line is looked a
 - Rules 8 and 9 are the soft labels. A policy refuses the ones it lists and warns of the others.
 - The manifest holds no tier and no label, so the same bytes can be judged under any facts.
 - The rule never looks at a lock. A caller merges the lock's policy with its own and passes the result, so a lock can only narrow what is accepted.
-- Every vector of `canon` and `manifest` is also a case, with the default facts of the case `accept-key`. A refuse vector of `manifest` gives its code. A refuse vector of `canon` gives `MANIFEST_SIZE` when its input is longer than 65536 bytes and `NOT_CANONICAL` otherwise, the empty input included. A valid vector of `canon` within the cap gives the code `manifest.Parse` gives for it, which is never `MANIFEST_SIZE` or `NOT_CANONICAL`. An entry `repeat:<hex byte>:<count>` in `canon/refuse.tsv` is that byte `count` times. The harness of each checker reads both `refuse.tsv` files itself and fails when a row has no case.
+- Each file of `valid/` and `refuse/` in `canon` and `manifest` is also a case, with the default facts of the case `accept-key`. A refuse vector of `manifest` gives its code. A refuse vector of `canon` gives `MANIFEST_SIZE` when its input is longer than 65536 bytes and `NOT_CANONICAL` otherwise, the empty input included. A valid vector of `canon` within the cap gives the code `manifest.Parse` gives for it, which is never `MANIFEST_SIZE` or `NOT_CANONICAL`. The one over the cap, `canon/valid/at-cap.json`, gives `MANIFEST_SIZE` by rule 1. An entry `repeat:<hex byte>:<count>` in `canon/refuse.tsv` is that byte `count` times. The harness of each checker lists those folders and reads both `refuse.tsv` files itself, and fails when a file or a row has no case. `caps.tsv`, `encode.tsv` and `base64.tsv` of `canon` are not manifests and are no cases.
 
 ## Labels
 
@@ -149,13 +149,13 @@ The facts hold each label once.
 
 ## Evidence
 
-| Kind | What it is | Classical |
+| Kind | What it is | Classical only |
 | --- | --- | --- |
 | `none` | No signature that can be checked | Not applicable: rule 5 refuses it |
 | `key` | The publisher's own key: the hybrid Ed25519 and ML-DSA-65 signature of hybrid.md | No: it holds a post-quantum part |
 | `ci` | Sigstore keyless evidence from a CI publish | Yes: the certificate and the signature are classical, and the default policy takes it |
 
-When a version has verifying evidence of both kinds, the caller reports `key`. The post-quantum claim of `key` covers the publisher's signature on the manifest only, and says nothing of how the publisher's identity was bound to the key. Every hash of a manifest, a file or a toolchain is SHA-256. A rule that binds a package name to one evidence kind is the caller's, since a policy is judged one version at a time.
+When a version has verifying evidence of both kinds, the caller reports `key`, so a policy with kind `ci` refuses that version with `PUBLISHER_KIND`. That is on purpose: the kind says which evidence the policy trusts. The post-quantum claim of `key` covers the publisher's signature on the manifest only, and says nothing of how the publisher's identity was bound to the key. Every hash of a manifest, a file or a toolchain is SHA-256. A rule that binds a package name to one evidence kind is the caller's, since a policy is judged one version at a time.
 
 ## Codes
 
@@ -187,9 +187,9 @@ The code strings are the names above. No code outranks another: the first failin
 | `MAX_COUNT` | 65537 | The largest manifest byte count a checker reads: `MAX_MANIFEST` plus one |
 | `MAX_CHECK_OUT` | 256 | Bytes of standard output that `Rattle` reads |
 | `MAX_CHECK_MS` | 10000 | Milliseconds that `Rattle` waits for one answer |
-| `MAX_PIN_PUBLISHER` | 256 | Bytes of the publisher of a pin. The longest CI publisher is a prefix, two numeric ids, a workflow path of at most 200 bytes and a tag ref, about 245 bytes |
+| `MAX_PIN_PUBLISHER` | 320 | Bytes of the publisher of a pin. A CI publisher is a prefix, two numeric ids, a workflow path of at most 200 bytes and a tag ref of at most 80 bytes: about 308 bytes at most, so the cap leaves a margin |
 | `MAX_LOCK_PINS` | 2048 | Pins in a lock |
-| `MAX_LOCK` | 1048576 | Bytes of a lock. A lock of full pins is about 1.03 million bytes |
+| `MAX_LOCK` | 2097152 | Bytes of a lock. A pin line is at most 567 bytes with its line feed (name 104, version 64, hash 71, publisher 320, the keyword and the spaces), so `MAX_LOCK_PINS` pins and two header lines are under 1.17 million bytes |
 
 The longest valid facts line is 357 bytes, so `MAX_FACTS_LINE` only bounds what a checker reads.
 
@@ -221,12 +221,12 @@ pkg acme/algebra 2.1.0 sha256:77c0... key:77b2
 
 - The first line is the format. The second is a policy line. Each line after is `pkg`, a name, a version, a manifest hash and a publisher, each after a single space. Every line ends with a line feed, the last too.
 - The name obeys `manifest.ParseName`, the version `manifest.ValidVersion` and the hash `manifest.ParseHash`. The publisher is 1 to `MAX_PIN_PUBLISHER` bytes of printable ASCII, 0x21 to 0x7E, with no space. Accept checks its form only, since what it names belongs to the store that wrote it.
-- Pins ascend by the bytes of the whole name, slash included, then by the version order of manifest.md, a pre-release below its release. One name can appear at several versions. The same name and version twice is refused, whatever the other fields hold.
+- Pins ascend by the bytes of the whole name, slash included, then by `manifest.CompareVersions`, a pre-release below its release. One name can appear at several versions. The same name and version twice is refused, whatever the other fields hold.
 - At most `MAX_LOCK_PINS` pins and `MAX_LOCK` bytes.
 - The fault of a lock is the number of one line, found in this order:
   1. A lock over `MAX_LOCK` bytes: line 1, before anything is read.
-  2. The file is split at its line feeds. Text after the last line feed is a last line that lacks its line feed. A line with a carriage return is a fault of that line.
-  3. Each line present, in order, against its rule. The first fault decides. A pin over `MAX_LOCK_PINS` is a fault of the first pin over.
+  2. The file is split at its line feeds. Text after the last line feed is a last line that lacks its line feed.
+  3. Each line present, in order, against its rule. A line with a carriage return is a fault of that line, judged with the rest of that line, so the first line at fault in line order decides, whichever kind of fault it is. A pin over `MAX_LOCK_PINS` is a fault of the first pin over.
   4. If no line is at fault and the last line lacks its line feed: that line.
   5. If nothing is at fault and the file holds fewer than two lines: the number after the last line, so 1 for an empty file.
 - The lock is not an input of `Check`.
@@ -237,7 +237,7 @@ pkg acme/algebra 2.1.0 sha256:77c0... key:77b2
 
 Input, byte for byte:
 
-1. A line of canonical JSON (canon.md) of at most `MAX_FACTS_LINE` bytes, then one line feed. It has exactly the keys `evidence`, `format`, `labels`, `licences`, `lowest`, `publisher`, `rechecked` and `refuse`, in that order. `format` is the number 1. `labels` and `refuse` are arrays of strings in bytewise order. `licences` is `sha256:` and 64 lower-case hex digits: the SHA-256 of the bytes of `licences.txt` (manifest.md) that the checker was built with.
+1. A line of canonical JSON (canon.md) of at most `MAX_FACTS_LINE` bytes, then one line feed. It has exactly the keys `evidence`, `format`, `labels`, `licences`, `lowest`, `publisher`, `rechecked` and `refuse`, in that order. `format` is the number 1. `labels` and `refuse` are arrays of strings in bytewise order. `licences` is `sha256:` and 64 lower-case hex digits: the value of `manifest.LicencesDigest()` (manifest.md), which is the `Hash` of the one `licences.txt` that the checker was built with. The Go twin takes it from that function and never from a copy of its own.
 2. The byte count of the manifest in decimal: 1 to 5 digits, no sign, no leading zero except for 0 itself, at most `MAX_COUNT`. Then one line feed.
 3. Exactly that many bytes of manifest, then the end of the input.
 
@@ -266,12 +266,12 @@ Output, ended by one line feed and then nothing:
 
 Any fault of the frame or of the facts line is a protocol error: no output, and exit 2. That covers a missing or extra line feed, a carriage return, a length line out of form, a count above `MAX_COUNT`, a count that does not match the bytes, a byte after the manifest, a facts line over `MAX_FACTS_LINE` bytes or not canonical, any key but the eight, a value out of its list, a `licences` hash that is not the checker's own and the validity rules of the API. A protocol error is never an accept and never a reject. `EncodeInput` writes this form and `DecodeInput` reads it with the same refusals.
 
-`Rattle(binary)` runs the file at that path with no argument and an empty environment. The caller pins the binary, for example by its hash, since a swapped binary defeats the check. `Rattle` writes the input, closes standard input, and reads at most `MAX_CHECK_OUT` bytes of standard output. It never reads standard error. It ends the process and its children when `MAX_CHECK_MS` milliseconds pass, when `ctx` ends or when the output is longer than `MAX_CHECK_OUT`. It returns an error that wraps `ErrChecker` for those, for any exit but 0, for a signal, for output that is not one line and one line feed and for a line that `ParseResult` refuses.
+`Rattle(binary)` runs the file at that path with no argument and an empty environment. The caller pins the binary, for example by its hash, since a swapped binary defeats the check. `Rattle` writes the input, closes standard input, and reads at most `MAX_CHECK_OUT` bytes of standard output. It sends standard error to the null device and never reads it. It ends the process and its children when `MAX_CHECK_MS` milliseconds pass, when `ctx` ends or when the output is longer than `MAX_CHECK_OUT`. A write error, such as a broken pipe when the checker exits at once, wraps `ErrChecker`, unless the checker has already given one valid line and exit 0. It returns an error that wraps `ErrChecker` for those, for any exit but 0, for a signal, for output that is not one line and one line feed and for a line that `ParseResult` refuses.
 
 ## Two checkers
 
 - Both checkers must accept every vector, with the same line. A case that one passes and the other fails is a fault, whichever is right.
-- Both checkers are built from the same `licences.txt`. A change of that file is a change of the contract: it lands in both checkers and in the vectors at once. A checker with another list refuses the facts line, so the fault is seen as an error and never as a silent difference.
+- Both checkers are built from the same `licences.txt`. A refresh of that file is data, not a change of the contract: run `derive.py --write`, rebuild both checkers and commit, with no new decision row. A checker with another list refuses the facts line, so the fault is seen as an error and never as a silent difference.
 - `Both` runs `Check` first and returns its error if the facts or the policy are not valid. Then it runs `other`. When both give the same result it returns it. A result that differs in any part is a `*Mismatch`. Any failure of `other` is an error that wraps `ErrChecker`. `Both` never returns an accept on an error.
 - Two rejects with the same code agree. Two rejects with different codes do not.
 - A service that checks uploads or audits a store, on x86-64 Linux, runs `Both` and records every error. A client runs the Go twin alone, since the Rattle checker runs on that platform only and a fault in one checker must not stop every fetch.
@@ -286,13 +286,14 @@ All are in `testdata/accept/`. Each `.tsv` starts with a `# source:` line and a 
 | `cases.tsv` | An id, the manifest file under `testdata/`, the input line as sent, the one output line or `error`, the rule that decides, the later rules that also apply, a note |
 | `frames.tsv` | An id, a whole standard input in hex, the output line or `error`, a note |
 | `stdin.bin`, `stdout.txt` | One whole exchange, byte for byte |
-| `results.tsv` | An output line with a line feed written as `\n` and a carriage return as `\r`, `ok` or `error`, a note |
+| `results.tsv` | An output line with a line feed written as `\n`, a carriage return as `\r` and a tab as `\t`, `ok` or `error`, a note. No line holds a backslash, so the escapes cannot be mistaken for text |
+| `constants.tsv` | The name and value of each constant of the table above that this contract owns. A test reads the table and compares it |
 | `policy.tsv` | A policy line with a line feed written as `\n`, `ok` or `error`, a note |
 | `merge.tsv` | Two policy lines, the line that `Merge` gives, a note |
 | `lock.tsv` | A file under `lock/`, `ok` or `refuse`, the line of the first fault, a note |
 | `lock/` | The lock files, in `valid/` and `refuse/` |
 
-- The input line of a case holds the `licences` hash of `testdata/manifest/licences.txt`. A change of that file changes every line, and `derive.py --write` writes them again.
-- A case says `error` when the facts line is not valid. The Go twin gives an error, and the Rattle checker exits 2 with no output.
+- The input line of a case holds the `licences` hash of `manifest/testdata/licences.txt`. A change of that file changes every line, and `derive.py --write` writes them again.
+- A case says `error` when the facts line is not valid. The Go twin gives an error, and the Rattle checker exits 2 with no output. A bad frame or an extra key cannot be a `Facts` value, so the harness of the Go twin calls `DecodeInput` on the built input first, and `Check` after it.
 - `cases.tsv` has at least one case for each rule, each code of `manifest`, each pair of neighbouring rules with both applying, each soft label refused and warned, the size limit on both sides and facts that are not valid.
 - `merge.tsv` has every pair of publisher kinds, every pair of tiers and refuse lists that overlap.

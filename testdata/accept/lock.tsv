@@ -1,7 +1,10 @@
 # source: written by hand from the lock grammar of spec/accept.md; derive.py writes the two files at the pin cap and reads every file again with its own parser
 # columns: file under lock/, ok or refuse, the 1-based line of the first fault or -, note
+refuse/bad-name-then-cr.lock	refuse	3	a bad name on line 3 and a carriage return on line 5: the first line at fault decides
 refuse/bad-policy.lock	refuse	2	ParsePolicy refuses the line
 refuse/blank-line.lock	refuse	3	an empty line
+refuse/cr-in-unterminated-last-line.lock	refuse	5	a good body and a carriage return in the last line, which lacks its line feed
+refuse/cr-then-bad-name.lock	refuse	3	a carriage return on line 3 and a bad name on line 5: the first line at fault decides
 refuse/crlf.lock	refuse	1	a carriage return
 refuse/double-space.lock	refuse	3	two spaces between fields
 refuse/empty-file.lock	refuse	1	no bytes: the format line is missing

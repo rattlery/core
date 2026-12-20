@@ -455,7 +455,12 @@ func checkLockRow(tb testing.TB, row []string) {
 func licencesKey(tb testing.TB) string {
 	tb.Helper()
 
-	sum := sha256.Sum256([]byte(readFile(tb, "manifest/licences.txt")))
+	raw, err := fs.ReadFile(os.DirFS("../manifest/testdata"), "licences.txt")
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	sum := sha256.Sum256(raw)
 
 	return `"licences":"sha256:` + hex.EncodeToString(sum[:]) + `"`
 }
@@ -528,6 +533,57 @@ func TestDerivedCases(t *testing.T) {
 		_, err := fs.Stat(vectors(), "canon/refuse/"+name+".json")
 		if err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+var constantRow = regexp.MustCompile("(?m)^\\| `([A-Z_]+)` \\| (\\d+) \\|")
+
+func constantsOf(tb testing.TB, raw string) map[string]string {
+	tb.Helper()
+
+	found := map[string]string{}
+
+	for _, match := range constantRow.FindAllStringSubmatch(raw, -1) {
+		found[match[1]] = match[2]
+	}
+
+	return found
+}
+
+func TestConstants(t *testing.T) {
+	t.Parallel()
+
+	raw, err := fs.ReadFile(os.DirFS("../spec"), "accept.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, rest, _ := strings.Cut(string(raw), "## Constants\n")
+	body, _, _ := strings.Cut(rest, "\n## ")
+	table := constantsOf(t, body)
+	owned := map[string]string{}
+
+	for _, row := range tsv(t, "constants.tsv", 2) {
+		owned[row[0]] = row[1]
+
+		if table[row[0]] != row[1] {
+			t.Errorf("%s: the spec says %q, constants.tsv says %q", row[0], table[row[0]], row[1])
+		}
+	}
+
+	manifestOwned := map[string]string{}
+
+	for _, name := range firstColumn(t, "manifest/constants.tsv") {
+		manifestOwned[name] = ""
+	}
+
+	for name := range table {
+		_, mine := owned[name]
+		_, theirs := manifestOwned[name]
+
+		if !mine && !theirs {
+			t.Errorf("%s is in the spec table and in no constants.tsv", name)
 		}
 	}
 }

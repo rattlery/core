@@ -1,5 +1,5 @@
 # source: written by hand from the output grammar of spec/accept.md; derive.py parses each line again
-# columns: the line with a line feed written as backslash n and a carriage return as backslash r, ok when ParseResult takes it and String gives the same line back or error, note
+# columns: the line with a line feed written as backslash n and a carriage return as backslash r and a tab as backslash t, ok when ParseResult takes it and String gives the same line back or error, note
 accept signed key	ok	the shortest accept
 accept re-checked ci	ok	tier and evidence
 accept signed key warn yanked	ok	one warning
@@ -34,3 +34,6 @@ reject UNSIGNED extra	error	a word after the code
 reject UNSIGNED 	error	a space at the end
 reject yanked	error	a label is no code
 allow signed key	error	no such word
+ accept signed key	error	a space at the start
+accept\tsigned key	error	a tab for a space
+accept signed kéy	error	a byte outside ASCII
