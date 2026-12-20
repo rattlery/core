@@ -42,7 +42,7 @@ CTX = {
     "checkpoint": b"rattlery.dev/checkpoint/v1",
     "cosignature": b"rattlery.dev/cosignature/v1",
 }
-ORIGIN = "rattlery.dev/log/v1"
+ORIGIN = "rattlery.dev/log"
 HUB_TYPE = b"rattlery.dev/mldsa65-ed25519/v1"
 COSIG_TYPE = b"rattlery.dev/cosignature-mldsa65-ed25519/v1"
 DASH = chr(0x2014)

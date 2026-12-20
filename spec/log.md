@@ -263,10 +263,10 @@ The wrapper is canonical JSON of at most MAX_STATEMENT bytes without a bundle. T
 
 ## Checkpoint and cosignature
 
-The C2SP checkpoint, with origin rattlery.dev/log/v1 and three body lines, in the signed-note format.
+The C2SP checkpoint, with origin rattlery.dev/log and three body lines, in the signed-note format.
 
 ```text
-rattlery.dev/log/v1
+rattlery.dev/log
 <size in decimal, no leading zero>
 <root in base64>
 
