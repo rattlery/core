@@ -14,7 +14,18 @@ const (
 	renameatARM64 = 276
 )
 
-func renameNoReplace(from, to string) error {
+func renameErr(oldPath, newPath string, errno syscall.Errno) error {
+	switch {
+	case errno == 0:
+		return nil
+	case errno == syscall.EINVAL || errors.Is(errno, errors.ErrUnsupported):
+		return errors.ErrUnsupported
+	}
+
+	return &os.LinkError{Op: "rename", Old: oldPath, New: newPath, Err: errno}
+}
+
+func renameNoReplace(oldPath, newPath string) error {
 	var call uintptr
 
 	switch runtime.GOARCH {
@@ -26,12 +37,12 @@ func renameNoReplace(from, to string) error {
 		return errors.ErrUnsupported
 	}
 
-	src, err := syscall.BytePtrFromString(from)
+	src, err := syscall.BytePtrFromString(oldPath)
 	if err != nil {
 		return err
 	}
 
-	dst, err := syscall.BytePtrFromString(to)
+	dst, err := syscall.BytePtrFromString(newPath)
 	if err != nil {
 		return err
 	}
@@ -41,9 +52,6 @@ func renameNoReplace(from, to string) error {
 	//nolint:gosec // renameat2 with RENAME_NOREPLACE has no wrapper in the standard library
 	_, _, errno := syscall.Syscall6(call, uintptr(cwd), uintptr(unsafe.Pointer(src)),
 		uintptr(cwd), uintptr(unsafe.Pointer(dst)), flagNoReplace, 0)
-	if errno != 0 {
-		return &os.LinkError{Op: "rename", Old: from, New: to, Err: errno}
-	}
 
-	return nil
+	return renameErr(oldPath, newPath, errno)
 }

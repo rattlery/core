@@ -10,9 +10,13 @@ import (
 )
 
 func Write(out io.Writer, files fs.FS) error {
-	items, err := collect(files)
+	items, over, err := collect(files)
 	if err != nil {
 		return err
+	}
+
+	if over {
+		return CodeTooMany
 	}
 
 	err = check(items)
@@ -32,42 +36,95 @@ func Write(out io.Writer, files fs.FS) error {
 	return err
 }
 
-func collect(files fs.FS) ([]entry, error) {
-	var items []entry
+type walker struct {
+	files fs.FS
+	empty map[string]bool
+	items []entry
+	live  int
+}
 
-	err := fs.WalkDir(files, ".", func(name string, dirEntry fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case name == ".":
-			return nil
-		case dirEntry.Type().IsDir():
-			items = append(items, entry{path: name, size: 0, leaf: dirKind})
+func (w *walker) add(ent entry) {
+	parent := path.Dir(ent.path)
+	if w.empty[parent] {
+		delete(w.empty, parent)
 
-			return nil
-		case !dirEntry.Type().IsRegular():
-			return CodeBadType
-		}
-
-		info, err := dirEntry.Info()
-		if err != nil {
-			return err
-		}
-
-		leaf := fileKind
-		if info.Mode().Perm()&0o100 != 0 {
-			leaf = execKind
-		}
-
-		items = append(items, entry{path: name, size: info.Size(), leaf: leaf})
-
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		w.live--
 	}
 
+	w.live++
+
+	if ent.leaf == dirKind {
+		w.empty[ent.path] = true
+	}
+
+	if w.live <= maxEntries {
+		w.items = append(w.items, ent)
+	}
+}
+
+func (w *walker) visit(name string, dirEntry fs.DirEntry, err error) error {
+	switch {
+	case err != nil:
+		return err
+	case name == ".":
+		return nil
+	case dirEntry.Type().IsDir():
+		w.add(entry{path: name, size: 0, leaf: dirKind})
+
+		return nil
+	case !dirEntry.Type().IsRegular():
+		return CodeBadType
+	}
+
+	err = regularOnOpen(w.files, name)
+	if err != nil {
+		return err
+	}
+
+	info, err := dirEntry.Info()
+	if err != nil {
+		return err
+	}
+
+	leaf := fileKind
+	if info.Mode().Perm()&0o100 != 0 {
+		leaf = execKind
+	}
+
+	w.add(entry{path: name, size: info.Size(), leaf: leaf})
+
+	return nil
+}
+
+func regularOnOpen(files fs.FS, name string) error {
+	file, err := files.Open(name)
+	if err != nil {
+		return err
+	}
+
+	info, err := file.Stat()
+	if err == nil && !info.Mode().IsRegular() {
+		err = CodeBadType
+	}
+
+	return joined(err, file.Close())
+}
+
+func collect(files fs.FS) ([]entry, bool, error) {
+	walk := &walker{files: files, empty: map[string]bool{}, items: nil, live: 0}
+
+	err := fs.WalkDir(files, ".", walk.visit)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if walk.live > maxEntries {
+		return nil, true, nil
+	}
+
+	items := walk.items
 	used := map[string]bool{}
+
 	for _, item := range items {
 		used[path.Dir(item.path)] = true
 	}
@@ -78,14 +135,10 @@ func collect(files fs.FS) ([]entry, error) {
 	)
 	slices.SortFunc(items, func(a, b entry) int { return strings.Compare(a.path, b.path) })
 
-	return items, nil
+	return items, false, nil
 }
 
 func check(items []entry) error {
-	if len(items) > maxEntries {
-		return CodeTooMany
-	}
-
 	track := newTracker()
 	total := int64(endBlocks * block)
 	big := false

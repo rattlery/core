@@ -3,7 +3,9 @@ package archive_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -124,6 +126,74 @@ func TestWriteOpenedNotRegular(t *testing.T) {
 	files.add("f", n)
 
 	err := archive.Write(io.Discard, files)
+	if !codeIs(err, "BAD_TYPE") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestWriteOpenedNotRegularComesFirst(t *testing.T) {
+	t.Parallel()
+
+	files := newTree()
+	files.add("a b", fileNode("x", fileBits))
+
+	odd := fileNode("x", fileBits)
+	odd.openMode = fs.ModeDir | execBits
+	files.add("z", odd)
+
+	err := archive.Write(io.Discard, files)
+	if !codeIs(err, "BAD_TYPE") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestValidateWrappedEndIsTheReadersError(t *testing.T) {
+	t.Parallel()
+
+	raw := twoFiles(t)
+	wrapped := fmt.Errorf("reader: %w", io.EOF)
+
+	_, _, err := archive.Validate(
+		io.MultiReader(bytes.NewReader(raw[:700]), iotest.ErrReader(wrapped)),
+		int64(len(raw)),
+	)
+	if !errors.Is(err, wrapped) || codeIs(err, badSize) {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestWriteCountsEntriesWhileWalking(t *testing.T) {
+	t.Parallel()
+
+	const dirs = maxEntries / 2
+
+	files := newTree()
+	for i := range dirs {
+		files.add(fmt.Sprintf("d%05d/f", i), fileNode("", fileBits))
+	}
+
+	err := archive.Write(io.Discard, files)
+	if err != nil {
+		t.Fatalf("%d files in %d directories: %v", dirs, dirs, err)
+	}
+
+	files.add("z", fileNode("", fileBits))
+	files.add("zz", fileNode("", fileBits))
+
+	for i := range maxEntries - dirs {
+		files.add(fmt.Sprintf("e%05d", i), fileNode("", fileBits))
+	}
+
+	err = archive.Write(io.Discard, files)
+	if !codeIs(err, "TOO_MANY") {
+		t.Errorf("got %v", err)
+	}
+
+	link := fileNode("", fileBits)
+	link.mode = fs.ModeSymlink | execBits
+	files.add("zzz", link)
+
+	err = archive.Write(io.Discard, files)
 	if !codeIs(err, "BAD_TYPE") {
 		t.Errorf("got %v", err)
 	}

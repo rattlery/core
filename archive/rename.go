@@ -1,4 +1,4 @@
-//nolint:wrapcheck // the contract returns an error of the reader, writer or disk as it came
+//nolint:wrapcheck // the contract returns an error of the disk as it came
 package archive
 
 import (
@@ -14,7 +14,11 @@ func renameNew(oldPath, newPath string) error {
 		return err
 	}
 
-	_, err = os.Lstat(newPath)
+	return renameChecked(oldPath, newPath)
+}
+
+func renameChecked(oldPath, newPath string) error {
+	_, err := os.Lstat(newPath)
 	if err == nil {
 		return fmt.Errorf("archive: %s: %w", newPath, fs.ErrExist)
 	}

@@ -3,12 +3,18 @@ package archive
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"io"
+
+	"github.com/rattlery/core/manifest"
 )
 
 const chunk = 32768
+
+//nolint:errorlint // a wrapped end of stream is an error of the reader, as the contract says
+func isEOF(err error) bool { return err == io.EOF }
+
+//nolint:errorlint,err113 // as above
+func isEnd(err error) bool { return err == io.EOF || err == io.ErrUnexpectedEOF }
 
 type sink interface {
 	begin(ent entry) error
@@ -39,7 +45,7 @@ func Validate(r io.Reader, size int64) (string, Stats, error) {
 		return "", Stats{}, err
 	}
 
-	return hashPrefix + hex.EncodeToString(sum[:]), stats, nil
+	return manifest.FormatHash(sum), stats, nil
 }
 
 func scan(src io.Reader, size int64, snk sink) ([sha256.Size]byte, Stats, error) {
@@ -73,7 +79,7 @@ func scan(src io.Reader, size int64, snk sink) ([sha256.Size]byte, Stats, error)
 
 func (s *scanner) read(dst []byte) error {
 	_, err := io.ReadFull(s.in, dst)
-	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+	if isEnd(err) {
 		return CodeBadSize
 	}
 
@@ -131,9 +137,9 @@ func (s *scanner) finish() error {
 		return CodeBadSize
 	case err == nil:
 		return CodeTrailing
-	case errors.Is(err, io.EOF) && s.off == s.size:
+	case isEOF(err) && s.off == s.size:
 		return nil
-	case errors.Is(err, io.EOF):
+	case isEOF(err):
 		return CodeBadSize
 	}
 

@@ -52,6 +52,7 @@ const MaxManifest = 65536
 func Codes() []Code
 func Parse(data []byte) (Manifest, Code)
 func Hash(data []byte) string
+func FormatHash(sum [32]byte) string
 func ParseHash(text string) ([32]byte, error)
 func Validate(m Manifest) Code
 func Encode(m Manifest) ([]byte, error)
@@ -67,7 +68,7 @@ func (c Code) Error() string
 
 - `MaxManifest` is `MAX_MANIFEST`, and `Codes` returns a fresh slice of the 14 codes of the table below, in that order.
 - `Parse` passes `MAX_MANIFEST` to `canon.Parse` itself, since it takes no cap. On success the code is empty. On failure the manifest is the zero value and the code is the first failure of the order below. `Files` and `Deps` keep the order of the manifest.
-- `Hash` gives `sha256:` and the 64 lower-case hex digits of the SHA-256 of the bytes. The hash of a manifest is `Hash` of its exact bytes.
+- `Hash` gives `sha256:` and the 64 lower-case hex digits of the SHA-256 of the bytes. The hash of a manifest is `Hash` of its exact bytes. `FormatHash` writes a SHA-256 digest in that form, and `Hash` is `FormatHash` of the digest of the bytes.
 - `ParseHash` is the one definition of the hash form for every format: `sha256:` and 64 digits of `0-9a-f`, with nothing before or after, not even a line feed. An upper-case digit is refused. It returns the 32 bytes, or an error.
 - `Validate` is for a manifest built in code, such as the client's before it signs. It applies the rules of steps 4 and 5 below to the struct, in the same order, and gives the first failure. An empty `Deps` is the empty array, and any other empty value breaks the rule of its field. A manifest that `Parse` returns gives the empty code. After them it gives `MANIFEST_SIZE` when `Encode` would write more than `MAX_MANIFEST` bytes, measured with `cache_key` holding the derived key. So `Encode` and `CacheKey` never give bytes or a key for a manifest that `Parse` would refuse. A plain Go test covers this with 256 dependencies of the longest names and versions, since a vector line would be about 30 KB.
 - `CacheKey` gives the key of the section below from the toolchain hash, the hash of the first file with role `source`, and the dependencies in the order of `Deps`. It ignores `m.CacheKey`. When `m` breaks a rule of step 4 other than the one on `cache_key`, or the size rule of `Validate`, it gives the empty string and the code `Validate` gives for that rule, so a key never exists for a manifest that cannot be published.

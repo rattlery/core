@@ -112,8 +112,10 @@ func (c Code) Error() string {
 }
 
 func Hash(data []byte) string {
-	sum := sha256.Sum256(data)
+	return FormatHash(sha256.Sum256(data))
+}
 
+func FormatHash(sum [32]byte) string {
 	return hashPrefix + hex.EncodeToString(sum[:])
 }
 

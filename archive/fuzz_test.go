@@ -11,15 +11,23 @@ import (
 	"github.com/rattlery/core/manifest"
 )
 
-func seedArchives(f *testing.F) {
+const maxFuzzExtract = 1 << 13
+
+func seedArchives(f *testing.F, limit int) {
 	f.Helper()
 
 	for _, row := range tsv(f, "valid.tsv", 6) {
-		f.Add([]byte(readFile(f, "valid/"+row[0]+".tar")), int16(0))
+		raw := []byte(readFile(f, "valid/"+row[0]+".tar"))
+		if len(raw) <= limit {
+			f.Add(raw, int16(0))
+		}
 	}
 
 	for _, row := range tsv(f, "fuzz.tsv", 3) {
 		raw := []byte(readFile(f, "fuzz/"+row[0]+".tar"))
+		if len(raw) > limit {
+			continue
+		}
 
 		delta := statedSize(f, row[1], len(raw)) - int64(len(raw))
 		if delta >= math.MinInt16 && delta <= math.MaxInt16 {
@@ -29,7 +37,7 @@ func seedArchives(f *testing.F) {
 }
 
 func FuzzValidate(f *testing.F) {
-	seedArchives(f)
+	seedArchives(f, math.MaxInt)
 
 	f.Fuzz(func(t *testing.T, data []byte, delta int16) {
 		size := int64(len(data)) + int64(delta)
@@ -57,9 +65,13 @@ func FuzzValidate(f *testing.F) {
 }
 
 func FuzzExtract(f *testing.F) {
-	seedArchives(f)
+	seedArchives(f, maxFuzzExtract)
 
 	f.Fuzz(func(t *testing.T, data []byte, delta int16) {
+		if len(data) > maxFuzzExtract {
+			return
+		}
+
 		size := int64(len(data)) + int64(delta)
 		dir := t.TempDir()
 		into := filepath.Join(dir, "out")

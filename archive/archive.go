@@ -32,7 +32,6 @@ const (
 	maxFile    = 4294967296
 	maxName    = 100
 	maxPrefix  = 155
-	hashPrefix = "sha256:"
 	pathChars  = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-+"
 	deviceLen  = 4
 )
@@ -132,15 +131,15 @@ func newTracker() *tracker {
 	return &tracker{seen: map[string]kind{}, prev: ""}
 }
 
-func (t *tracker) parents(path string) (int, error) {
+func (t *tracker) parents(path, key string) (int, error) {
 	fresh := 0
 
-	for pos := range len(path) {
-		if path[pos] != '/' {
+	for pos := range len(key) {
+		if key[pos] != '/' {
 			continue
 		}
 
-		known := t.seen[strings.ToLower(path[:pos])]
+		known := t.seen[key[:pos]]
 		if known == 0 {
 			fresh++
 
@@ -160,12 +159,13 @@ func (t *tracker) add(path string, leaf kind) error {
 		return CodeBadOrder
 	}
 
-	fresh, err := t.parents(path)
+	key := strings.ToLower(path)
+
+	fresh, err := t.parents(path, key)
 	if err != nil {
 		return err
 	}
 
-	key := strings.ToLower(path)
 	if t.seen[key] != 0 {
 		return CodeClash
 	}
@@ -174,9 +174,9 @@ func (t *tracker) add(path string, leaf kind) error {
 		return CodeTooMany
 	}
 
-	for pos := range len(path) {
-		if path[pos] == '/' && t.seen[strings.ToLower(path[:pos])] == 0 {
-			t.seen[strings.ToLower(path[:pos])] = parentDir
+	for pos := range len(key) {
+		if key[pos] == '/' && t.seen[key[:pos]] == 0 {
+			t.seen[key[:pos]] = parentDir
 		}
 	}
 

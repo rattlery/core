@@ -15,8 +15,7 @@ import (
 )
 
 const (
-	dirMode     = 0o755
-	execMode    = 0o755
+	wideMode    = 0o755
 	fileMode    = 0o644
 	privateMode = 0o700
 	randomBytes = 8
@@ -50,6 +49,14 @@ func Extract(src io.Reader, size int64, hash, into string) (Stats, error) {
 	}
 
 	return stats, nil
+}
+
+func first(err, other error) error {
+	if err != nil {
+		return err
+	}
+
+	return other
 }
 
 func joined(first, second error) error {
@@ -104,7 +111,18 @@ func makeSibling(into string) (string, error) {
 		"."+filepath.Base(into)+".rtly-"+hex.EncodeToString(random[:]),
 	)
 
-	return tmp, os.Mkdir(tmp, privateMode)
+	err = os.Mkdir(tmp, privateMode)
+	if err != nil {
+		return "", err
+	}
+
+	//nolint:gosec // the directory is private, 0700 as the contract says
+	err = os.Chmod(tmp, privateMode)
+	if err != nil {
+		return "", joined(err, os.RemoveAll(tmp))
+	}
+
+	return tmp, nil
 }
 
 func unpack(src io.Reader, size int64, hash, tmp, into string) (Stats, error) {
@@ -113,10 +131,14 @@ func unpack(src io.Reader, size int64, hash, tmp, into string) (Stats, error) {
 		return Stats{}, err
 	}
 
-	sk := &disk{root: root, cur: nil, prev: ""}
-	sum, stats, err := scan(src, size, sk)
+	snk := &disk{root: root, cur: nil, dirs: nil, prev: ""}
 
-	err = joined(joined(err, sk.release()), root.Close())
+	sum, stats, err := scan(src, size, snk)
+	if err == nil {
+		err = syncDirs(root, snk.dirs)
+	}
+
+	err = first(first(err, snk.release()), root.Close())
 	if err != nil {
 		return Stats{}, err
 	}
@@ -127,7 +149,7 @@ func unpack(src io.Reader, size int64, hash, tmp, into string) (Stats, error) {
 	}
 
 	//nolint:gosec // the unpacked directory is read by the caller, as 0755 says
-	err = os.Chmod(tmp, dirMode)
+	err = os.Chmod(tmp, wideMode)
 	if err != nil {
 		return Stats{}, err
 	}
@@ -144,6 +166,18 @@ type disk struct {
 	root *os.Root
 	cur  *os.File
 	prev string
+	dirs []string
+}
+
+func (d *disk) mkdir(name string) error {
+	err := d.root.Mkdir(name, wideMode)
+	if err != nil {
+		return err
+	}
+
+	d.dirs = append(d.dirs, name)
+
+	return d.root.Chmod(name, wideMode)
 }
 
 func (d *disk) begin(ent entry) error {
@@ -152,7 +186,7 @@ func (d *disk) begin(ent entry) error {
 			continue
 		}
 
-		err := d.root.Mkdir(ent.path[:pos], dirMode)
+		err := d.mkdir(ent.path[:pos])
 		if err != nil {
 			return err
 		}
@@ -161,18 +195,22 @@ func (d *disk) begin(ent entry) error {
 	d.prev = ent.path
 
 	if ent.leaf == dirKind {
-		return d.root.Mkdir(ent.path, dirMode)
+		return d.mkdir(ent.path)
 	}
 
 	mode := fs.FileMode(fileMode)
 	if ent.leaf == execKind {
-		mode = execMode
+		mode = wideMode
 	}
 
 	file, err := d.root.OpenFile(ent.path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	d.cur = file
 
-	return err
+	if err != nil {
+		return err
+	}
+
+	return file.Chmod(mode)
 }
 
 func (d *disk) write(data []byte) error {
@@ -182,7 +220,13 @@ func (d *disk) write(data []byte) error {
 }
 
 func (d *disk) end() error {
-	return d.release()
+	if d.cur == nil {
+		return nil
+	}
+
+	err := d.cur.Sync()
+
+	return joined(err, d.release())
 }
 
 func (d *disk) release() error {
