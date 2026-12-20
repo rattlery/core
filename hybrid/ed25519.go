@@ -133,33 +133,25 @@ func mulMod(dst, left, right *big.Int) *big.Int {
 	return dst.Mod(dst, fieldP)
 }
 
-func addMod(dst, left, right *big.Int) {
-	dst.Add(left, right)
-}
-
-func subMod(dst, left, right *big.Int) {
-	dst.Sub(left, right)
-}
-
 func (p *point) isIdentity() bool {
 	return p.x.Sign() == 0 && p.y.Cmp(&p.z) == 0
 }
 
 func (p *point) add(other *point, tmp *scratch) {
-	subMod(&tmp.left, &p.y, &p.x)
-	subMod(&tmp.right, &other.y, &other.x)
+	tmp.left.Sub(&p.y, &p.x)
+	tmp.right.Sub(&other.y, &other.x)
 	mulMod(&tmp.aa, &tmp.left, &tmp.right)
-	addMod(&tmp.left, &p.y, &p.x)
-	addMod(&tmp.right, &other.y, &other.x)
+	tmp.left.Add(&p.y, &p.x)
+	tmp.right.Add(&other.y, &other.x)
 	mulMod(&tmp.bb, &tmp.left, &tmp.right)
 	mulMod(&tmp.left, &p.t, curve2)
 	mulMod(&tmp.cc, &tmp.left, &other.t)
-	addMod(&tmp.left, &p.z, &p.z)
+	tmp.left.Add(&p.z, &p.z)
 	mulMod(&tmp.dd, &tmp.left, &other.z)
-	subMod(&tmp.ee, &tmp.bb, &tmp.aa)
-	subMod(&tmp.ff, &tmp.dd, &tmp.cc)
-	addMod(&tmp.gg, &tmp.dd, &tmp.cc)
-	addMod(&tmp.hh, &tmp.bb, &tmp.aa)
+	tmp.ee.Sub(&tmp.bb, &tmp.aa)
+	tmp.ff.Sub(&tmp.dd, &tmp.cc)
+	tmp.gg.Add(&tmp.dd, &tmp.cc)
+	tmp.hh.Add(&tmp.bb, &tmp.aa)
 	mulMod(&p.x, &tmp.ee, &tmp.ff)
 	mulMod(&p.y, &tmp.gg, &tmp.hh)
 	mulMod(&p.t, &tmp.ee, &tmp.hh)
