@@ -1,0 +1,1 @@
+{"cache_key":"sha256:d913b415bdd5cb23366a08827d5103b220948b5b9beadaa956080652070af345","deps":[],"description":"Plane geometry with proofs","files":[{"hash":"sha256:41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d","role":"source","size":91204}],"format":1,"license":"Apache-2.0","name":"acme/geometry","toolchain":"sha256:abc","version":"1.4.0"}

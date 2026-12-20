@@ -1,0 +1,39 @@
+# source: the version grammar of manifest.md, narrower than semver.org 2.0.0 sections 2, 9 and 10 (no build metadata, capped numbers, lower-case letters only)
+# columns: text, ok or refuse, note
+0.0.0	ok	accepted
+1.4.0	ok	accepted
+10.20.30	ok	accepted
+2147483647.2147483647.2147483647	ok	accepted
+1.0.0-alpha	ok	accepted
+1.0.0-alpha.1	ok	accepted
+1.0.0-0	ok	accepted
+1.0.0-0a	ok	accepted
+1.0.0-a.0.b	ok	accepted
+1.0.0-rc.1	ok	accepted
+1.0.0-x.7.z.92	ok	accepted
+1.0.0-2147483647	ok	accepted
+1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	ok	accepted
+1.0.0-00a	ok	accepted
+1.2	refuse	two parts
+1.2.3.4	refuse	four parts
+01.2.3	refuse	leading zero
+1.2.03	refuse	leading zero patch
+1.2.3+build	refuse	build
+1.2.3-	refuse	empty prerelease
+1.2.3-01	refuse	prerelease leading zero
+1.2.3-Alpha	refuse	prerelease capital
+v1.2.3	refuse	v prefix
+2147483648.0.0	refuse	over int
+1.2.2147483648	refuse	over int patch
+1.2.3-2147483648	refuse	prerelease over int
+1.2.3-a..b	refuse	empty part
+1.2.3-a_b	refuse	underscore
+1.2.3-a-b	refuse	hyphen in part
+	refuse	empty
+1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	refuse	65 bytes
+1.2.3 	refuse	space
+-1.2.3	refuse	negative
++1.2.3	refuse	plus
+a.b.c	refuse	letters
+1.2.3-a.	refuse	trailing dot
+1.2.3-é	refuse	non ascii

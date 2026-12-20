@@ -1,0 +1,58 @@
+# source: the name grammar of manifest.md; the device names are those of Microsoft Naming Files, Paths, and Namespaces (CON, PRN, AUX, NUL, COM1 to COM9, LPT1 to LPT9, without case)
+# columns: text for ParseName, ok or refuse, owner, name (- when refused), note
+acme/geometry	ok	acme	geometry	accepted
+a/b	ok	a	b	accepted
+0x7e/lib-2	ok	0x7e	lib-2	accepted
+1password/x	ok	1password	x	accepted
+my-org/my-pkg-2	ok	my-org	my-pkg-2	accepted
+ooooooooooooooooooooooooooooooooooooooo/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn	ok	ooooooooooooooooooooooooooooooooooooooo	nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn	accepted
+a-b-c/d-e-f	ok	a-b-c	d-e-f	accepted
+com0/lpt0	ok	com0	lpt0	accepted
+console/x	ok	console	x	accepted
+x/connect	ok	x	connect	accepted
+x/nulls	ok	x	nulls	accepted
+x/com10	ok	x	com10	accepted
+x/lpt	ok	x	lpt	accepted
+x/aux1	ok	x	aux1	accepted
+9/z9	ok	9	z9	accepted
+Acme/geometry	refuse	-	-	capital
+acme	refuse	-	-	no slash
+acme/	refuse	-	-	empty name
+/geometry	refuse	-	-	empty owner
+acme/geo/metry	refuse	-	-	two slashes
+-acme/geometry	refuse	-	-	owner leading hyphen
+acme-/geometry	refuse	-	-	owner trailing hyphen
+ac--me/geometry	refuse	-	-	owner double hyphen
+acme/1geometry	refuse	-	-	name leading digit
+acme/-geometry	refuse	-	-	name leading hyphen
+acme/geometry-	refuse	-	-	name trailing hyphen
+acme/geo--metry	refuse	-	-	name double hyphen
+acme/geo_metry	refuse	-	-	underscore
+acme/geo.metry	refuse	-	-	dot
+acme/geo metry	refuse	-	-	space
+oooooooooooooooooooooooooooooooooooooooo/geometry	refuse	-	-	owner 40 bytes
+acme/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn	refuse	-	-	name 65 bytes
+con/geometry	refuse	-	-	device owner con
+acme/nul	refuse	-	-	device name nul
+acme/com1	refuse	-	-	device name com1
+acme/lpt9	refuse	-	-	device name lpt9
+acmé/geometry	refuse	-	-	non ascii
+	refuse	-	-	empty text
+con/x	refuse	-	-	device owner
+prn/x	refuse	-	-	device owner
+aux/x	refuse	-	-	device owner
+nul/x	refuse	-	-	device owner
+com1/x	refuse	-	-	device owner
+com9/x	refuse	-	-	device owner
+lpt1/x	refuse	-	-	device owner
+lpt9/x	refuse	-	-	device owner
+x/con	refuse	-	-	device name
+x/prn	refuse	-	-	device name
+x/aux	refuse	-	-	device name
+x/com9	refuse	-	-	device name
+x/lpt1	refuse	-	-	device name
+a b/c	refuse	-	-	space in owner
+a/b/	refuse	-	-	trailing slash
+//	refuse	-	-	two slashes
+ACME/GEOMETRY	refuse	-	-	capitals
+a/b¹	refuse	-	-	superscript one

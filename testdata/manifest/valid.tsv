@@ -1,0 +1,15 @@
+# source: written by hand from the format of manifest.md; every hash is sha256 of a short ASCII label, every cache_key is the key of cachekey.tsv
+# columns: file in valid/ without .json, note
+deps-at-cap	the largest number of dependencies
+file-at-cap	a file at the size cap
+file-one-byte	a file of one byte
+full	three files, two dependencies, a pre-release version, an OR licence
+licence-four-ids	four identifiers joined by AND
+licence-repeated-id	one identifier twice is not refused
+longest-fields	owner, name and description at their caps, a version at its largest numbers
+minimal	one source file, no dependency
+owner-digit	an owner that starts with a digit, a name with a digit
+prerelease-mixed	numeric and alphanumeric pre-release parts
+size-at-cap	exactly the largest manifest, 65536 bytes
+smallest	version 0.0.0 and a source file of 91204 bytes
+version-64-bytes	a version of the largest length

@@ -1,0 +1,201 @@
+# source: written by hand from the rules of manifest.md, each input one fault or a stated pair
+# columns: file in refuse/ without .json, the code Parse must give, the codes of later steps the input also breaks (- for none), note
+bad-name-and-missing-version	NAME	MISSING_FIELD	name is reached before version
+bom	NOT_CANONICAL	-	canon BOM
+cache-key-deps-reversed	CACHE_KEY	-	the key was derived with the dependencies in the wrong order
+cache-key-empty	CACHE_KEY	-	empty string
+cache-key-long	CACHE_KEY	-	65 digits
+cache-key-number	CACHE_KEY	-	not a string
+cache-key-one-digit-off	CACHE_KEY	-	the last digit changed
+cache-key-other-toolchain	CACHE_KEY	-	the key of another toolchain
+cache-key-sha512	CACHE_KEY	-	another prefix
+cache-key-shape-and-deps	CACHE_KEY	DEPS	cache_key is the first field
+cache-key-shape-and-description	CACHE_KEY	DESCRIPTION	cache_key is the first field
+cache-key-shape-and-version	CACHE_KEY	VERSION	cache_key is the first field
+cache-key-short	CACHE_KEY	-	63 digits
+cache-key-upper	CACHE_KEY	-	upper-case digits
+cache-key-wrong	CACHE_KEY	-	a hash that is not the derived key
+canon-and-format	NOT_CANONICAL	FORMAT	canon is judged first
+canon-and-not-object	NOT_CANONICAL	NOT_OBJECT	canon is judged first
+deps-and-description	DEPS	DESCRIPTION	deps before description
+deps-bad-manifest-short	DEPS	-	63 digits
+deps-bad-manifest-upper	DEPS	-	upper-case digits
+deps-bad-name	DEPS	-	a name with a capital
+deps-bad-version	DEPS	-	a version with two parts
+deps-item-not-object	DEPS	-	a dependency that is a string
+deps-manifest-number	DEPS	-	not a string
+deps-names-itself	DEPS	-	the manifest depends on its own name
+deps-not-array	DEPS	-	a string
+deps-object	DEPS	-	an object
+deps-over-cap	DEPS	-	one more than the cap
+deps-over-cap-bad-item	DEPS	-	the count is judged before the items
+deps-prefix-order	DEPS	-	a name sorts after its own prefix
+deps-repeated-name	DEPS	-	one name twice
+deps-second-item-bad	DEPS	-	the fault is in the second item
+deps-unsorted	DEPS	-	not ascending by name
+depth-nine	NOT_CANONICAL	-	canon DEPTH
+description-201	DESCRIPTION	-	one byte over
+description-201-non-ascii	DESCRIPTION	-	bytes are counted, not characters, and it is also non-ASCII
+description-and-files	DESCRIPTION	FILES	description before files
+description-backslash	DESCRIPTION	-	a backslash needs an escape
+description-control-01	DESCRIPTION	-	a control that canon escapes with six bytes
+description-del	DESCRIPTION	-	DEL
+description-empty	DESCRIPTION	-	empty
+description-newline	DESCRIPTION	-	a control, spelled as canon spells it
+description-non-ascii	DESCRIPTION	-	a byte above 0x7E
+description-number	DESCRIPTION	-	not a string
+description-quote	DESCRIPTION	-	a quote needs an escape
+description-tab	DESCRIPTION	-	a control, spelled as canon spells it
+duplicate-key	NOT_CANONICAL	-	canon DUP_KEY
+empty	NOT_CANONICAL	-	canon EMPTY
+escaped-letter	NOT_CANONICAL	-	canon ESCAPE
+files-and-license	FILES	LICENSE	files before license
+files-empty	FILES	-	no file
+files-four	FILES	-	more than three
+files-hash-other-algorithm	FILES	-	another prefix
+files-hash-short	FILES	-	a short hash
+files-hash-upper	FILES	-	upper-case digits
+files-item-not-object	FILES	-	a file that is a string
+files-no-source	FILES	-	source is required
+files-not-array	FILES	-	a string
+files-repeated-role	FILES	-	one role twice
+files-role-capital	FILES	-	a role in another case
+files-role-number	FILES	-	a role that is not a string
+files-second-bad	FILES	-	the fault is in the second item
+files-size-over	FILES	-	one byte over the cap
+files-size-string	FILES	-	a string
+files-size-true	FILES	-	a boolean
+files-size-zero	FILES	-	a file of no bytes
+files-unknown-role	FILES	-	a role that is not one of three
+files-unsorted	FILES	-	not ascending by role
+format-0	FORMAT	-	format is not the number 1
+format-2	FORMAT	-	format is not the number 1
+format-and-unknown	FORMAT	UNKNOWN_FIELD	format before unknown fields
+format-array	FORMAT	-	format is not the number 1
+format-big	FORMAT	-	format is not the number 1
+format-missing	MISSING_FIELD	-	a missing format is a missing field
+format-missing-and-unknown	MISSING_FIELD	UNKNOWN_FIELD	the format check is step 2
+format-string	FORMAT	-	format is not the number 1
+format-true	FORMAT	-	format is not the number 1
+fraction-size	NOT_CANONICAL	-	canon NUMBER
+invalid-utf8	NOT_CANONICAL	-	canon BAD_UTF8
+keys-out-of-order	NOT_CANONICAL	-	canon KEY_ORDER
+licence-and-name	LICENSE	NAME	license before name
+licence-brackets	LICENSE	-	see licence.tsv
+licence-dangling-operator	LICENSE	-	see licence.tsv
+licence-deprecated-id	LICENSE	-	see licence.tsv
+licence-double-space	LICENSE	-	see licence.tsv
+licence-empty	LICENSE	-	see licence.tsv
+licence-five-ids	LICENSE	-	see licence.tsv
+licence-leading-operator	LICENSE	-	see licence.tsv
+licence-licenseref	LICENSE	-	see licence.tsv
+licence-lower-case	LICENSE	-	see licence.tsv
+licence-lower-case-operator	LICENSE	-	see licence.tsv
+licence-mixed-operators	LICENSE	-	see licence.tsv
+licence-non-ascii	LICENSE	-	see licence.tsv
+licence-number	LICENSE	-	not a string
+licence-operator-only	LICENSE	-	see licence.tsv
+licence-over-128-bytes	LICENSE	-	four listed ids that together pass the byte cap
+licence-plus	LICENSE	-	see licence.tsv
+licence-trailing-space	LICENSE	-	see licence.tsv
+licence-unknown-id	LICENSE	-	see licence.tsv
+licence-with	LICENSE	-	see licence.tsv
+lone-surrogate	NOT_CANONICAL	-	canon SURROGATE
+missing-all	MISSING_FIELD	-	the empty object
+missing-cache-key	MISSING_FIELD	-	field absent
+missing-deps	MISSING_FIELD	-	field absent
+missing-description	MISSING_FIELD	-	field absent
+missing-description-and-files	MISSING_FIELD	FILES	description is reached before files
+missing-files	MISSING_FIELD	-	field absent
+missing-in-dep	MISSING_FIELD	-	a dependency without a version
+missing-in-file	MISSING_FIELD	-	a file without a size
+missing-license	MISSING_FIELD	-	field absent
+missing-license-and-name	MISSING_FIELD	NAME	license is reached before name
+missing-manifest-in-dep	MISSING_FIELD	-	a dependency without a manifest hash
+missing-name	MISSING_FIELD	-	field absent
+missing-role-in-file	MISSING_FIELD	-	a file without a role
+missing-toolchain	MISSING_FIELD	-	field absent
+missing-version	MISSING_FIELD	-	field absent
+name-and-toolchain	NAME	TOOLCHAIN	name before toolchain
+name-capital	NAME	-	see names.tsv
+name-device-name-com1	NAME	-	see names.tsv
+name-device-name-lpt9	NAME	-	see names.tsv
+name-device-name-nul	NAME	-	see names.tsv
+name-device-owner-con	NAME	-	see names.tsv
+name-dot	NAME	-	see names.tsv
+name-empty-name	NAME	-	see names.tsv
+name-empty-owner	NAME	-	see names.tsv
+name-name-65-bytes	NAME	-	see names.tsv
+name-name-double-hyphen	NAME	-	see names.tsv
+name-name-leading-digit	NAME	-	see names.tsv
+name-name-leading-hyphen	NAME	-	see names.tsv
+name-name-trailing-hyphen	NAME	-	see names.tsv
+name-no-slash	NAME	-	see names.tsv
+name-non-ascii	NAME	-	see names.tsv
+name-number	NAME	-	not a string
+name-owner-40-bytes	NAME	-	see names.tsv
+name-owner-double-hyphen	NAME	-	see names.tsv
+name-owner-leading-hyphen	NAME	-	see names.tsv
+name-owner-trailing-hyphen	NAME	-	see names.tsv
+name-space	NAME	-	see names.tsv
+name-two-slashes	NAME	-	see names.tsv
+name-underscore	NAME	-	see names.tsv
+not-object-array	NOT_OBJECT	-	the top-level value is not an object
+not-object-array-of-object	NOT_OBJECT	-	the top-level value is not an object
+not-object-number	NOT_OBJECT	-	the top-level value is not an object
+not-object-string	NOT_OBJECT	-	the top-level value is not an object
+not-object-true	NOT_OBJECT	-	the top-level value is not an object
+null-field	NOT_CANONICAL	-	canon NULL
+number-over-2-53	NOT_CANONICAL	-	canon NUMBER_RANGE
+raw-control-in-string	NOT_CANONICAL	-	canon CONTROL
+size-over-and-syntax	MANIFEST_SIZE	NOT_CANONICAL	size is judged before syntax
+size-over-cap	MANIFEST_SIZE	-	one byte over, otherwise a good manifest
+space-after-colon	NOT_CANONICAL	-	canon WHITESPACE
+toolchain-and-version	TOOLCHAIN	VERSION	toolchain before version
+toolchain-empty	TOOLCHAIN	-	not a hash
+toolchain-no-prefix	TOOLCHAIN	-	not a hash
+toolchain-number	TOOLCHAIN	-	not a hash
+toolchain-sha512	TOOLCHAIN	-	not a hash
+toolchain-short	TOOLCHAIN	-	not a hash
+toolchain-upper	TOOLCHAIN	-	not a hash
+trailing-bytes	NOT_CANONICAL	-	canon TRAILING
+trailing-newline	NOT_CANONICAL	-	canon WHITESPACE
+unknown-and-cache-key-shape	UNKNOWN_FIELD	CACHE_KEY	unknown fields before any field rule
+unknown-and-deps	UNKNOWN_FIELD	DEPS	unknown fields before any field rule
+unknown-and-missing	UNKNOWN_FIELD	MISSING_FIELD	unknown before missing
+unknown-and-version	UNKNOWN_FIELD	VERSION	unknown fields before any field rule
+unknown-capital	UNKNOWN_FIELD	-	a known field in another case
+unknown-empty-key	UNKNOWN_FIELD	-	the empty key
+unknown-first	UNKNOWN_FIELD	-	sorts before every field
+unknown-in-dep	UNKNOWN_FIELD	-	an unknown field inside a dependency
+unknown-in-dep-and-version	UNKNOWN_FIELD	DEPS	unknown fields of an item before its fields
+unknown-in-file	UNKNOWN_FIELD	-	an unknown field inside a file
+unknown-last	UNKNOWN_FIELD	-	sorts after every field
+unknown-prefix-of-field	UNKNOWN_FIELD	-	a prefix of a known field
+unknown-tier	UNKNOWN_FIELD	-	a field format 1 does not have
+unknown-two	UNKNOWN_FIELD	-	two unknown fields, one code
+version-65-bytes	VERSION	-	see version.tsv
+version-and-cache-key	VERSION	CACHE_KEY	the derived key is checked last
+version-build	VERSION	-	see version.tsv
+version-empty	VERSION	-	see version.tsv
+version-empty-part	VERSION	-	see version.tsv
+version-empty-prerelease	VERSION	-	see version.tsv
+version-four-parts	VERSION	-	see version.tsv
+version-hyphen-in-part	VERSION	-	see version.tsv
+version-leading-zero	VERSION	-	see version.tsv
+version-leading-zero-patch	VERSION	-	see version.tsv
+version-letters	VERSION	-	see version.tsv
+version-negative	VERSION	-	see version.tsv
+version-non-ascii	VERSION	-	see version.tsv
+version-number	VERSION	-	not a string
+version-over-int	VERSION	-	see version.tsv
+version-over-int-patch	VERSION	-	see version.tsv
+version-plus	VERSION	-	see version.tsv
+version-prerelease-capital	VERSION	-	see version.tsv
+version-prerelease-leading-zero	VERSION	-	see version.tsv
+version-prerelease-over-int	VERSION	-	see version.tsv
+version-space	VERSION	-	see version.tsv
+version-trailing-dot	VERSION	-	see version.tsv
+version-two-parts	VERSION	-	see version.tsv
+version-underscore	VERSION	-	see version.tsv
+version-v-prefix	VERSION	-	see version.tsv
