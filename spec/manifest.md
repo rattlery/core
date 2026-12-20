@@ -54,6 +54,7 @@ func Validate(m Manifest) Code
 func Encode(m Manifest) ([]byte, error)
 func CacheKey(m Manifest) (string, Code)
 func ValidVersion(text string) bool
+func LicencesDigest() string
 func CompareVersions(a, b string) int
 func ParseName(text string) (owner, name string, err error)
 func Skeleton(owner string) string
@@ -69,6 +70,7 @@ func (c Code) Error() string
 - `Encode` runs `Validate` and, on any code, returns no bytes and that code as the error. Otherwise it writes the one canonical spelling through `canon`: all nine fields, `format` 1, an empty or nil `Deps` as `[]`, keys in bytewise order. `Parse(Encode(m))` gives `m` back, with a nil `Deps` read back as empty, and `Encode(Parse(data))` gives `data` again for every manifest that `Parse` accepts. `Encode` is the only way `rtly` writes manifest bytes. `Code.Error` is the code text, and `Encode` never returns the empty code as an error.
 - `Validate` and `CacheKey` give the first failing rule in the order of step 4, the same one `Parse` gives for the same field values. `CacheKey` gives the empty string and the code of the first such rule, never one for `cache_key` itself, so `Validate` and `CacheKey` may differ: a manifest with an empty `CacheKey` and unsorted `Deps` gives `CACHE_KEY` from `Validate` and `DEPS` from `CacheKey`.
 - `ValidVersion` reports whether a text obeys the rule of `version`. It is the one definition of that rule for every format, so no other package copies it.
+- `LicencesDigest` gives `Hash` of `licences.txt` as the package embeds it. Another checker compares it with the hash of its own list to prove both use the same one.
 - `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that `ValidVersion` accepts. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
 - `Skeleton` is the one definition of the look-alike skeleton, which `ledger` calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
@@ -102,7 +104,7 @@ A hash is the form of `ParseHash`.
 
 ### Licences
 
-`licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. Every line, the last too, ends with one line feed, and no line is empty. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it.
+`licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. Every line, the last too, ends with one line feed, and no line is empty. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it. The one copy is `manifest/licences.txt`, which the package embeds. Every other program and test reads that file.
 
 ### Names
 
@@ -197,7 +199,6 @@ All are in `testdata/manifest/`. Each `.tsv` starts with a `# source:` line that
 | `licence.tsv` | A `license` text, `ok` or `refuse`, a note. Checked through `Parse` of `valid/minimal.json` with the field replaced |
 | `version.tsv` | A version text, `ok` or `refuse`, a note. Checked the same way |
 | `hash.tsv` | `hash` lines: the input in hex (`-` for empty), the text `Hash` gives, a note. `parse` lines: a text, `ok` or `refuse` by `ParseHash`, a note |
-| `licences.txt` | The identifiers, as above |
 | `constants.tsv` | The constants above |
 
 `refuse.tsv` holds one input for each code, and at least one input that breaks two rules for each neighbouring pair of this chain, with the later rule in the third column: the size cap, canon, `FORMAT`, `UNKNOWN_FIELD`, the `cache_key` shape, `deps`, `description`, `files`, `license`, `name`, `toolchain`, `version`, and the derived `cache_key`. `NOT_OBJECT` has no pair, since an input that is no object has no fields to break.

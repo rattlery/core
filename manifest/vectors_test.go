@@ -420,7 +420,12 @@ func TestSkeletonVectors(t *testing.T) {
 func licenceIDs(tb testing.TB) []string {
 	tb.Helper()
 
-	raw := readFile(tb, "licences.txt")
+	data, err := os.ReadFile("licences.txt")
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	raw := string(data)
 	if !strings.HasSuffix(raw, "\n") || strings.HasSuffix(raw, "\n\n") {
 		tb.Error("licences.txt must end with exactly one line feed")
 	}
