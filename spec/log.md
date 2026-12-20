@@ -122,6 +122,7 @@ type Reading struct {
     Synced  bool
 }
 func Kernel() (Reading, error)
+func Host(seconds int64) Reading
 func Now(r Reading, floor int64) (int64, error)
 ```
 
@@ -195,10 +196,10 @@ hub
 | Kind | Fields besides the common ones |
 | --- | --- |
 | owner | owner, key. The operator's reservation has no key |
-| key | owner, op (add, revoke, recover), key. Optional from for revoke, optional cosigners for recover |
+| key | owner, op (add, revoke, recover), key. Optional from for revoke. cosigners is reserved |
 | bind | name, op (add, remove), publisher |
-| cancel | owner, target, of. Optional cites, optional cosigners |
-| policy | owner or name, op (hold, unhold, release, recover). version for release, value (login, key) for recover. Optional cosigners for recover with the value key |
+| cancel | owner, target, of. Optional cites. cosigners is reserved |
+| policy | owner or name, op (hold, unhold, release, recover). version for release, value (login, key) for recover. cosigners is reserved |
 | publish | name, version, manifest |
 | recheck | name or product, version, manifest, result (match, differ, error), job, builder |
 | label | name or owner, optional version, label (yanked, disputed, impersonation), op (set, clear), reason, ref. Optional cites |
@@ -215,8 +216,8 @@ Closed values and units:
 - reason of a quarantine is secret, privacy, legal, malware, illegal or not-a-package. Any other reason is 1 to MAX_TEXT bytes.
 - ref is an https:// address of at most MAX_TEXT bytes from `a-z A-Z 0-9 . _ ~ / : - % # ? = &`.
 - manifest, checksums, heads and target are hashes. cites is 1 to 2 entry hashes. blocks is at most MAX_BLOCKS file hashes, ascending, and is empty unless the reason is privacy, legal, malware or illegal. A quarantine always has blocks, an empty list when it blocks nothing. A quarantine of a whole owner has none.
-- cosigners is 1 to 2 key ids on a recovery and exactly one on a cancel or a policy, ascending and distinct.
-- of is add, recover, unhold, rule, revoke or withdraw. from, since, and from and to of a clear are log indexes. A range holds from and not to. size of a seal is a tree size, and before is the log index of the seal before it, absent on the first seal. time, at and carried are seconds.
+- cosigners is reserved on key, cancel and policy, and so is the also list of a wrapper, so that the formats do not change once they are public. Version 0 does not use them: the ledger refuses an entry or a statement that has them as later. When present the format is 1 to 2 key ids, ascending and distinct.
+- of is add, recover, unhold, rule, revoke, withdraw or quarantine. from, since, and from and to of a clear are log indexes. A range holds from and not to. size of a seal is a tree size, and before is the log index of the seal before it, absent on the first seal. time, at and carried are seconds.
 - roles is output, proof or both, ascending. job is 32 lowercase hex digits. builder is 1 to 64 bytes of a-z 0-9 and the hyphen. commit is 40 or 64 lowercase hex digits. versions is 1 to MAX_LISTED manifest versions.
 - label is yanked, disputed or impersonation. reason and ref are required on a label.
 
@@ -228,7 +229,7 @@ Class reads the entry's bytes and nothing else. class.tsv holds one entry for ea
 
 | Class | Entries |
 | --- | --- |
-| stop | key revoke. bind remove. A cancel whose of is add, recover, unhold or rule. policy hold. policy recover with the value key. A label with set. quarantine. advisory. order freeze |
+| stop | key revoke. bind remove. A cancel whose of is add, recover, unhold, rule or quarantine. policy hold. policy recover with the value key. A label with set. quarantine. advisory. order freeze |
 | other | Every other entry |
 
 A stop ends a right, a wait or a file. A reader may act on one before the witness has seen it. Nothing else is ever treated so.
@@ -256,7 +257,7 @@ The wrapper is canonical JSON of at most MAX_STATEMENT bytes without a bundle. T
 - Every signature is over the canonical bytes of the statement value, under the statement context of hybrid. A bundle binds the SHA-256 of the same bytes.
 - The value holds expires, format, kind, the fields of that kind which the asker decides, and pub. pub is the base64 of a public key and is present for exactly: owner with a key, key add and recover, bind add whose publisher is a key form, and recheck. For a recheck, pub is the job key and is compared with the wrapper's key. A recheck also carries toolchain, a hash, and files, an object from role name to hash. Neither is in the entry.
 - Verify checks every signature with the key table of the caller and records the role of the wrapper's key. A signature that does not verify, or a key the table does not know, is bad_statement.
-- Entry gives by as follows. A wrapper with a bundle gives the publisher string of the CI identity. An unsigned wrapper gives login: and tag. An owner statement with a key, and a recovery with fewer than 2 cosigners, give login: and tag. Anything else gives the prefix of the key's role (key for an account key, operator, release, job) and the wrapper's key id.
+- Entry gives by as follows. A wrapper with a bundle gives the publisher string of the CI identity. An unsigned wrapper gives login: and tag. An owner statement with a key, and a recovery with fewer than 2 cosigners, give login: and tag. A login registers and recovers at once, with no cosigners, and that is the only recovery of version 0. Anything else gives the prefix of the key's role (key for an account key, operator, release, job) and the wrapper's key id.
 - evidence is the Hash of the canonical statement value inside the wrapper.
 - Entry needs now at most expires, and expires at most now plus STATEMENT_LIFE, or PUBLISH_LIFE for a publish. A carried stop is judged at its carried in place of now. Anything else is bad_statement.
 - statement.tsv holds a wrapper of each kind, the role of its key, the tag and now given to Entry, and the entry file it must give.
@@ -352,6 +353,7 @@ Path builds the path of a read file, with parts as decimal or text arguments, an
 ## The clock
 
 - Kernel reads the kernel's clock with its own state: whether it holds the clock synchronised, and its bound on the error.
+- Host wraps a time that the host supplies, such as the clock of a runtime with no kernel clock, as a reading that is synced with a bound of 0. A witness on a host clock has no other check of its own time, so it holds every time it reads to WITNESS_SKEW: a checkpoint, an entry or a seal that stands more than WITNESS_SKEW ahead of the reading gives time_ahead, and a reading more than WITNESS_SKEW below the newest time the witness has seen in a checkpoint gives clock_behind.
 - Now gives the time only when the kernel holds it synchronised, the bound is at most CLOCK_BOUND, and the time is not below the floor. Otherwise it gives clock_unsynced for the first two and clock_behind for the third, checked in that order.
 - The floor is the newest time the caller itself produced: for a witness its last cosignature time, for the hub the time of the last entry it appended. An entry time or a seal's at that the caller only read never counts, since a hostile hub could set it ahead and freeze the witness.
 
