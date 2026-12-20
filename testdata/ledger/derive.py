@@ -422,7 +422,7 @@ class Ledger:
         if self.released(S, t):
             return "no_right"
         who = self.who(by, S, i)
-        if (self.login(who) or (who["form"] == "key" and who.get("inforce") and who["origin"] != "own")) and any(v == "key" for v in S.rule.values()) and not (kind == "policy" and e.get("value") == "login"):
+        if (self.login(who) or (who["form"] == "key" and who.get("inforce") and who["origin"] != "own")) and any(v == "key" for v in S.rule.values()) and not (kind == "policy" and e.get("value") == "login" and S.rule.get(e.get("name"), "login") == "key"):
             return "no_right"
         if kind == "key":
             return self.j_key(fact, h, S, t, who, matured, failed)
@@ -1235,7 +1235,9 @@ def build_cases():
     L.add("policy", bylogin("ann"), T0 + 13, name=G2, op="recover", value="key", want="no_right")
     keyop(L, T0 + 14, bykey("k2"), "revoke", K1, want="no_right")
     keyop(L, T0 + 15, bykey("k2"), "add", K3, want="no_right")
-    keyop(L, T0 + 16, bykey("k1"), "revoke", K2, want=None)
+    L.add("policy", bylogin("ann"), T0 + 15 + 0, name=G2, op="recover", value="login", want="no_right")
+    L.add("policy", bylogin("ann"), T0 + 16 + 0, name="acme/none", op="recover", value="login", want="no_right")
+    keyop(L, T0 + 17, bykey("k1"), "revoke", K2, want=None)
     case("strict_owner", "strict works per owner: once a name is strict, a login and its keys may only ask the loosening on every name and key of the owner", "a loose name of the owner does not free the login or its keys", L, T0 + 30)
 
     L = Log(OWN)
