@@ -336,7 +336,7 @@ def entry(kind, by, **fields):
     return e
 
 
-ADVP = entry("advisory", BY["operator"], product="rtly", versions=["1.2.0"], hashes=sorted([H(b"sums one"), H(b"sums two")]), ref=REF, prev=PREV)
+ADVP = entry("advisory", BY["operator"], product="rtly", hashes=sorted([H(b"sums one"), H(b"sums two")]), ref=REF, prev=PREV)
 
 EXAMPLES = {
     "owner": entry("owner", BY["login"], owner="acme", key=A1.id),
@@ -585,7 +585,8 @@ def build_entries():
         emit("entry/" + kind + ".json", cj(EXAMPLES[kind]))
         emit("entry/" + kind + ".largest.json", cj(largest(kind)))
     emit("entry/advisory-product.json", cj(ADVP))
-    emit("entry/recheck-product.json", cj(entry("recheck", BY["job"], product="rtly", version="1.2.0", manifest=MANI, result="match", job=JOBID, builder="builder-a", prev=PREV)))
+    emit("entry/advisory-product.largest.json", cj(ADVP | {"product": "toolchain", "hashes": sorted(H(bytes([i])) for i in range(C["MAX_LISTED"])), "ref": LONG_REF, "time": BIG, "evidence": EVID}))
+    emit("entry/recheck-product.json", cj(entry("recheck", BY["job"], product="rtly", version="1.2.0", manifest=H(b"checksums"), result="match", job=JOBID, builder="builder-a", prev=PREV)))
     tsv("by.tsv", "spec/log.md, section Entry: one by string of each form", ["form", "by"], [(f, BY[f]) for f in ("key", "ci", "operator", "release", "job", "login", "hub")])
     rows = []
     cases = [
@@ -1500,6 +1501,8 @@ def build_refusals():
         ("blocks-with-secret", text(ex["quarantine"] | dict(reason="secret"))),
         ("too-many-blocks", text(ex["quarantine"] | dict(blocks=sorted(H(bytes([i])) for i in range(4))))),
         ("hashes-on-name", text(ex["advisory"] | dict(hashes=[H(b"sums one")]))),
+        ("product-versions-and-hashes", text(ADVP | dict(versions=["1.2.0"]))),
+        ("product-neither", text({k: v for k, v in ADVP.items() if k != "hashes"})),
         ("hashes-empty", text(ADVP | dict(hashes=[]))),
         ("hashes-out-of-order", text(ADVP | dict(hashes=ADVP["hashes"][::-1]))),
         ("hashes-twice", text(ADVP | dict(hashes=[ADVP["hashes"][0]] * 2))),
