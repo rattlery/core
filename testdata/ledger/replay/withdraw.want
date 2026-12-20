@@ -34,6 +34,7 @@
     "via": ""
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",

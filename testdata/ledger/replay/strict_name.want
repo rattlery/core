@@ -17,8 +17,8 @@
   },
   {
    "code": "no_right",
-   "entry": "sha256:ad0cec33865bcc5a79b761f6961a9a0e5a8851ed47d84b519322c0b16dfdcbd7",
-   "index": 220
+   "entry": "sha256:80885af3791cf36d72dae3342611fc00bf86c8de52bd34df17ff86346bffc524",
+   "index": 210
   },
   {
    "code": "no_right",
@@ -57,6 +57,7 @@
     "via": ""
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",
@@ -78,16 +79,6 @@
       "state": "available",
       "version": "1.0.0",
       "withdrawn": []
-     },
-     {
-      "by": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",
-      "index": 210,
-      "labels": [],
-      "manifest": "sha256:9a5b6336c0a20f457037a9e1a478e1dab7aa777998acfa2cb5d7c99bd235adb4",
-      "publish": "sha256:80885af3791cf36d72dae3342611fc00bf86c8de52bd34df17ff86346bffc524",
-      "state": "available",
-      "version": "1.1.0",
-      "withdrawn": []
      }
     ]
    }
@@ -100,8 +91,15 @@
     "counts": 1798070414,
     "entry": "sha256:a45995315dc8726e7ea8c2313137f862de1260bcde210fc48e131f7adbcd2318",
     "index": 170,
-    "of": "add",
+    "of": "add_bind",
     "subject": "acme/geo key:48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad"
+   },
+   {
+    "counts": 0,
+    "entry": "sha256:ad0cec33865bcc5a79b761f6961a9a0e5a8851ed47d84b519322c0b16dfdcbd7",
+    "index": 220,
+    "of": "rule",
+    "subject": "acme/geo login"
    }
   ]
  }

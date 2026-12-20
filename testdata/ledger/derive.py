@@ -37,6 +37,7 @@ REV = C["DELAY_REVOKE"]
 WDR = C["DELAY_WITHDRAW"]
 LAPSE = C["LAPSE_CLAIM"]
 RECLAIM = C["RECLAIM_WAIT"]
+REGAIN = C["DELAY_REGAIN"]
 
 
 def cj(obj):
@@ -149,6 +150,25 @@ def skeleton(text):
     return text
 
 
+def is_stop(e):
+    kind = e["kind"]
+    if kind in ("quarantine", "advisory"):
+        return True
+    if kind == "key":
+        return e["op"] == "revoke"
+    if kind == "bind":
+        return e["op"] == "remove"
+    if kind == "cancel":
+        return e["of"] in ("add", "recover", "unhold", "rule", "quarantine")
+    if kind == "policy":
+        return e["op"] == "hold" or (e["op"] == "recover" and e.get("value") == "key")
+    if kind == "label":
+        return e["op"] == "set"
+    if kind == "order":
+        return e["op"] == "freeze"
+    return False
+
+
 class Item:
     def __init__(self, **kw):
         self.dead = None
@@ -174,6 +194,7 @@ class State:
         self.owner_idx = None
         self.keys = {}
         self.bind = {}
+        self.bound_by = {}
         self.rule = {}
         self.versions = {}
         self.withdrawn = {}
@@ -220,7 +241,7 @@ class Ledger:
         events.sort()
         for w, n in events:
             it = self.items[n]
-            if self.apply(S, it, w[0]):
+            if self.apply(S, it, w[0], i):
                 matured.add(n)
             else:
                 failed.add(n)
@@ -231,12 +252,18 @@ class Ledger:
         k = S.keys.get(kid_)
         return k is not None and k["end"] is None
 
-    def apply(self, S, it, t):
+    def apply(self, S, it, t, i):
         k = it.kind
         p = it.p
         if it.delay is not None and it.ask.startswith("key:"):
             if not self.kif(S, it.ask[4:]):
                 return False
+            rec = S.keys[it.ask[4:]]
+            name = p.get("name")
+            if k in ("bindadd", "withdraw") and S.rule.get(name, "login") == "key" and rec["origin"] != "own":
+                return False
+        if it.delay is not None and it.ask.startswith("operator:") and not self.roles.holds("operator", it.ask[9:], i):
+            return False
         if k == "owner":
             S.reserved = p["reserved"]
             S.tag = p["tag"]
@@ -252,6 +279,9 @@ class Ledger:
                 return False
             tgt["end"] = t
             tgt["via"] = p["via"]
+            self.unbind(S, p["key"], p["lo"])
+        elif k == "retro":
+            self.unbind(S, p["key"], p["lo"])
         elif k == "recover":
             for rec in S.keys.values():
                 if rec["end"] is None:
@@ -259,7 +289,8 @@ class Ledger:
                     rec["via"] = "login"
             S.keys[p["key"]] = {"origin": "login", "start": t, "end": None, "via": "", "add": it.idx}
         elif k == "bindadd":
-            S.bind[(p["name"], p["publisher"])] = {"start": t, "idx": it.idx}
+            S.bind[(p["name"], p["publisher"])] = {"start": t, "idx": it.idx, "by": it.ask}
+            S.bound_by[(p["name"], p["publisher"])] = (it.ask, it.idx)
         elif k == "bindremove":
             S.bind.pop((p["name"], p["publisher"]), None)
         elif k == "rule":
@@ -279,10 +310,16 @@ class Ledger:
             S.quar[it.n] = p
         elif k == "advisory":
             for v in p["versions"]:
-                S.adv.setdefault((p["name"], v), True)
+                S.adv.setdefault((p.get("name", ""), v), True)
         elif k == "release":
             S.releases.append({"version": p["version"], "commit": p["commit"], "checksums": p["checksums"], "index": it.idx, "hash": it.hash})
         return True
+
+    @staticmethod
+    def unbind(S, key, lo):
+        for kk, b in list(S.bind.items()):
+            if b["by"] == "key:" + key and b["idx"] >= lo:
+                del S.bind[kk]
 
     def released(self, S, t):
         if S.owner_idx is None or S.reserved or S.tag is None:
@@ -314,7 +351,7 @@ class Ledger:
         i = fact["index"]
         h = H(cj(e))
         code = self.judge(fact, h)
-        if code == "bad_link":
+        if code in ("bad_link", "blocked", "bad_target") and self.outside(e) or code in ("bad_link", "blocked"):
             self.findings.append({"index": i, "entry": h, "code": code})
             return code
         self.head = h
@@ -323,11 +360,23 @@ class Ledger:
             self.findings.append({"index": i, "entry": h, "code": code})
         return code
 
+    def outside(self, e):
+        kind = e["kind"]
+        if kind in ("order", "seal"):
+            return True
+        if "product" in e:
+            return self.chain != "product/" + e["product"]
+        if "name" in e:
+            return self.chain != "owner/" + e["name"].split("/", 1)[0]
+        return self.chain != "owner/" + e["owner"]
+
     def judge(self, fact, h):
         e = fact["entry"]
         i = fact["index"]
-        t = e.get("carried", e["time"])
+        t = e.get("carried", e["time"]) if is_stop(e) else e["time"]
         kind = e["kind"]
+        if self.outside(e):
+            return "bad_target"
         if e.get("prev") != self.head:
             return "bad_link"
         if e["evidence"] in self.evidence:
@@ -335,7 +384,7 @@ class Ledger:
         by = e["by"]
         S, matured, failed = self.sim(i, t)
         later = (
-            kind in ("recheck", "order", "seal")
+            (kind == "recheck" and not self.chain.startswith("product/"))
             or (kind == "policy" and (e["op"] != "recover" or "name" not in e))
             or (kind == "label" and (e["label"] != "yanked" or "version" not in e or "name" not in e))
             or (kind == "cancel" and e["of"] in ("recover", "unhold"))
@@ -473,13 +522,16 @@ class Ledger:
                 return "bad_target"
             if rec["end"] is not None:
                 return "no_op"
-            if self.waiting_alive(matured, failed, lambda it: it.kind == "keyrevoke" and it.p["key"] == target):
+            waiting = self.waiting_alive(matured, failed, lambda it: it.kind == "keyrevoke" and it.p["key"] == target)
+            if waiting and not self.login(who):
                 return "no_op"
             frm = e.get("from")
             if frm is not None and frm > i:
                 return "bad_target"
             rest = [k for k, r in S.keys.items() if r["end"] is None and k != target]
-            rest += [it.p["key"] for it in self.waiting_alive(matured, failed, lambda it: it.kind == "keyadd")]
+            for it in self.waiting_alive(matured, failed, lambda it: it.kind == "keyadd"):
+                if it.ask != "key:" + target and it.ask.startswith("key:") and self.kif(S, it.ask[4:]):
+                    rest.append(it.p["key"])
             if not rest:
                 return "no_op"
             if self.login(who):
@@ -490,7 +542,12 @@ class Ledger:
                     delay = None
                 else:
                     delay = REV
-            self.add_item(fact, h, "keyrevoke", delay, by, {"key": target, "via": via, "from": frm})
+            for it in waiting:
+                it.dead = i
+            lo = frm if frm is not None and delay is not None else i
+            self.add_item(fact, h, "keyrevoke", delay, by, {"key": target, "via": via, "lo": min(lo, i)})
+            if delay is None and frm is not None and frm < i:
+                self.add_item(fact, h, "retro", REV, by, {"key": target, "lo": frm})
             return None
         if op == "recover":
             if not self.login(who):
@@ -550,15 +607,17 @@ class Ledger:
                 return "bad_target"
             tgt[0].dead = fact["index"]
             return None
-        kinds = {"add": ("keyadd", "bindadd"), "revoke": ("keyrevoke",), "rule": ("rule",), "withdraw": ("withdraw",)}
-        if not tgt or tgt[0].kind not in kinds.get(of, ()):
+        kinds = {"add": ("keyadd", "bindadd"), "revoke": ("keyrevoke", "retro"), "rule": ("rule",), "withdraw": ("withdraw",)}
+        live = [x for x in tgt if x.delay is not None and x.n not in matured and x.n not in failed and x.kind in kinds.get(of, ())]
+        if not live:
             return "bad_target"
-        it = tgt[0]
-        if it.delay is None or it.n in matured or it.n in failed:
-            return "bad_target"
+        it = live[0]
         name = it.p.get("name")
         strict = name is not None and self.strict(S, name)
-        if of in ("withdraw", "rule") or it.kind == "bindadd":
+        if it.kind == "retro":
+            if not self.own(who):
+                return "no_right"
+        elif of in ("withdraw", "rule") or it.kind == "bindadd":
             if not self.asker_ok(who, strict):
                 return "no_right"
         elif not (self.acct(who) or self.login(who)):
@@ -583,11 +642,11 @@ class Ledger:
             self.add_item(fact, h, "rule", None, e["by"], {"name": name, "value": "key"})
             return None
         if value == "login":
-            if not self.own(who):
+            if not (self.own(who) or self.login(who)):
                 return "no_right"
             if cur == "login" or self.waiting_alive(matured, failed, lambda it: it.kind == "rule" and it.p["name"] == name):
                 return "no_op"
-            self.add_item(fact, h, "rule", ADD, e["by"], {"name": name, "value": "login"})
+            self.add_item(fact, h, "rule", REGAIN if self.login(who) else ADD, e["by"], {"name": name, "value": "login"})
             return None
         return "bad_target"
 
@@ -597,11 +656,7 @@ class Ledger:
         if by.startswith("ci:"):
             return True
         rec = S.keys.get(by[4:])
-        if rec is None:
-            return False
-        if rec["end"] is None:
-            return True
-        return rec["via"] == "login" and self.strict(S, name)
+        return rec is not None and rec["end"] is None
 
     def j_publish(self, fact, h, S, t, who):
         e = fact["entry"]
@@ -694,6 +749,11 @@ class Ledger:
             for v in e["versions"]:
                 if v not in have:
                     return "bad_target"
+            self.stage(kind="advisory", idx=i, hash=h, t=t, delay=None, ask=by, p={"versions": e["versions"]}, seal=-1, counts=0)
+            return None
+        if kind == "recheck":
+            if not by.startswith("job:") or not self.roles.holds("job", by[4:], i):
+                return "no_right"
             return None
         if kind != "release":
             return "bad_target"
@@ -701,14 +761,16 @@ class Ledger:
             return "no_right"
         S, _, _ = self.sim(i, t)
         ver = e["version"]
-        if S.releases:
-            top = S.releases[0]["version"]
-            for r in S.releases:
+        advised = {v for it in self.items if it.kind == "advisory" and it.dead is None for v in it.p["versions"]}
+        counted = [r for r in S.releases if r["version"] not in advised]
+        if counted:
+            top = counted[0]["version"]
+            for r in counted:
                 if vcmp(r["version"], top) > 0:
                     top = r["version"]
             if vcmp(ver, top) <= 0:
                 return "bad_version"
-            major = max(int(r["version"].split(".")[0].split("-")[0]) for r in S.releases)
+            major = max(int(r["version"].split(".")[0].split("-")[0]) for r in counted)
             if int(ver.split(".")[0].split("-")[0]) > major + 1:
                 return "bad_version"
         self.stage(kind="release", idx=i, hash=h, t=t, delay=None, ask=by, p={"version": ver, "commit": e["commit"], "checksums": e["checksums"]}, seal=-1, counts=0)
@@ -717,7 +779,8 @@ class Ledger:
     def view(self, asof):
         S, matured, failed = self.sim(INF, asof)
         if self.chain.startswith("product/"):
-            rel = sorted(S.releases, key=lambda r: [vkey(r["version"])[0], vkey(r["version"])[1] is None, vkey(r["version"])[1] or []])
+            import functools
+            rel = sorted(S.releases, key=functools.cmp_to_key(lambda a, b: vcmp(a["version"], b["version"])))
             advs = []
             for it in self.items:
                 if it.kind == "advisory" and it.dead is None:
@@ -732,9 +795,17 @@ class Ledger:
         for it in self.items:
             if it.dead is None and it.delay is not None and it.n not in matured and it.n not in failed and not released:
                 known = it.seal >= 0
-                subject = it.p.get("key") or ((it.p.get("name", "") + " " + (it.p.get("publisher") or it.p.get("version") or it.p.get("value", ""))).strip())
-                of = {"keyadd": "add", "bindadd": "add", "keyrevoke": "revoke", "rule": "rule", "withdraw": "withdraw"}[it.kind]
-                waiting.append({"entry": it.hash, "index": it.idx, "of": of, "subject": subject, "counts": it.counts + it.delay if known else 0})
+                kindmap = {"keyadd": "add_key", "bindadd": "add_bind", "keyrevoke": "revoke", "retro": "retro", "rule": "rule", "withdraw": "withdraw"}
+                if it.kind in ("keyadd", "keyrevoke", "retro"):
+                    subject = it.p["key"]
+                elif it.kind == "bindadd":
+                    subject = it.p["name"] + " " + it.p["publisher"]
+                elif it.kind == "rule":
+                    subject = it.p["name"] + " " + it.p["value"]
+                else:
+                    subject = it.p["name"] + " " + it.p["version"]
+                waiting.append({"entry": it.hash, "index": it.idx, "of": kindmap[it.kind], "subject": subject, "counts": it.counts + it.delay if known else 0})
+        waiting.sort(key=lambda w: w["index"])
         packages = {}
         if not released:
             names = {n for n, _ in S.bind} | {n for n, _ in S.versions}
@@ -747,30 +818,33 @@ class Ledger:
                 for (nn, v), r in S.versions.items():
                     if nn != n:
                         continue
-                    labels, state = self.labels(S, matured, nn, v, r)
+                    labels, state = self.labels(S, matured, failed, nn, v, r)
                     vers.append({"version": v, "manifest": r["manifest"], "publish": r["hash"], "index": r["idx"], "by": r["by"], "state": state, "labels": labels, "withdrawn": sorted(S.withdrawn.get((nn, v), set()))})
                 import functools
                 vers.sort(key=functools.cmp_to_key(lambda a, b: vcmp(a["version"], b["version"])))
                 packages[n] = {"name": n, "rule": S.rule.get(n, "login"), "publishers": pubs, "versions": vers}
-        return {"chain": self.chain, "reserved": S.reserved, "released": released, "tag": S.tag or "", "keys": keys, "waiting": waiting, "packages": [packages[n] for n in sorted(packages)]}
+        lapses = list(self.lapsed)
+        if released:
+            lapses.append({"tag": S.tag, "at": S.claim_t + LAPSE})
+        return {"chain": self.chain, "reserved": S.reserved, "released": released, "tag": S.tag or "", "keys": keys, "lapses": lapses, "waiting": waiting, "packages": [packages[n] for n in sorted(packages)]}
 
-    def labels(self, S, matured, name, ver, r):
+    def labels(self, S, matured, failed, name, ver, r):
         labels = set()
         revoked = False
         for it in self.items:
-            if it.kind != "keyrevoke" or it.dead is not None:
+            if it.dead is not None or it.kind not in ("keyrevoke", "retro"):
+                continue
+            if it.kind == "keyrevoke" and it.delay is None:
                 continue
             key = it.p["key"]
-            if r["by"] != "key:" + key:
+            prov = S.bound_by.get((name, r["by"]))
+            if r["by"] != "key:" + key and not (prov and prov[0] == "key:" + key and prov[1] >= it.p["lo"]):
                 continue
-            if it.p["via"] == "login" and self.strict(S, name):
-                continue
-            lo = it.idx if it.p["from"] is None else min(it.p["from"], it.idx)
-            if r["idx"] < lo:
+            if r["idx"] < it.p["lo"]:
                 continue
             if it.n in matured:
                 revoked = True
-            elif r["idx"] >= lo:
+            elif it.n not in failed:
                 labels.add("pending")
         quarantined = any(it.kind == "quarantine" and it.dead is None and (name, ver) in it.p["cover"] for it in self.items)
         if revoked:
@@ -792,10 +866,11 @@ class Log:
         self.idx = start
         self.step = step
         self.n = 0
+        self.opening = None
         self.roles = roles if roles is not None else [("operator", kid("operator"), 0, 0), ("release", kid("release"), 0, 0)]
         self.prev = None
 
-    def add(self, kind, by, t, sealed=None, want=None, prev="auto", evidence=None, files=None, **fields):
+    def add(self, kind, by, t, sealed=None, want=None, prev="auto", evidence=None, files=None, skip=False, **fields):
         e = {"format": 1, "kind": kind, "by": by, "time": t, "evidence": evidence or H(("evidence " + self.chain + " " + str(self.n)).encode())}
         e.update(fields)
         if prev == "auto":
@@ -812,8 +887,13 @@ class Log:
         fact = {"index": self.idx, "seal": seal, "counts": counts, "entry": e, "want": want, "files": files or []}
         self.idx += self.step
         self.facts.append(fact)
-        self.prev = H(cj(e))
+        if not skip:
+            self.prev = H(cj(e))
         return fact
+
+    def open(self):
+        self.opening = self.idx
+        self.idx += self.step
 
     def reduce(self, asof):
         led = Ledger(self.chain, Roles(self.roles))
@@ -830,6 +910,8 @@ class Log:
 def replay_text(title, log, asof):
     text = "# source: spec/ledger.md, built by derive.py: " + title + "\n"
     text += "asof\t" + str(asof) + "\n"
+    if log.opening is not None:
+        text += "opening\t" + str(log.opening) + "\n"
     for r in log.roles:
         text += "role\t" + "\t".join(str(x) for x in r) + "\n"
     for f in log.facts:
@@ -845,6 +927,13 @@ EXPECT = {}
 
 def case(name, rules, title, log, asof, checks=None):
     led, got = log.reduce(asof)
+    if log.opening is not None:
+        before = max(f["entry"]["time"] for f in log.facts if f["index"] < log.opening)
+        for f in log.facts:
+            e = f["entry"]
+            if f["index"] > log.opening and "carried" in e:
+                if not is_stop(e) or e["carried"] < before or e["carried"] > e["time"]:
+                    fail(name + ": carried outside its bounds at " + str(f["index"]))
     for f, code in zip(log.facts, got):
         if f["want"] != code and f["want"] != "-":
             fail("%s: entry at %d (%s %s) gave %r, wanted %r" % (name, f["index"], f["entry"]["kind"], f["entry"].get("op", ""), code, f["want"]))
@@ -873,8 +962,8 @@ def claim(L, t=T0, key=K1, who="ann"):
     L.add("owner", bylogin(who), t, owner="acme", key=key, want=None)
 
 
-def bind(L, t, by, name=G, pub=None, op="add", want=None, sealed=None):
-    return L.add("bind", by, t, name=name, op=op, publisher=pub or bykey("k1"), want=want, sealed=sealed)
+def bind(L, t, by, name=G, pub=None, op="add", want=None, sealed=None, skip=False):
+    return L.add("bind", by, t, name=name, op=op, publisher=pub or bykey("k1"), want=want, sealed=sealed, skip=skip)
 
 
 def pub_(L, t, by, ver, name=G, want=None, files=None):
@@ -898,6 +987,12 @@ def find(view, name):
     raise AssertionError("no package " + name)
 
 
+def again(L):
+    LL = Log(L.chain, roles=L.roles)
+    LL.facts, LL.idx, LL.n, LL.prev, LL.opening = list(L.facts), L.idx, L.n, L.prev, L.opening
+    return LL
+
+
 def build_cases():
     L = Log(OWN)
     claim(L)
@@ -906,7 +1001,7 @@ def build_cases():
     pub_(L, T0 + 3, bykey("k1"), "1.0.0", want="version_exists")
     pub_(L, T0 + 4, bykey("k2"), "1.1.0", want="no_right")
     pub_(L, T0 + 5, bykey("k1"), "1.1.0", name="acme/other", want="no_right")
-    pub_(L, T0 + 6, bykey("k1"), "1.1.0", name="zed/geo", want="bad_target")
+    L.add("publish", bykey("k1"), T0 + 6, name="zed/geo", version="1.1.0", manifest=MAN, want="bad_target", skip=True)
     L.add("owner", bylogin("bob"), T0 + 7, owner="acme", key=K2, want="name_taken")
     case("claim_publish", "owner, bind, publish", "the first claim, a bind and a publish at once, and the refusals", L, T0 + 10,
          lambda v, led: [None for _ in [0] if find(v, G)["versions"][0]["state"] == "available" or (_ for _ in ()).throw(AssertionError("state"))])
@@ -915,8 +1010,8 @@ def build_cases():
     base(L)
     keyop(L, T0 + 100, bykey("k1"), "add", K2, want=None, sealed=(5, 0))
     keyop(L, T0 + 100 + 1, bykey("k1"), "add", K2, want="no_op")
-    bind(L, T0 + ADD - 1, bykey("k2"), pub=bykey("k2"), want="no_right")
-    bind(L, T0 + 100 + ADD + 1, bykey("k2"), pub=bykey("k2"), want=None, sealed=(5, 0))
+    bind(L, T0 + 100 + ADD - 1, bykey("k2"), pub=bykey("k2"), want="no_right")
+    bind(L, T0 + 100 + ADD, bykey("k2"), pub=bykey("k2"), want=None, sealed=(5, 0))
     keyop(L, T0 + 100 + ADD + 5, bykey("k2"), "add", K3, want=None, sealed=None)
     case("key_add_wait", "key add waits DELAY_ADD once a publish exists, counted from the seal", "a key added after a publish waits, and acts only once the wait has run", L, T0 + 100 + ADD + 10)
 
@@ -937,6 +1032,7 @@ def build_cases():
     keyop(L, X + 7, bykey("k2"), "revoke", K2, want=None)
     keyop(L, X + 8, bykey("k1"), "revoke", K1, want=None)
     keyop(L, X + 9, bykey("k3"), "revoke", K3, want="no_op")
+    keyop(L, X + 10, bykey("k3"), "add", K2, want="no_op")
     case("key_revoke", "key revoke: own key at once, another key waits and is cancelable, the last key stays", "revoking a key", L, X + 100)
 
     L = Log(OWN)
@@ -949,13 +1045,73 @@ def build_cases():
 
     L = Log(OWN)
     base(L)
+    keyop(L, T0 + 10, bykey("k1"), "add", K2, want=None, sealed=(2, 0))
+    keyop(L, T0 + 11, bykey("k1"), "revoke", K1, want="no_op")
+    keyop(L, T0 + 12, bylogin("ann"), "revoke", K1, want="no_op")
+    case("key_last_waiting", "a waiting add whose asker is the target does not count as a key left", "a key cannot leave only an add that dies with it", L, T0 + 20)
+
+    L = Log(OWN)
+    claim(L)
+    keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(L, T0 + 2, bykey("k1"))
+    pub_(L, T0 + 3, bykey("k1"), "1.0.0")
+    f = keyop(L, T0 + 10, bykey("k2"), "revoke", K1, want=None, sealed=(2, 0))
+    keyop(L, T0 + 11, bylogin("ann"), "revoke", K1, want=None)
+    L.add("cancel", bykey("k2"), T0 + 12, owner="acme", of="revoke", target=H(cj(f["entry"])), want="bad_target")
+    case("login_wins", "a login revoke ends the waiting revokes of that key", "a queued revoke does not block the login", L, T0 + 20)
+
+    L = Log(OWN)
+    base(L)
     pub_(L, T0 + 10, bykey("k1"), "1.1.0")
     keyop(L, T0 + 20, bylogin("ann"), "add", K2, want=None)
-    keyop(L, T0 + 21, bylogin("ann"), "revoke", K1, want=None, **{"from": 110})
+    keyop(L, T0 + 21, bylogin("ann"), "revoke", K1, want=None, sealed=(2, 0), **{"from": 110})
     pub_(L, T0 + 22, bykey("k2"), "1.2.0", want="no_right")
     bind(L, T0 + 23, bykey("k2"), pub=bykey("k2"), want=None)
     bind(L, T0 + 24, bylogin("ann"), pub=bykey("k2"), want="no_right")
-    case("login_revoke", "login adds and revokes at once, from marks versions", "the login revokes a lost key at once and a new key cannot publish before it is bound", L, T0 + 30)
+    case("login_revoke", "login adds and revokes at once, the part of from below the entry waits", "the login ends a key at once and the older versions it covers wait as pending", L, T0 + 30,
+         lambda v, led: [None for _ in [0] if [x["labels"] for x in find(v, G)["versions"]] == [["pending"], ["pending"]] and [w["of"] for w in v["waiting"]].count("retro") == 1 or (_ for _ in ()).throw(AssertionError("pending"))])
+    LL = again(L)
+    case("login_revoke_matured", "a retro wait that ends revokes the versions and the bindings the key added", "the covered versions become revoked", LL, T0 + 21 + REV,
+         lambda v, led: [None for _ in [0] if [x["state"] for x in find(v, G)["versions"]] == ["revoked", "revoked"] and "retro" not in [w["of"] for w in v["waiting"]] or (_ for _ in ()).throw(AssertionError("matured"))])
+    LL = again(L)
+    case("login_revoke_edge", "the wait ends at the second Counts plus DELAY_REVOKE", "one second before it ends", LL, T0 + 21 + REV - 1,
+         lambda v, led: [None for _ in [0] if "retro" in [w["of"] for w in v["waiting"]] or (_ for _ in ()).throw(AssertionError("edge"))])
+
+    L = Log(OWN)
+    claim(L)
+    keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(L, T0 + 2, bykey("k1"))
+    pub_(L, T0 + 3, bykey("k1"), "1.0.0")
+    f = keyop(L, T0 + 20, bylogin("ann"), "revoke", K1, want=None, sealed=(2, 0), **{"from": 120})
+    L.add("cancel", bylogin("ann"), T0 + 21, owner="acme", of="revoke", target=H(cj(f["entry"])), want="no_right")
+    L.add("cancel", bykey("k2"), T0 + 22, owner="acme", of="revoke", target=H(cj(f["entry"])), want=None)
+    L.add("cancel", bykey("k2"), T0 + 23, owner="acme", of="revoke", target=H(cj(f["entry"])), want="bad_target")
+    case("retro_cancel", "an own key in force cancels the retro wait, a login cannot", "a stolen login cannot revoke the past of a key that still has an owner", L, T0 + 30,
+         lambda v, led: [None for _ in [0] if not v["waiting"] and find(v, G)["versions"][0]["labels"] == [] or (_ for _ in ()).throw(AssertionError("cancelled"))])
+
+    L = Log(OWN)
+    claim(L)
+    keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(L, T0 + 2, bykey("k1"))
+    pub_(L, T0 + 3, bykey("k1"), "1.0.0")
+    X = T0 + 10 + ADD
+    bind(L, T0 + 10, bykey("k2"), pub=CI, want=None, sealed=(2, 0))
+    pub_(L, X + 1, CI, "1.1.0", want=None)
+    f = keyop(L, X + 2, bylogin("ann"), "revoke", K2, want=None, sealed=(2, 0), **{"from": 130})
+    pub_(L, X + REV + 5, CI, "1.2.0", want="no_right")
+    case("revoke_bindings", "a revoke with from ends the bindings the key added and covers their versions", "versions of a binding that a revoked key added are revoked with it", L, X + REV + 10,
+         lambda v, led: [None for _ in [0] if [x["state"] for x in find(v, G)["versions"]] == ["available", "revoked"] or (_ for _ in ()).throw(AssertionError("covered"))])
+    LL = Log(OWN)
+    claim(LL)
+    keyop(LL, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(LL, T0 + 2, bykey("k1"))
+    keyop(LL, T0 + 3, bylogin("ann"), "add", K3, want=None)
+    keyop(LL, T0 + 4, bylogin("ann"), "revoke", K1, want=None)
+    pub_(LL, T0 + 5, bykey("k1"), "1.0.0", want="no_right")
+    LL.add("policy", bylogin("ann"), T0 + 6, name=G, op="recover", value="key", want=None)
+    pub_(LL, T0 + 7, bykey("k1"), "1.0.0", want="no_right")
+    keyop(LL, T0 + 8, bylogin("ann"), "add", K1, want="no_op")
+    case("revoked_never_returns", "a revoked key never publishes again, strict or not", "a strict name set after a revoke does not bring the key back", LL, T0 + 10)
 
     L = Log(OWN)
     base(L)
@@ -974,7 +1130,26 @@ def build_cases():
     L.add("policy", bykey("k3"), T0 + 10 + ADD + 2, name=G, op="recover", value="key", want=None)
     L.add("policy", bykey("k3"), T0 + 10 + ADD + 3, name=G, op="recover", value="key", want="no_op")
     L.add("policy", bykey("k3"), T0 + 10 + ADD + 4, name=G, op="recover", value="login", want="no_right")
-    case("strict_recovered", "a recovered owner has only login keys and cannot loosen", "strict mode on, loosening refused to a login key", L, T0 + 10 + ADD + 10)
+    L.add("policy", bylogin("ann"), T0 + 10 + ADD + 5, name=G, op="recover", value="login", want=None, sealed=(2, 0))
+    L.add("policy", bylogin("ann"), T0 + 10 + ADD + 6, name=G, op="recover", value="login", want="no_op")
+    case("strict_recovered", "a recovered owner has only login keys, so only the login loosens and it waits DELAY_REGAIN", "strict mode on, a login key cannot loosen, the login can after 30 days", L, T0 + 10 + ADD + 5 + REGAIN,
+         lambda v, led: [None for _ in [0] if find(v, G)["rule"] == "login" or (_ for _ in ()).throw(AssertionError("regain"))])
+    LL = again(L)
+    case("strict_recovered_edge", "the loosening has not run one second before", "a login-asked loosening waits to the second", LL, T0 + 10 + ADD + 5 + REGAIN - 1,
+         lambda v, led: [None for _ in [0] if find(v, G)["rule"] == "key" or (_ for _ in ()).throw(AssertionError("early"))])
+
+    L = Log(OWN)
+    claim(L)
+    keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(L, T0 + 2, bykey("k1"))
+    pub_(L, T0 + 3, bykey("k1"), "1.0.0")
+    L.add("policy", bykey("k1"), T0 + 4, name=G, op="recover", value="key", want=None)
+    f = L.add("policy", bylogin("ann"), T0 + 5, name=G, op="recover", value="login", want=None, sealed=(2, 0))
+    L.add("cancel", bylogin("ann"), T0 + 6, owner="acme", of="rule", target=H(cj(f["entry"])), want="no_right")
+    L.add("cancel", bykey("k2"), T0 + 7, owner="acme", of="rule", target=H(cj(f["entry"])), want=None)
+    L.add("policy", bylogin("ann"), T0 + 8, name=G, op="recover", value="login", want=None, sealed=(2, 0))
+    case("strict_regain_cancel", "an own key in force cancels a login-asked loosening", "a stolen login cannot loosen a strict name that still has an own key", L, T0 + REGAIN + 100,
+         lambda v, led: [None for _ in [0] if find(v, G)["rule"] == "login" or (_ for _ in ()).throw(AssertionError("second"))])
 
     L = Log(OWN)
     base(L)
@@ -986,10 +1161,10 @@ def build_cases():
     L.add("withdraw", bykey("k2"), T0 + 15, name=G, version="1.0.0", roles="both", want="no_right")
     L.add("label", bykey("k2"), T0 + 16, name=G, version="1.0.0", label="yanked", op="set", reason="x", ref=REF, want="no_right")
     keyop(L, T0 + 17, bylogin("ann"), "revoke", K1, want=None)
-    pub_(L, T0 + 18, bykey("k1"), "1.1.0", want=None)
-    L.add("policy", bylogin("ann"), T0 + 19, name=G, op="recover", value="login", want="no_right")
+    pub_(L, T0 + 18, bykey("k1"), "1.1.0", want="no_right")
+    L.add("policy", bylogin("ann"), T0 + 19, name=G, op="recover", value="login", want=None)
     f = L.add("policy", bykey("k1"), T0 + 20, name=G, op="recover", value="login", want="no_right")
-    case("strict_name", "strict name: only own keys count, a login-revoked key still publishes", "a strict name ignores keys that login added", L, T0 + 30)
+    case("strict_name", "strict name: only own keys count and a login-asked loosening waits", "a strict name ignores keys that login added", L, T0 + 30)
 
     L = Log(OWN)
     base(L)
@@ -1057,7 +1232,7 @@ def build_cases():
     q = L.add("quarantine", bykey("k1"), T0 + 5, name=G, version="1.0.0", reason="malware", ref=REF, blocks=[H(b"bad file")], want="no_right")
     q = L.add("quarantine", OPERATOR, T0 + 6, name=G, version="1.0.0", reason="malware", ref=REF, blocks=[H(b"bad file")], want=None)
     L.add("quarantine", OPERATOR, T0 + 7, name=G, version="1.0.0", reason="malware", ref=REF, blocks=[], want="no_op")
-    pub_(L, T0 + 8, bykey("k1"), "1.2.0", want="blocked", files=[H(b"good"), H(b"bad file")])
+    L.add("publish", bykey("k1"), T0 + 8, name=G, version="1.2.0", manifest=MAN, want="blocked", files=[H(b"good"), H(b"bad file")], skip=True)
     pub_(L, T0 + 9, bykey("k1"), "1.2.0", want=None, files=[H(b"good")])
     L.add("advisory", OPERATOR, T0 + 10, name=G, versions=["1.1.0"], ref=REF, want=None)
     L.add("advisory", OPERATOR, T0 + 11, name=G, versions=["7.7.7"], ref=REF, want="bad_target")
@@ -1114,10 +1289,9 @@ def build_cases():
     base(L)
     L.add("recheck", OPERATOR, T0 + 5, name=G, version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want="later")
     L.add("policy", OPERATOR, T0 + 6, name=G, op="hold", want="later")
-    L.add("order", "hub", T0 + 7, op="freeze", reason="x", ref=REF, since=0, want="later")
     L.add("cancel", bykey("k1"), T0 + 8, owner="acme", of="unhold", target=H(b"x"), want="later")
     L.add("label", bykey("k1"), T0 + 9, name=G, version="1.0.0", label="impersonation", op="set", reason="x", ref=REF, want="later")
-    L.add("release", RELEASE, T0 + 10, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want="bad_target")
+    L.add("release", RELEASE, T0 + 10, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want="bad_target", skip=True)
     case("later_kinds", "kinds with no effect yet give later and still chain", "kinds that have no effect in this release", L, T0 + 20)
 
     L = Log(OWN)
@@ -1143,12 +1317,13 @@ def build_cases():
     case("late_seal", "a seal counts only for entries logged after it", "validity looks only at seals below the entry", L, T0 + ADD + 200)
 
     L = Log(OWN)
-    base(L)
-    keyop(L, T0 + 10, bykey("k1"), "add", K2, want=None, sealed=(2, 0))
-    keyop(L, T0 + 100 + ADD, bylogin("ann"), "revoke", K1, want=None)
-    bind(L, T0 + 101 + ADD, bykey("k1"), op="remove", want="no_right")
-    L.add("bind", bykey("k1"), T0 + 102 + ADD, name=G, op="remove", publisher=bykey("k1"), want=None, carried=T0 + 50)
-    case("carried_stop", "a carried stop is judged at its carried time", "a stop logged again is judged when it was asked", L, T0 + 200 + ADD)
+    claim(L)
+    keyop(L, T0 + 1, bykey("k1"), "add", K2, want=None)
+    bind(L, T0 + 50, bykey("k1"), want=None)
+    L.open()
+    keyop(L, T0 + 100, bylogin("ann"), "revoke", K1, want=None, carried=T0 + 60)
+    L.add("bind", bykey("k1"), T0 + 101, name=G, op="remove", publisher=bykey("k1"), want=None, carried=T0 + 55)
+    case("carried_stop", "a carried stop is judged at its carried time, inside an opening", "a stop carried at 55 does not see the revoke carried at 60", L, T0 + 200)
 
     P = Log("product/rtly")
     P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
@@ -1156,6 +1331,9 @@ def build_cases():
     P.add("release", RELEASE, T0 + 2, product="rtly", version="0.9.0", commit="a" * 40, checksums=MAN, want="bad_version")
     P.add("release", RELEASE, T0 + 3, product="rtly", version="3.0.0", commit="a" * 40, checksums=MAN, want="bad_version")
     P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.1", commit="b" * 40, checksums=MAN, want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.2", commit="b" * 40, checksums=MAN, want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.10", commit="b" * 40, checksums=MAN, want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0-rc.9", commit="b" * 40, checksums=MAN, want="bad_version")
     P.add("release", RELEASE, T0 + 5, product="rtly", version="1.1.0", commit="b" * 40, checksums=MAN, want=None)
     P.add("release", RELEASE, T0 + 6, product="rtly", version="2.0.0", commit="c" * 40, checksums=MAN, want=None)
     P.add("release", OPERATOR, T0 + 7, product="rtly", version="2.1.0", commit="c" * 40, checksums=MAN, want="no_right")
@@ -1163,6 +1341,44 @@ def build_cases():
     P.add("advisory", OPERATOR, T0 + 9, product="rtly", versions=["8.0.0"], ref=REF, want="bad_target")
     P.add("release", "release:" + kid("old"), T0 + 10, product="rtly", version="2.1.0", commit="c" * 40, checksums=MAN, want="no_right")
     case("product_release", "a release is above all earlier ones and at most one major up", "release order on a product chain", P, T0 + 20)
+
+    L = Log(OWN)
+    claim(L)
+    L.add("order", "hub", T0 + 1, op="freeze", reason="x", ref=REF, since=0, want="bad_target", prev=None, skip=True)
+    L.add("seal", "hub", T0 + 2, size=1, at=T0, heads=MAN, want="bad_target", prev=None, skip=True)
+    bind(L, T0 + 3, bykey("k1"), name="zed/geo", want="bad_target", skip=True)
+    L.add("release", RELEASE, T0 + 4, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want="bad_target", skip=True)
+    L.add("key", bykey("k1"), T0 + 5, owner="zed", op="add", key=K2, want="bad_target", skip=True)
+    bind(L, T0 + 6, bykey("k1"), want=None)
+    case("other_chain", "an entry of another chain, an order and a seal are not chain entries", "facts that belong to no part of this chain change nothing and keep the head", L, T0 + 10)
+
+    L = Log(OWN)
+    claim(L)
+    L.add("owner", bylogin("bob"), T0 + LAPSE - 1, owner="acme", key=K2, want="name_taken")
+    L.add("owner", bylogin("bob"), T0 + LAPSE, owner="acme", key=K2, want=None)
+    case("lapse_boundary", "a claim lapses at LAPSE_CLAIM to the second", "one second before and on the second", L, T0 + LAPSE + 5,
+         lambda v, led: [None for _ in [0] if v["tag"] == tag("bob") and led.lapsed == [{"tag": tag("ann"), "at": T0 + LAPSE}] or (_ for _ in ()).throw(AssertionError("lapse"))])
+
+    L = Log(OWN, roles=[("operator", kid("operator"), 0, 115), ("release", kid("release"), 0, 0)])
+    L.add("owner", OPERATOR, T0, owner="acme", want=None)
+    keyop(L, T0 + 1, OPERATOR, "add", K1, want=None, sealed=(2, 0))
+    bind(L, T0 + 1 + ADD + 5, bykey("k1"), want="no_right")
+    case("operator_void", "an operator add is void when the operator range ended before it matured", "a key added by an operator whose range ended never acts", L, T0 + 2 * ADD)
+
+    P = Log("product/rtly")
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
+    P.add("release", RELEASE, T0 + 1, product="rtly", version="2.0.0", commit="a" * 40, checksums=MAN, want=None)
+    P.add("release", RELEASE, T0 + 2, product="rtly", version="1.1.0", commit="a" * 40, checksums=MAN, want="bad_version")
+    P.add("advisory", OPERATOR, T0 + 3, product="rtly", versions=["2.0.0"], ref=REF, want=None)
+    P.add("release", RELEASE, T0 + 4, product="rtly", version="1.1.0", commit="a" * 40, checksums=MAN, want=None)
+    case("release_advised", "an advised release is not counted when a release is ordered", "a release that was advised no longer blocks the honest ones", P, T0 + 10)
+
+    P = Log("product/rtly", roles=[("release", kid("release"), 0, 0), ("job", kid("job"), 0, 0)])
+    P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
+    P.add("recheck", "job:" + kid("job"), T0 + 1, product="rtly", version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want=None)
+    P.add("recheck", OPERATOR, T0 + 2, product="rtly", version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want="no_right")
+    P.add("recheck", "job:" + kid("other"), T0 + 3, product="rtly", version="1.0.0", manifest=MAN, result="match", job=kid("job")[:32], builder="b1", want="no_right")
+    case("product_recheck", "a product chain holds rechecks of a job key and they change no view", "only a job key with the role logs a recheck on a product chain", P, T0 + 10)
 
     P = Log("product/rtly", roles=[("release", kid("release"), 0, 115)])
     P.add("release", RELEASE, T0, product="rtly", version="1.0.0", commit="a" * 40, checksums=MAN, want=None)
@@ -1177,6 +1393,8 @@ NAMES = []
 def admit(owner, who, state, now):
     live, reserved_list, released = state
     sk = skeleton(owner)
+    if who["form"] == "operator":
+        return "name_taken" if owner in live else None
     if owner in reserved_list or sk in {skeleton(r) for r in reserved_list}:
         return "name_taken"
     if owner in live or sk in {skeleton(x) for x in live}:
@@ -1185,13 +1403,30 @@ def admit(owner, who, state, now):
         at, tg, gh = released[owner]
         if who["tag"] == tg:
             return "no_right"
-        if now < at + RECLAIM and who["login"] != gh:
+        if now < at + RECLAIM and who["login"].lower() != gh.lower():
             return "no_right"
     return None
 
 
+def reserved_names():
+    text = (HERE.parent.parent / "spec" / "reserved.txt").read_text()
+    names = text.split("\n")
+    if names.pop() != "":
+        fail("reserved.txt does not end in a line feed")
+    if names != sorted(names) or len(set(names)) != len(names):
+        fail("reserved.txt is not sorted and unique")
+    if len({skeleton(n) for n in names}) != len(names):
+        fail("reserved.txt holds two names with one skeleton")
+    for n in names:
+        ok = 1 <= len(n) <= 39 and all(c in "abcdefghijklmnopqrstuvwxyz0123456789-" for c in n)
+        ok = ok and not n.startswith("-") and not n.endswith("-") and "--" not in n
+        if not ok:
+            fail("reserved.txt holds an invalid name: " + n)
+    return set(names)
+
+
 def build_names():
-    state = ({"acme", "big-corp", "num1"}, {"rattlery", "admin", "core"}, {"oldco": (T0, tag("old"), "oldco")})
+    state = ({"acme", "big-corp", "num1"}, reserved_names(), {"oldco": (T0, tag("old"), "oldco")})
     rows = [
         ("free", "newco", "newco", "new", T0, None),
         ("live", "acme", "acme", "new", T0, None),
@@ -1208,10 +1443,15 @@ def build_names():
         ("released same login in wait", "oldco", "oldco", "new", T0 + 5, None),
         ("released other login after wait", "oldco", "other", "new", T0 + RECLAIM, None),
         ("released barred tag", "oldco", "oldco", "old", T0 + RECLAIM + 1, None),
+        ("released barred tag in wait", "oldco", "oldco", "old", T0 + 5, None),
+        ("released same login other case", "oldco", "OldCo", "new", T0 + 5, None),
+        ("operator reserves a reserved name", "core", "-", "operator", T0, None),
+        ("operator reserves a live name", "acme", "-", "operator", T0, None),
+        ("operator reserves a skeleton twin", "c0re", "-", "operator", T0, None),
     ]
     out = []
     for label, owner, gh, tg, now, _ in rows:
-        who = {"login": gh, "tag": tag(tg)}
+        who = {"login": gh, "tag": tag(tg), "form": "operator" if tg == "operator" else "login"}
         res = admit(owner, who, state, now)
         out.append((label, owner, gh, tg, now, res or "ok"))
     return out
@@ -1221,7 +1461,7 @@ def main():
     tsv("constants.tsv", "the Constants table of spec/ledger.md, the rows that ledger owns. Durations are whole seconds", ["name", "value"], [(k, v) for k, v in C.items()])
     build_cases()
     names = build_names()
-    tsv("names.tsv", "spec/ledger.md, section Names: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved rattlery, admin, core. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py", ["row", "owner", "github_login", "tag", "now", "result"], names)
+    tsv("names.tsv", "spec/ledger.md, section Names: Hub.Check on an owner entry. state is live acme, big-corp, num1. reserved is spec/reserved.txt. released oldco with the tag of old and the login oldco, lapsed at 1797811200. tag is the label of a login, hashed as in derive.py", ["row", "owner", "github_login", "tag", "now", "result"], names)
     tsv("skeleton.tsv", "spec/ledger.md, section Names: the skeleton of an owner name, as manifest.Skeleton gives it", ["owner", "skeleton"], [(n, skeleton(n)) for n in ["acme", "big-corp", "bigcorp", "b-igcorp", "num1", "numl", "acme0", "acmeo", "vvhat", "what", "c0re", "core", "rnail", "mail", "il1", "lll", "a1b", "a-b", "x-0-1"]])
     findings = [
         ("no_right", "claim_publish", "the publish by key k2"), ("no_op", "key_add_wait", "the second add of k2"),

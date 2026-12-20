@@ -5,10 +5,19 @@ key_add_wait	key add waits DELAY_ADD once a publish exists, counted from the sea
 key_add_before_publish	key add and bind add are at once while no publish exists	before any publish every key act is at once
 key_revoke	key revoke: own key at once, another key waits and is cancelable, the last key stays	revoking a key
 key_revoke_last	the last account key is never revoked	the last key stays
-login_revoke	login adds and revokes at once, from marks versions	the login revokes a lost key at once and a new key cannot publish before it is bound
+key_last_waiting	a waiting add whose asker is the target does not count as a key left	a key cannot leave only an add that dies with it
+login_wins	a login revoke ends the waiting revokes of that key	a queued revoke does not block the login
+login_revoke	login adds and revokes at once, the part of from below the entry waits	the login ends a key at once and the older versions it covers wait as pending
+login_revoke_matured	a retro wait that ends revokes the versions and the bindings the key added	the covered versions become revoked
+login_revoke_edge	the wait ends at the second Counts plus DELAY_REVOKE	one second before it ends
+retro_cancel	an own key in force cancels the retro wait, a login cannot	a stolen login cannot revoke the past of a key that still has an owner
+revoke_bindings	a revoke with from ends the bindings the key added and covers their versions	versions of a binding that a revoked key added are revoked with it
+revoked_never_returns	a revoked key never publishes again, strict or not	a strict name set after a revoke does not bring the key back
 recover	key recover by login at once, ends every key, cancels every wait	recovery after a lost key: new key at once, old keys end, waits end
-strict_recovered	a recovered owner has only login keys and cannot loosen	strict mode on, loosening refused to a login key
-strict_name	strict name: only own keys count, a login-revoked key still publishes	a strict name ignores keys that login added
+strict_recovered	a recovered owner has only login keys, so only the login loosens and it waits DELAY_REGAIN	strict mode on, a login key cannot loosen, the login can after 30 days
+strict_recovered_edge	the loosening has not run one second before	a login-asked loosening waits to the second
+strict_regain_cancel	an own key in force cancels a login-asked loosening	a stolen login cannot loosen a strict name that still has an own key
+strict_name	strict name: only own keys count and a login-asked loosening waits	a strict name ignores keys that login added
 strict_loosen	loosening strict waits DELAY_ADD and is asked by an own key	turning strict off waits
 bind_ci	bind add waits once a publish exists, remove is at once	a CI publisher bound, used and removed
 withdraw	withdraw waits DELAY_WITHDRAW per role and is cancelable	a withdraw of the output role matures, one of the proof role is cancelled
@@ -27,6 +36,11 @@ later_kinds	kinds with no effect yet give later and still chain	kinds that have 
 chain_link	prev must be the head, evidence is used once	a broken link and a repeated statement
 never_sealed	a wait with no covering seal never counts	a delayed entry with no seal does not mature
 late_seal	a seal counts only for entries logged after it	validity looks only at seals below the entry
-carried_stop	a carried stop is judged at its carried time	a stop logged again is judged when it was asked
+carried_stop	a carried stop is judged at its carried time, inside an opening	a stop carried at 55 does not see the revoke carried at 60
 product_release	a release is above all earlier ones and at most one major up	release order on a product chain
+other_chain	an entry of another chain, an order and a seal are not chain entries	facts that belong to no part of this chain change nothing and keep the head
+lapse_boundary	a claim lapses at LAPSE_CLAIM to the second	one second before and on the second
+operator_void	an operator add is void when the operator range ended before it matured	a key added by an operator whose range ended never acts
+release_advised	an advised release is not counted when a release is ordered	a release that was advised no longer blocks the honest ones
+product_recheck	a product chain holds rechecks of a job key and they change no view	only a job key with the role logs a recheck on a product chain
 role_window	a role holds for an index range	a release key replaced at index 150

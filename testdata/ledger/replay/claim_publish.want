@@ -17,12 +17,12 @@
   },
   {
    "code": "bad_target",
-   "entry": "sha256:845a01ba1da0e4065a719fa9ac0f34a877cf338580057774869ff368c74714b3",
+   "entry": "sha256:96d75d874e66097de390f542b75daeb72be2b42a823aa363cdd2e25fce8bb44a",
    "index": 160
   },
   {
    "code": "name_taken",
-   "entry": "sha256:fb3ebe4e1a9043b6edefed5230436f78c08820446c1ba08d99c2181e42618330",
+   "entry": "sha256:880719dae71897334d1b9e5660e815d2cf632213fe9dc5174bbe7a6bb52e9e3b",
    "index": 170
   }
  ],
@@ -39,6 +39,7 @@
     "via": ""
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",

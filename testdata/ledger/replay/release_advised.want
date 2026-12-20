@@ -1,0 +1,43 @@
+{
+ "findings": [
+  {
+   "code": "bad_version",
+   "entry": "sha256:f8d44bc886c43ab6eeae3d80c11aec9a2d2fa4edd63eed6b2a2120fa354a3891",
+   "index": 120
+  }
+ ],
+ "view": {
+  "advisories": [
+   {
+    "entry": "sha256:86ec84332d10eaaa3c13af577402bfd3d07698352baebf7f5dafb9ab562b810c",
+    "versions": [
+     "2.0.0"
+    ]
+   }
+  ],
+  "chain": "product/rtly",
+  "releases": [
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:c82a5b4059ee221731d4302cbcb929460254b4a50e116bbe79507f9355382861",
+    "index": 100,
+    "version": "1.0.0"
+   },
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:a3262e30155987c115b5442eb52ab447c92e397937fe8ec5c691f011e4dc9560",
+    "index": 140,
+    "version": "1.1.0"
+   },
+   {
+    "checksums": "sha256:05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "hash": "sha256:8c780d2525f44ad166860faa295ab82d1e80e69a08c4a8f3dad6b1fd5817b413",
+    "index": 110,
+    "version": "2.0.0"
+   }
+  ]
+ }
+}

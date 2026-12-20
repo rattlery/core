@@ -22,6 +22,7 @@
     "via": "key"
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",

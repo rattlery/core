@@ -12,22 +12,22 @@
   },
   {
    "code": "blocked",
-   "entry": "sha256:eb2c7f32f10c59be4e275366003d9ee1b2325a554599de977befa845a1163e45",
+   "entry": "sha256:45596ae428d0904f6a771db4034f088c099a75d578c744d25c24f1b9d6b2d699",
    "index": 170
   },
   {
    "code": "bad_target",
-   "entry": "sha256:60f5d51b9b090a55cf1a0fa800de57c58df3d81e5055a255e0be9b79086caca5",
+   "entry": "sha256:9da0bd80469f30acbbf7ee2b64d079e558f4f49b09acccfdb3110dd298c1e437",
    "index": 200
   },
   {
    "code": "no_right",
-   "entry": "sha256:ff10b2e40672a8df1882463a3fa4c843e34a4a3498fb26e208145c16bd113d30",
+   "entry": "sha256:78d1c6dfc2df2af78e039fde528f6b4f057bbd6ed2f83f0659921a4ddda3c83a",
    "index": 210
   },
   {
    "code": "no_right",
-   "entry": "sha256:cd2dad45693e6a13cd9a5dbf749f93f86cae9dad006352158f45f2815d4d4ef8",
+   "entry": "sha256:bb06b1b5118b75b6d4c689da01a8d006ade9dce6d3a899dfa38e46a10f1ded98",
    "index": 220
   }
  ],
@@ -44,6 +44,7 @@
     "via": ""
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",
@@ -83,7 +84,7 @@
       "index": 180,
       "labels": [],
       "manifest": "sha256:0b779648b38b95ce643bb14cadc48edf3fd2d7dabf879e37b3b7d6d9ffe028f3",
-      "publish": "sha256:617458fc1f4fb06faab48aca3f0f08e2ffc11ab0df87fc0f43ab655bfe7c1cdf",
+      "publish": "sha256:6811f926f0a5c3391418a1cf731e637a34fa9d71e5a22b51ef5b695d1e51cf6e",
       "state": "available",
       "version": "1.2.0",
       "withdrawn": []
@@ -93,7 +94,7 @@
       "index": 240,
       "labels": [],
       "manifest": "sha256:b2d16b09ed6a0245136d1fcaec999cac909ce92df2a6e217fcccbe9a3889f80f",
-      "publish": "sha256:3fd0724fa0301d474167acbb6d23351e515b819aabe02e2db7695dd191a2d6a6",
+      "publish": "sha256:e5ab96308203c6d3adbd77395ccecdb756a5e234cbbff5d260cb55add5534288",
       "state": "available",
       "version": "1.3.0",
       "withdrawn": []

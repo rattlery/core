@@ -9,6 +9,11 @@
    "code": "no_right",
    "entry": "sha256:b1d34ebeef7106dcc619c6e381d0243544f558d690c8de1e13ab042f6ca54cfb",
    "index": 170
+  },
+  {
+   "code": "no_op",
+   "entry": "sha256:938a97e0d1b9695c3fe93c7d907f1771bedf18f42494b7549fbb57a40dcd68b8",
+   "index": 190
   }
  ],
  "view": {
@@ -42,6 +47,7 @@
     "via": "login"
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",
@@ -52,7 +58,7 @@
       "since": 1797811201
      }
     ],
-    "rule": "key",
+    "rule": "login",
     "versions": [
      {
       "by": "key:2fee7fdc9a9868efc974f96bbbd2f4baa0a856c1744bee37b2c5b94e11e9dca9",

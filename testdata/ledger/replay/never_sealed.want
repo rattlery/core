@@ -19,6 +19,7 @@
     "via": ""
    }
   ],
+  "lapses": [],
   "packages": [
    {
     "name": "acme/geo",
@@ -52,7 +53,7 @@
     "counts": 0,
     "entry": "sha256:72b887a9c12048292147f51e2b668642735686e76988c106e71f3a1956223ee0",
     "index": 130,
-    "of": "add",
+    "of": "add_key",
     "subject": "48a49e0274f13e8149a71f547e3da107bd04b859d4993390fb536cfd2fa005ad"
    }
   ]

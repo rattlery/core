@@ -24,6 +24,7 @@
  "view": {
   "chain": "owner/acme",
   "keys": [],
+  "lapses": [],
   "packages": [],
   "released": false,
   "reserved": true,

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rattlery/core/manifest"
 )
 
 const (
@@ -145,7 +147,7 @@ func TestReplayFilesAreWellFormed(t *testing.T) {
 			cells := strings.SplitN(line, "\t", 5)
 
 			switch cells[0] {
-			case "asof", "role", "files":
+			case "asof", "role", "files", "opening":
 			case "fact":
 				last = checkFact(t, row[0], cells, last)
 			default:
@@ -208,6 +210,50 @@ func checkFact(tb testing.TB, name string, cells []string, last int) int {
 	}
 
 	return index
+}
+
+func TestSkeletonRowsMatchManifest(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range table(t, "skeleton.tsv").rows {
+		if got := manifest.Skeleton(row[0]); got != row[1] {
+			t.Errorf("%s: skeleton %q, manifest gives %q", row[0], row[1], got)
+		}
+	}
+}
+
+func TestReservedListGrammar(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile("../spec/reserved.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	text := string(raw)
+	if !strings.HasSuffix(text, "\n") {
+		t.Fatal("reserved.txt has no final line feed")
+	}
+
+	names := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if !slices.IsSorted(names) {
+		t.Error("reserved.txt is not sorted")
+	}
+
+	skeletons := map[string]string{}
+
+	for _, name := range names {
+		if name == "" || len(name) > 39 {
+			t.Errorf("%q is not an owner name", name)
+		}
+
+		skeleton := manifest.Skeleton(name)
+		if other, ok := skeletons[skeleton]; ok {
+			t.Errorf("%s and %s share a skeleton", name, other)
+		}
+
+		skeletons[skeleton] = name
+	}
 }
 
 func TestNameRowsHaveKnownResults(t *testing.T) {
