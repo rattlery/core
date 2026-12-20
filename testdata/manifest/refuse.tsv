@@ -110,6 +110,8 @@ licence-plus	LICENSE	-	see licence.tsv
 licence-trailing-space	LICENSE	-	see licence.tsv
 licence-unknown-id	LICENSE	-	see licence.tsv
 licence-with	LICENSE	-	see licence.tsv
+license-newline-or	LICENSE	-	a line feed between list lines, then an operator
+license-newline-pair	LICENSE	-	two adjacent lines of licences.txt joined by a line feed
 lone-surrogate	NOT_CANONICAL	DESCRIPTION	canon SURROGATE
 missing-all	MISSING_FIELD	-	the empty object
 missing-cache-key	MISSING_FIELD	-	field absent
