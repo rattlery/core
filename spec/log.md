@@ -104,7 +104,7 @@ type Witness struct {
     Now       int64
 }
 func (w Witness) Step(next Checkpoint, status [][]byte) (WitnessState, error)
-func (w Witness) Resume(seal int64, note []byte, status []byte) (WitnessState, error)
+func (w Witness) Resume(seal int64, note []byte, status []byte, start string) (WitnessState, error)
 
 package note
 
@@ -129,8 +129,8 @@ func Now(r Reading, floor int64) (int64, error)
 
 - A hub or witness range is over tree sizes: the key signs a checkpoint of size n when From is at most n and n is below To. An operator, release or account key's range is over entry indexes in the same way. To is 0 while a range is open. Start is set only on a hub range that replaced another (A new hub key). Until is -1 when the root gives none (a trust root with no until field reads as -1), and otherwise a log index at or above the size of the Start note.
 - Class is stop or other. PathKind has one value for each row of the path table.
-- Role is the role of a key in the trust bundle: account, operator, release or job. Verify records the role of the wrapper's key, and Entry refuses a statement that Verify has not accepted. Resume takes the bytes of the cosigned note and of the status role of its size, since nothing else tells it where those files are.
-- Statement.Entry is the one place that turns a statement into an entry. It gives every field but prev, with by from the signature that verified, or from tag when a login asked.
+- Index, size, count and time are int64 in every API, and only the two GitHub numbers of a publisher are uint64. Role is the role of a key in the trust bundle: account, operator, release or job, and the Roles of the trust bundle holds job next to operator and release. Verify records the role of the wrapper's key, and Entry refuses a statement that Verify has not accepted. Resume takes the bytes of the cosigned note and of the status role of its size, since nothing else tells it where those files are.
+- Statement.Entry is the one place that turns a statement into an entry. It gives every field but prev, with by from the signature that verified, or from tag when a login asked. The tag derives from the immutable GitHub account number of the login and never from the login name, which can change hands.
 - Parts is declared here and nowhere else. CIPublisher is the one builder of the publisher string.
 - Path is the one place that builds a path of the read API. Class is the one list of which entries stop something.
 - note builds and checks the bytes of signed notes from fixed-size fields. clock is the one reader of time. The hub links these two and no other part of translog.
@@ -197,13 +197,13 @@ hub
 | Kind | Fields besides the common ones |
 | --- | --- |
 | owner | owner, key. The operator's reservation has no key |
-| key | owner, op (add, revoke, recover), key. Optional from for revoke. cosigners is reserved |
+| key | owner, op (add, revoke, recover), key. Optional from for revoke |
 | bind | name, op (add, remove), publisher |
-| cancel | owner, target, of. Optional cites. cosigners is reserved |
-| policy | owner or name, op (hold, unhold, release, recover). version for release, value (login, key) for recover. cosigners is reserved |
+| cancel | owner, target, of |
+| policy | owner or name, op (hold, unhold, release, recover). version for release, value (login, key) for recover |
 | publish | name, version, manifest |
-| recheck | name or product, version, manifest, result (match, differ, error), job, builder |
-| label | name or owner, optional version, label (yanked, disputed, impersonation), op (set, clear), reason, ref. Optional cites |
+| recheck | name, or product for a product chain, version, manifest, result (match, differ, error), job, builder |
+| label | name or owner, optional version, label (yanked, disputed, impersonation), op (set, clear), reason, ref |
 | withdraw | name, version, roles |
 | quarantine | name and version, or owner alone. reason, ref, blocks |
 | advisory | name or product, versions, ref |
@@ -216,8 +216,8 @@ Closed values and units:
 - owner is valid when manifest.ParseName accepts owner and "/x" joined. name and version are the manifest forms. product is rtly, toolchain, checker or rattleryd.
 - reason of a quarantine is secret, privacy, legal, malware, illegal or not-a-package. Any other reason is 1 to MAX_TEXT bytes.
 - ref is an https:// address of at most MAX_TEXT bytes from `a-z A-Z 0-9 . _ ~ / : - % # ? = &`.
-- manifest, checksums, heads and target are hashes. cites is 1 to 2 entry hashes. blocks is at most MAX_BLOCKS file hashes, ascending, and is empty unless the reason is privacy, legal, malware or illegal. A quarantine always has blocks, an empty list when it blocks nothing. A quarantine of a whole owner has none.
-- cosigners is reserved on key, cancel and policy, and so is the also list of a wrapper, so that the formats do not change once they are public. Version 0 does not use them: the ledger refuses an entry or a statement that has them as later. When present the format is 1 to 2 key ids, ascending and distinct.
+- manifest, checksums, heads and target are hashes. blocks is at most MAX_BLOCKS file hashes, ascending, and is empty unless the reason is privacy, legal, malware or illegal. A quarantine always has blocks, an empty list when it blocks nothing. A quarantine of a whole owner has none.
+- There are no cosigners and no cites fields, and no also list in a wrapper. Nothing reads them, and a field that is not in the table is bad_entry. A recheck names a name or a product and never both.
 - tags is 1 to MAX_LISTED login tags, each a hash, ascending and distinct. It is present for exactly the op takedown. A takedown is of class other: the quarantines that the hub logs under it are the stops.
 - of is add, recover, unhold, rule, revoke, withdraw or quarantine. from, since, and from and to of a clear are log indexes. A range holds from and not to. size of a seal is a tree size, and before is the log index of the seal before it, absent on the first seal. time, at and carried are seconds.
 - roles is output, proof or both, ascending. job is 32 lowercase hex digits. builder is 1 to 64 bytes of a-z 0-9 and the hyphen. commit is 40 or 64 lowercase hex digits. versions is 1 to MAX_LISTED manifest versions.
@@ -253,15 +253,14 @@ The wrapper is canonical JSON of at most MAX_STATEMENT bytes without a bundle. T
 | Wrapper | Fields besides format and statement |
 | --- | --- |
 | Signed by a key | key, sig |
-| Signed by several keys | key, sig, and also: 1 to 2 objects with key and sig, ascending by key |
 | Signed in CI | bundle, the Sigstore bundle in base64 |
-| Not signed | None. A cancel by login only |
+| Not signed | None. Only for what a login may ask: key add, revoke and recover, policy recover with the value key or login, and cancel |
 
-- key is a key id. sig is the base64 of a hybrid signature of 3373 bytes. The keys in also are exactly the keys in the statement's cosigners, and none of them is key. ParseStatement refuses anything else, so one key never counts as two.
+- key is a key id. sig is the base64 of a hybrid signature of 3373 bytes. ParseStatement refuses a key without a sig, a sig without a key, an also field, and an unsigned statement of any other kind.
 - Every signature is over the canonical bytes of the statement value, under the statement context of hybrid. A bundle binds the SHA-256 of the same bytes.
 - The value holds expires, format, kind, the fields of that kind which the asker decides, and pub. pub is the base64 of a public key and is present for exactly: owner with a key, key add and recover, bind add whose publisher is a key form, and recheck. For a recheck, pub is the job key and is compared with the wrapper's key. A recheck also carries toolchain, a hash, and files, an object from role name to hash. Neither is in the entry.
 - Verify checks every signature with the key table of the caller and records the role of the wrapper's key. A signature that does not verify, or a key the table does not know, is bad_statement.
-- Entry gives by as follows. A wrapper with a bundle gives the publisher string of the CI identity. An unsigned wrapper gives login: and tag. An owner statement with a key, and a recovery with fewer than 2 cosigners, give login: and tag. A login registers and recovers at once, with no cosigners, and that is the only recovery of version 0. Anything else gives the prefix of the key's role (key for an account key, operator, release, job) and the wrapper's key id.
+- Entry gives by as follows. A wrapper with a bundle gives the publisher string of the CI identity. An unsigned wrapper gives login: and tag. An owner statement with a key, and a recovery, give login: and tag. A login registers and recovers at once, with no wait, and that is the only recovery. Anything else gives the prefix of the key's role (key for an account key, operator, release, job) and the wrapper's key id.
 - evidence is the Hash of the canonical statement value inside the wrapper.
 - Entry needs now at most expires, and expires at most now plus STATEMENT_LIFE, or PUBLISH_LIFE for a publish. A carried stop is judged at its carried in place of now. Anything else is bad_statement.
 - statement.tsv holds a wrapper of each kind, the role of its key, the tag and now given to Entry, and the entry file it must give.
@@ -360,8 +359,8 @@ Path builds the path of a read file, with parts as decimal or text arguments, an
 ## The clock
 
 - Kernel reads the kernel's clock with its own state: whether it holds the clock synchronised, and its bound on the error.
-- Host wraps a time that the host supplies, such as the clock of a runtime with no kernel clock, as a reading that is synced with a bound of 0. The host gives whole seconds, so a script runtime floors its millisecond clock. newest is the Newest of the witness state, and Kernel gives 0. A checkpoint, an entry or a seal that stands more than WITNESS_SKEW ahead of the reading is time_ahead, as for any clock.
-- Now gives the time only when the kernel holds it synchronised, the bound is at most CLOCK_BOUND, and the time is not below the floor. Otherwise it gives clock_unsynced for the first two and clock_behind for the third, checked in that order. Now also gives clock_behind when the reading is more than WITNESS_SKEW below Newest, since the clock then went back.
+- Host wraps a time that the host supplies, such as the clock of a runtime with no kernel clock, as a reading that is synced with a bound of 0. The host gives whole seconds, so a script runtime floors its millisecond clock. newest is the Newest of the witness state. Kernel gives 0, and a witness sets Newest from its state on any reading before it calls Now, so the rule below holds for every witness and not for a host clock only. A checkpoint, an entry or a seal that stands more than WITNESS_SKEW ahead of the reading is time_ahead, as for any clock.
+- Now gives the time only when the kernel holds it synchronised, the bound is at most CLOCK_BOUND, and the time is not below the floor. Otherwise it gives clock_unsynced for the first two and clock_behind for the third, checked in that order. Now also gives clock_behind when the reading is more than WITNESS_SKEW below Newest, since the clock then went back. This holds for every witness, whatever clock it reads, since Witness has no flag for a host.
 - The floor is the newest time the caller itself produced: for a witness its last cosignature time, for the hub the time of the last entry it appended. An entry time or a seal's at that the caller only read never counts, since a hostile hub could set it ahead and freeze the witness. Newest is the one read time that counts, and only with the slack of WITNESS_SKEW: it comes from a cosignature that passed the time_ahead check, so it is never more than WITNESS_SKEW above a reading that was right then.
 
 WitnessState holds these fields, all zero or empty at the start. Last is the checkpoint the witness cosigned last, with its own cosignature time. Newest is the newest cosignature time of a note it accepted. Seal is the log index of the newest seal among the entries it checked, and SealSize and SealAt are that seal's size and at. Heads is the map of heads at Last.Size, from chain to length and Hash. Status is the Hash of the last status role it accepted, which the next role must name as prev.
@@ -389,7 +388,7 @@ A role's bytes are the business of trust/role. The vectors hold the fields only:
 
 Every witness case is a directory of `witness/<name>`: case.tsv with now, want, saved, size, root, saved root, required, start and until (start is the hash of the Start note, or a hyphen, and until is -1 when unset), log with one entry on each line up to size, `notes/<hex>` for each cosigned note by the hash of its bytes, and status.tsv. scan/log is the log of the scan cases, a seal and then only filler entries, and scan.tsv names the sizes.
 
-The state of Resume equals the state of a replay to the same point. A replay starts at the first entry with an empty state. Resume checks the note with VerifyCheckpoint under the witnesses of w and refuses it with that function's error, proves the seal at the given index against it, loads every chain's head from its map and takes up the status chain at the role it is given, which must name the note's size, root and heads. A note that does not extend what the witness saved is not Resume's business: a witness with no state has none to compare, and one with state calls Step.
+The state of Resume equals the state of a replay to the same point. A replay starts at the first entry with an empty state. Resume checks the note with VerifyCheckpoint under the witnesses of w and refuses it with that function's error, proves the seal at the given index against it, loads every chain's head from its map and takes up the status chain at the role it is given, which must name the note's size, root and heads. start is the hash of the start note of the hub range that the note falls in. The log alone cannot tell the opening seal of a range from an ordinary one, so Resume takes it from the caller and checks the opening against it. A note that does not extend what the witness saved is not Resume's business: a witness with no state has none to compare, and one with state calls Step.
 
 ## A new hub key
 
@@ -473,7 +472,7 @@ The rows this contract owns. constants.tsv holds the same rows, with durations i
 | MAX_RECEIPT | 77824 | Bytes of a receipt |
 | MAX_BUCKET | 16 | Chains in a bucket file of the map of heads |
 
-It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSION of manifest. The largest entry of the vectors is 1847 bytes and the largest wrapper without a bundle 16738, as sizes.tsv says, and both are below their caps.
+It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSION of manifest. The largest entry of the vectors is 1847 bytes and the largest wrapper without a bundle 7782, as sizes.tsv says, and both are below their caps.
 
 ## Must be refused and must pass
 
@@ -513,7 +512,7 @@ It uses ROLE_EVERY and ROLE_LIFE of trust, and MAX_OWNER, MAX_NAME and MAX_VERSI
 ## Decided here
 
 - A tile has width 256 and an entry bundle holds 256 entries. A proof has no length cap of its own beyond MAX_PROOF: it must be consumed exactly.
-- The entry kinds are frozen once public, so order has the op takedown with tags, and key, cancel and policy keep their reserved cosigners.
+- The entry kinds are frozen once public, so order has the op takedown with tags, and nothing is reserved: cosigners, cites and the also list are gone, since nothing reads them.
 - A takedown is of class other, and a cancel of a revoke, a withdraw or a quarantine is carried like a stop. This amends the keep class of decision 173, which has no class here.
 - A recovery needs the Role of a key from a table, so Statement has Verify and Role, and Resume takes the status role bytes.
 - A note is at most MAX_NOTE bytes, and every line and name has its own cap.

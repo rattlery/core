@@ -488,13 +488,13 @@ def largest(kind):
     top = {"format": 1, "evidence": EVID, "time": BIG}
     extra = {
         "owner": ("login:" + TAG, dict(owner=LONG_OWNER, key=A1.id)),
-        "key": ("key:" + NEWK.id, dict(owner=LONG_OWNER, op="recover", key=NEWK.id, cosigners=IDS, prev=PREV)),
+        "key": ("key:" + NEWK.id, dict(owner=LONG_OWNER, op="recover", key=NEWK.id, prev=PREV)),
         "bind": (BY["key"], dict(name=LONG_NAME, op="remove", publisher=LONG_CI, prev=PREV)),
-        "cancel": ("login:" + TAG, dict(owner=LONG_OWNER, target=PREV, of="recover", cites=HASH2, cosigners=[A2.id], prev=PREV)),
-        "policy": (BY["key"], dict(name=LONG_NAME, op="recover", value="key", cosigners=[A2.id], prev=PREV)),
+        "cancel": ("login:" + TAG, dict(owner=LONG_OWNER, target=PREV, of="recover", prev=PREV)),
+        "policy": (BY["key"], dict(name=LONG_NAME, op="recover", value="key", prev=PREV)),
         "publish": (LONG_CI, dict(name=LONG_NAME, version=LONG_VERSION, manifest=MANI, prev=PREV)),
         "recheck": (BY["job"], dict(name=LONG_NAME, version=LONG_VERSION, manifest=MANI, result="differ", job=JOBID, builder="b" * 64, prev=PREV)),
-        "label": (LONG_CI, dict(name=LONG_NAME, version=LONG_VERSION, label="impersonation", op="clear", cites=HASH2, reason=TEXT, ref=LONG_REF, prev=PREV)),
+        "label": (LONG_CI, dict(name=LONG_NAME, version=LONG_VERSION, label="impersonation", op="clear", reason=TEXT, ref=LONG_REF, prev=PREV)),
         "withdraw": (BY["key"], dict(name=LONG_NAME, version=LONG_VERSION, roles=["output", "proof"], prev=PREV)),
         "quarantine": (BY["operator"], dict(name=LONG_NAME, version=LONG_VERSION, reason=TEXT, ref=LONG_REF, blocks=[H(bytes([i])) for i in range(3)], prev=PREV)),
         "advisory": (BY["operator"], dict(name=LONG_NAME, versions=[LONG_VERSION[:-1] + str(i % 10) if i < 10 else LONG_VERSION[:-2] + str(i) for i in range(16)], ref=LONG_REF, prev=PREV)),
@@ -538,16 +538,18 @@ STATEMENTS = [
     ("key-add", "key", dict(owner="acme", op="add", key=A2.id, pub=PUB(A2)), A1, (), None, "", BY["key"]),
     ("key-revoke", "key", dict(owner="acme", op="revoke", key=A2.id, **{"from": 120}), A1, (), None, "", BY["key"]),
     ("key-recover0", "key", dict(owner="acme", op="recover", key=NEWK.id, pub=PUB(NEWK)), NEWK, (), None, TAG, BY["login"]),
-    ("key-recover1", "key", dict(owner="acme", op="recover", key=NEWK.id, pub=PUB(NEWK), cosigners=[A2.id]), NEWK, (A2,), None, TAG, BY["login"]),
-    ("key-recover2", "key", dict(owner="acme", op="recover", key=NEWK.id, pub=PUB(NEWK), cosigners=IDS), NEWK, (A2, A3), None, "", "key:" + NEWK.id),
     ("bind-add-key", "bind", dict(op="add", publisher="key:" + PUBK.id, pub=PUB(PUBK), **ACME), A1, (), None, "", BY["key"]),
     ("bind-add-ci", "bind", dict(op="add", publisher=CI_BY, **ACME), A1, (), None, "", BY["key"]),
     ("cancel-key", "cancel", dict(owner="acme", target=PREV, of="add"), A1, (), None, "", BY["key"]),
     ("cancel-login", "cancel", dict(owner="acme", target=PREV, of="recover"), None, (), None, TAG, BY["login"]),
     ("cancel-operator", "cancel", dict(owner="acme", target=PREV, of="add"), OP, (), None, "", BY["operator"]),
-    ("cancel-cosigned", "cancel", dict(owner="acme", target=PREV, of="recover", cosigners=[A2.id]), A1, (A2,), None, "", BY["key"]),
     ("policy-hold", "policy", dict(owner="acme", op="hold"), A1, (), None, "", BY["key"]),
-    ("policy-recover-key", "policy", dict(owner="acme", op="recover", value="key", cosigners=[A2.id]), A1, (A2,), None, "", BY["key"]),
+    ("policy-recover-key", "policy", dict(owner="acme", op="recover", value="key"), A1, (), None, "", BY["key"]),
+    ("policy-recover-login-key", "policy", dict(owner="acme", op="recover", value="key"), None, (), None, TAG, BY["login"]),
+    ("policy-recover-login-login", "policy", dict(owner="acme", op="recover", value="login"), None, (), None, TAG, BY["login"]),
+    ("key-add-login", "key", dict(owner="acme", op="add", key=A2.id, pub=PUB(A2)), None, (), None, TAG, BY["login"]),
+    ("key-revoke-login", "key", dict(owner="acme", op="revoke", key=A2.id, **{"from": 120}), None, (), None, TAG, BY["login"]),
+    ("key-recover-login", "key", dict(owner="acme", op="recover", key=NEWK.id, pub=PUB(NEWK)), None, (), None, TAG, BY["login"]),
     ("publish-key", "publish", dict(version="1.4.0", manifest=MANI, **ACME), PUBK, (), None, "", "key:" + PUBK.id),
     ("publish-ci", "publish", dict(version="1.4.0", manifest=MANI, **ACME), None, (), b64(b"opaque sigstore bundle bytes"), CI_BY, CI_BY),
     ("recheck", "recheck", dict(version="1.4.0", manifest=MANI, result="match", job=JOBID, builder="builder-a", pub=PUB(JOB), toolchain=H(b"toolchain"), files=FILES, **ACME), JOB, (), None, "", BY["job"]),
@@ -585,6 +587,7 @@ def build_entries():
         emit("entry/" + kind + ".json", cj(EXAMPLES[kind]))
         emit("entry/" + kind + ".largest.json", cj(largest(kind)))
     emit("entry/order-takedown.json", cj(TAKEDOWN))
+    emit("entry/recheck-product.json", cj(entry("recheck", BY["job"], product="rtly", version="1.2.0", manifest=MANI, result="match", job=JOBID, builder="builder-a", prev=PREV)))
     emit("entry/order-clear.largest.json", cj(entry("order", BY["operator"], op="clear", **{"from": BIG - 1, "to": BIG}, reason=TEXT, ref=LONG_REF) | {"time": BIG, "evidence": EVID}))
     tsv("by.tsv", "spec/log.md, section Entry: one by string of each form", ["form", "by"], [(f, BY[f]) for f in ("key", "ci", "operator", "release", "job", "login", "hub")])
     rows = []
@@ -598,7 +601,7 @@ def build_entries():
         ("other", EXAMPLES["cancel"] | dict(of="revoke")),
         ("other", EXAMPLES["cancel"] | dict(of="withdraw")),
         ("stop", EXAMPLES["policy"]),
-        ("stop", EXAMPLES["policy"] | dict(op="recover", value="key", cosigners=[A2.id])),
+        ("stop", EXAMPLES["policy"] | dict(op="recover", value="key")),
         ("other", EXAMPLES["policy"] | dict(op="recover", value="login")),
         ("other", EXAMPLES["policy"] | dict(op="unhold")),
         ("stop", EXAMPLES["label"]),
@@ -612,7 +615,7 @@ def build_entries():
         ("other", EXAMPLES["release"]),
         ("other", EXAMPLES["seal"]),
         ("other", EXAMPLES["cancel"] | dict(by="hub", of="revoke")),
-        ("other", EXAMPLES["label"] | dict(by="hub", label="disputed", op="clear", cites=HASH2)),
+        ("other", EXAMPLES["label"] | dict(by="hub", label="disputed", op="clear")),
         ("other", EXAMPLES["owner"]),
         ("other", EXAMPLES["key"]),
         ("other", EXAMPLES["publish"]),
@@ -1487,9 +1490,10 @@ def build_refusals():
         ("backslash-in-string", text(ex["label"] | dict(reason="a" + chr(92) + "b"))),
         ("quote-in-string", text(ex["label"] | dict(reason='a"b'))),
         ("cancel-no-of", text({k: v for k, v in ex["cancel"].items() if k != "of"})),
-        ("three-cosigners", text(ex["key"] | dict(op="recover", cosigners=sorted([A1.id, A2.id, A3.id])))),
-        ("two-cosigners-on-cancel", text(ex["cancel"] | dict(cosigners=IDS))),
-        ("cosigners-out-of-order", text(ex["key"] | dict(op="recover", cosigners=IDS[::-1]))),
+        ("cosigners-field", text(ex["key"] | dict(op="recover", cosigners=[A2.id]))),
+        ("cites-on-cancel", text(ex["cancel"] | dict(cites=HASH2))),
+        ("cites-on-label", text(ex["label"] | dict(cites=HASH2))),
+        ("recheck-name-and-product", text(ex["recheck"] | dict(product="rtly"))),
         ("carried-on-non-stop", text(ex["publish"] | dict(carried=NOW - 5))),
         ("takedown-no-tags", text({k: v for k, v in TAKEDOWN.items() if k != "tags"})),
         ("takedown-empty-tags", text(TAKEDOWN | dict(tags=[]))),
@@ -1521,7 +1525,6 @@ def build_refusals():
         wr.update(kw)
         return cj(wr).decode()
 
-    rec = w("key-recover2")
     keyadd = w("key-add")
     pub = w("publish-key")
     flipped = dict(keyadd)
@@ -1534,10 +1537,11 @@ def build_refusals():
     cancel = w("cancel-key")
     srows = [
         ("both-sig-and-bundle", "parse", sub(keyadd, bundle="AAAA")),
-        ("also-without-sig", "parse", sub({k: v for k, v in rec.items() if k != "sig"})),
-        ("also-out-of-order", "parse", sub(rec, also=rec["also"][::-1])),
-        ("also-is-wrapper-key", "parse", sub(rec, also=[{"key": rec["key"], "sig": rec["sig"]}] + rec["also"][1:])),
-        ("also-not-in-cosigners", "parse", sub(rec, also=[{"key": A1.id, "sig": rec["sig"]}] + rec["also"][1:])),
+        ("also-field", "parse", sub(keyadd, also=[{"key": A2.id, "sig": keyadd["sig"]}])),
+        ("sig-without-key", "parse", sub({k: v for k, v in keyadd.items() if k != "key"})),
+        ("key-without-sig", "parse", sub({k: v for k, v in keyadd.items() if k != "sig"})),
+        ("unsigned-publish", "parse", sub({k: v for k, v in w("publish-key").items() if k not in ("key", "sig")})),
+        ("unsigned-label", "parse", sub({k: v for k, v in w("label-yanked").items() if k not in ("key", "sig")})),
         ("pub-where-none", "parse", sub(cancel, statement=dict(cancel["statement"], pub=PUB(A1)))),
         ("no-pub-where-needed", "parse", sub(keyadd, statement={k: v for k, v in keyadd["statement"].items() if k != "pub"})),
         ("wrapper-over-cap", "parse", cj(w("owner")).decode()[:-1] + ',"zz":"' + "a" * C["MAX_STATEMENT"] + '"}'),
