@@ -38,6 +38,7 @@ func contexts() []string {
 		"rattlery.dev/queue-request/v1",
 		"rattlery.dev/queue-answer/v1",
 		"rattlery.dev/root/v1",
+		"rattlery.dev/release/v1",
 	}
 }
 

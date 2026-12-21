@@ -28,6 +28,7 @@ const (
 	ContextQueueRequest
 	ContextQueueAnswer
 	ContextRoot
+	ContextRelease
 )
 
 func (c Context) String() string {
@@ -46,6 +47,8 @@ func (c Context) String() string {
 		return "rattlery.dev/queue-answer/v1"
 	case ContextRoot:
 		return "rattlery.dev/root/v1"
+	case ContextRelease:
+		return "rattlery.dev/release/v1"
 	default:
 		return ""
 	}
