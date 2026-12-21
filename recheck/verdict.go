@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
+	"unicode/utf8"
 
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/manifest"
@@ -15,7 +17,8 @@ import (
 const (
 	KindVerdict = "recheck"
 
-	maxLine = 1 << 16
+	MaxLine    = canon.MaxInput
+	TimeLayout = "2006-01-02T15:04:05Z"
 
 	keyKind      = "kind"
 	keyName      = "name"
@@ -68,9 +71,12 @@ func obj(members map[string]canon.Value) canon.Value {
 }
 
 func (v *Verdict) Encode() ([]byte, error) {
-	if v.Method < 0 {
-		return nil, fmt.Errorf("%w: method", ErrVerdict)
+	err := v.validate()
+	if err != nil {
+		return nil, err
 	}
+
+	method := uint64(v.Method) //nolint:gosec // validated non-negative
 
 	items := make([]canon.Value, 0, len(v.Properties))
 	for _, prop := range v.Properties {
@@ -88,9 +94,9 @@ func (v *Verdict) Encode() ([]byte, error) {
 		keyCompiler:  str(v.CompilerHash),
 		keyToolchain: str(v.ToolchainHash),
 		"time":       str(v.Time),
-		"method":     num(uint64(v.Method)),
+		"method":     num(method),
 		"properties": {Kind: canon.Array, Items: items}, //nolint:exhaustruct_v5 // array value
-	}), maxLine)
+	}), MaxLine)
 	if err != nil {
 		return nil, fmt.Errorf("recheck: encode verdict: %w", err)
 	}
@@ -98,8 +104,55 @@ func (v *Verdict) Encode() ([]byte, error) {
 	return line, nil
 }
 
+func (v *Verdict) validate() error {
+	if v.Kind != KindVerdict || v.Method < 0 {
+		return fmt.Errorf("%w: kind or method", ErrVerdict)
+	}
+
+	_, _, nameErr := manifest.ParseName(v.Name)
+	if nameErr != nil || !manifest.ValidVersion(v.Version) {
+		return fmt.Errorf("%w: name or version", ErrVerdict)
+	}
+
+	return v.validateStamps()
+}
+
+func (v *Verdict) validateStamps() error {
+	for _, hash := range []string{v.SHA256, v.CompilerHash, v.ToolchainHash} {
+		_, hashErr := manifest.ParseHash(hash)
+		if hashErr != nil {
+			return fmt.Errorf("%w: hash %q", ErrVerdict, hash)
+		}
+	}
+
+	at, timeErr := time.Parse(TimeLayout, v.Time)
+	if timeErr != nil || at.Format(TimeLayout) != v.Time {
+		return fmt.Errorf("%w: time", ErrVerdict)
+	}
+
+	return v.validateProperties()
+}
+
+func (v *Verdict) validateProperties() error {
+	seen := make(map[string]bool, len(v.Properties))
+
+	for _, prop := range v.Properties {
+		if prop.Name == "" || seen[prop.Name] || !utf8.ValidString(prop.Name) {
+			return fmt.Errorf("%w: property name", ErrVerdict)
+		}
+
+		seen[prop.Name] = true
+	}
+
+	return nil
+}
+
 func ParseVerdict(line []byte) (Verdict, error) {
 	var verdict Verdict
+
+	if len(line) > MaxLine {
+		return Verdict{}, fmt.Errorf("%w: too long", ErrBody)
+	}
 
 	dec := json.NewDecoder(bytes.NewReader(line))
 	dec.DisallowUnknownFields()
@@ -114,19 +167,12 @@ func ParseVerdict(line []byte) (Verdict, error) {
 	}
 
 	again, err := verdict.Encode()
-	if err != nil || !bytes.Equal(again, line) {
+	if err != nil {
+		return Verdict{}, err
+	}
+
+	if !bytes.Equal(again, line) {
 		return Verdict{}, fmt.Errorf("%w: not canonical", ErrVerdict)
-	}
-
-	if verdict.Kind != KindVerdict {
-		return Verdict{}, fmt.Errorf("%w: kind", ErrVerdict)
-	}
-
-	for _, hash := range []string{verdict.SHA256, verdict.CompilerHash, verdict.ToolchainHash} {
-		_, hashErr := manifest.ParseHash(hash)
-		if hashErr != nil {
-			return Verdict{}, fmt.Errorf("%w: hash %q", ErrVerdict, hash)
-		}
 	}
 
 	return verdict, nil

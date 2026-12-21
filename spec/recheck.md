@@ -14,22 +14,60 @@ A re-check verdict must be reproducible on any machine from public code. This fi
 ```go
 package recheck
 
+const (
+    KindVerdict = "recheck"
+    MaxLine     = 1048576
+    TimeLayout  = "2006-01-02T15:04:05Z"
+)
+
 type Property struct{ Name string; Proved bool }
 type Verdict struct { Kind, Name, Version, SHA256, CompilerHash, ToolchainHash, Time string; Properties []Property; Method int }
+type Status struct{ Name, Status string }
+type Outcome string // "match" or "differs"
+
+type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
 
 func (v *Verdict) Encode() ([]byte, error)
 func ParseVerdict(line []byte) (Verdict, error)
 func Unpack(data []byte, hash, dir string) error
 func ParseReport(raw []byte) ([]Status, error)
-func Judge(claimed []claims.Property, statuses []Status) []Property
+func Judge(claimed []claims.Property, statuses []Status) ([]Property, error)
 func Compare(claimed []claims.Property, checked []Property) (Outcome, error)
 func Check(claimed []claims.Property, statuses []Status) (Outcome, []Property, error)
 func AllProved(props []Property) bool
 ```
 
-- A verdict line is the canonical JSON of the object with the members `kind`, `name`, `version`, `sha256`, `compiler_hash`, `toolchain_hash`, `time`, `method` and `properties`. Each property has `name` and `proved`. `kind` is `recheck`. The three hashes parse with `manifest.ParseHash`.
-- `ParseVerdict` takes only a line that `Encode` gives back byte for byte. It refuses unknown members, a second value, another kind and a bad hash.
-- `Unpack` runs `archive.Extract` into `dir`, which must not exist and whose parent must. It then refuses an archive that ships `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel`, `REPO.bazel` or a `*.bazelrc` at the top, which only the checker writes.
-- `ParseReport` reads the `declarations` of an antt report. A `Runner` is how a caller runs antt on a folder.
-- `Judge` gives one property for each claimed one, proved when its declaration has the status `admitted` or `accepted`.
-- `Compare` is an error when the checked names are not the claimed names. It is `differs` when a property claimed as `proved` was not proved, and `match` otherwise.
+## Verdict
+
+- A verdict line is the canonical JSON (`spec/canon.md`) of one object with the members `kind`, `name`, `version`, `sha256`, `compiler_hash`, `toolchain_hash`, `time`, `method` and `properties`, and no others. `method` is a non-negative integer. `properties` is an array of objects with the members `name` and `proved` (a boolean), in the order of the array. An empty array is allowed.
+- A line is at most `MaxLine` bytes, which is canon's input limit and holds the most the hub allows (1000 claimed properties of 200 bytes each). `Encode` and `ParseVerdict` use the same limit and refuse a longer line.
+- A verdict is well formed when all of these hold, and `Encode` and `ParseVerdict` refuse any other:
+  - `kind` is `recheck`.
+  - `name` is an owner and a name that `manifest.ParseName` accepts, and `version` is accepted by `manifest.ValidVersion`.
+  - `sha256`, `compiler_hash` and `toolchain_hash` parse with `manifest.ParseHash`.
+  - `time` is a UTC time in `TimeLayout`, which parses and formats back to the same text, so `2026-02-30T03:04:05Z` is refused.
+  - Every property name is non-empty, valid UTF-8 and appears once.
+- `ParseVerdict` accepts a line only when it is well formed and `Encode` gives the same bytes back. It refuses an unknown member, a second value, and any other spelling of the same value.
+
+## Claims and the outcome
+
+- `Judge`, `Compare` and `Check` refuse the claims with `ErrNoClaims` when there are none, `ErrClaim` when a claim has an empty name or a status other than `proved`, `assumed` or `failed` (matched exactly, case included), and `ErrDuplicate` when a name appears twice. A version that claims no property is never re-checked.
+- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and sets `proved` when the declaration of that name has the status `admitted` or `accepted`. A name that is not declared is not proved. A declaration that no claim names is ignored.
+- `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when a claim with the status `proved` is not proved in the checked list, and `match` otherwise. A claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`.
+- `Check` is `Judge` then `Compare`. `AllProved` is true when the list is non-empty and every property is proved. Only `AllProved` of the checked properties decides the tier, never the outcome.
+
+## Unpack
+
+`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). It then refuses the archive with `ErrBuildFile` when a top-level entry is named, in any case, `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ends in `.bazelrc`, since only the checker writes these. It is all or nothing: a refusal leaves nothing in the parent folder.
+
+## Report
+
+`ParseReport` reads an antt report: one JSON object with a `declarations` array, whose items are objects with a string `name` and a string `status`. Other members are ignored. These are errors (`ErrReport`):
+
+- input that is not valid UTF-8, more than one value, or a value that is not an object
+- `declarations` missing, null, repeated or not an array
+- a member whose key equals `declarations`, `name` or `status` except for case, or a repeated `name` or `status` in one item
+- a missing, null, non-string or empty `name` or `status`, or one that holds U+FFFD
+- a name that two declarations share
+
+Keys are compared exactly, after JSON escapes are decoded. An empty `declarations` array is valid. The result keeps the order of the report.

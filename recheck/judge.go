@@ -1,10 +1,17 @@
 package recheck
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
 	"github.com/rattlery/core/claims"
+)
+
+var (
+	ErrNoClaims  = errors.New("recheck: no claimed properties")
+	ErrClaim     = errors.New("recheck: bad claim")
+	ErrDuplicate = errors.New("recheck: duplicate name")
 )
 
 type Outcome string
@@ -18,16 +25,55 @@ const (
 	statusAdmitted = "admitted"
 	statusAccepted = "accepted"
 	statusProved   = "proved"
+	statusAssumed  = "assumed"
+	statusFailed   = "failed"
 )
 
-// Judge gives one property per claimed one, proved when the compiler admitted or accepted it.
-func Judge(claimed []claims.Property, statuses []Status) []Property {
-	proved := map[string]bool{}
+func validateClaims(claimed []claims.Property) error {
+	if len(claimed) == 0 {
+		return ErrNoClaims
+	}
 
-	for _, st := range statuses {
-		if st.Status == statusAdmitted || st.Status == statusAccepted {
-			proved[st.Name] = true
+	seen := make(map[string]bool, len(claimed))
+
+	for _, prop := range claimed {
+		switch prop.Status {
+		case statusProved, statusAssumed, statusFailed:
+		default:
+			return fmt.Errorf("%w: status %q of %q", ErrClaim, prop.Status, prop.Name)
 		}
+
+		if prop.Name == "" {
+			return fmt.Errorf("%w: empty name", ErrClaim)
+		}
+
+		if seen[prop.Name] {
+			return fmt.Errorf("%w: claim %q", ErrDuplicate, prop.Name)
+		}
+
+		seen[prop.Name] = true
+	}
+
+	return nil
+}
+
+// Judge gives one property per claimed one, in claim order, proved when the compiler admitted or
+// accepted it.
+func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
+	err := validateClaims(claimed)
+	if err != nil {
+		return nil, err
+	}
+
+	proved := make(map[string]bool, len(statuses))
+
+	for _, stat := range statuses {
+		_, dup := proved[stat.Name]
+		if dup {
+			return nil, fmt.Errorf("%w: declaration %q", ErrDuplicate, stat.Name)
+		}
+
+		proved[stat.Name] = stat.Status == statusAdmitted || stat.Status == statusAccepted
 	}
 
 	props := make([]Property, 0, len(claimed))
@@ -35,7 +81,7 @@ func Judge(claimed []claims.Property, statuses []Status) []Property {
 		props = append(props, Property{Name: prop.Name, Proved: proved[prop.Name]})
 	}
 
-	return props
+	return props, nil
 }
 
 func AllProved(props []Property) bool {
@@ -44,27 +90,34 @@ func AllProved(props []Property) bool {
 	})
 }
 
-// Compare is an error when the checked names are not the claimed names, Differ when a claimed
-// proved property was not proved, and Match otherwise.
+// Compare is an error when the claims or the checked names are malformed or the names differ,
+// Differ when a property claimed as proved was not proved, and Match otherwise.
 func Compare(claimed []claims.Property, checked []Property) (Outcome, error) {
-	want := make([]string, 0, len(claimed))
-	for _, prop := range claimed {
-		want = append(want, prop.Name)
+	err := validateClaims(claimed)
+	if err != nil {
+		return "", err
 	}
 
-	got := make([]string, 0, len(checked))
-	proved := map[string]bool{}
+	proved := make(map[string]bool, len(checked))
 
 	for _, prop := range checked {
-		got = append(got, prop.Name)
+		_, dup := proved[prop.Name]
+		if dup {
+			return "", fmt.Errorf("%w: checked %q", ErrDuplicate, prop.Name)
+		}
+
 		proved[prop.Name] = prop.Proved
 	}
 
-	slices.Sort(want)
-	slices.Sort(got)
-
-	if !slices.Equal(want, got) {
+	if len(proved) != len(claimed) {
 		return "", fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
+	}
+
+	for _, prop := range claimed {
+		_, ok := proved[prop.Name]
+		if !ok {
+			return "", fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
+		}
 	}
 
 	for _, prop := range claimed {
@@ -78,7 +131,10 @@ func Compare(claimed []claims.Property, checked []Property) (Outcome, error) {
 
 // Check judges the compiler's statuses against the claims and compares the result.
 func Check(claimed []claims.Property, statuses []Status) (Outcome, []Property, error) {
-	props := Judge(claimed, statuses)
+	props, err := Judge(claimed, statuses)
+	if err != nil {
+		return "", nil, err
+	}
 
 	out, err := Compare(claimed, props)
 

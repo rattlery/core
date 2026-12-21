@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	greeting = "hello"
-	admitted = "admitted"
+	greeting  = "hello"
+	buildFile = "MODULE.bazel"
+	aFile     = "a.txt"
+	admitted  = "admitted"
 )
 
 func vectors(tb testing.TB) [][2]string {
@@ -191,7 +193,7 @@ func TestUnpackRefusesEscapingPath(t *testing.T) {
 func TestUnpackRefusesWrongHash(t *testing.T) {
 	t.Parallel()
 
-	data := packageTar(t, map[string]string{"a.txt": "x"})
+	data := packageTar(t, map[string]string{aFile: "x"})
 
 	err := recheck.Unpack(data, manifest.Hash([]byte("other")), filepath.Join(t.TempDir(), "pkg"))
 	if !errors.Is(err, archive.CodeHashMismatch) {
@@ -202,7 +204,7 @@ func TestUnpackRefusesWrongHash(t *testing.T) {
 func TestUnpackRefusesBuildFiles(t *testing.T) {
 	t.Parallel()
 
-	for _, name := range []string{"MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel", "REPO.bazel", "x.bazelrc"} {
+	for _, name := range []string{buildFile, "WORKSPACE", "WORKSPACE.bazel", "REPO.bazel", "x.bazelrc"} {
 		data := packageTar(t, map[string]string{name: "x"})
 
 		err := recheck.Unpack(data, manifest.Hash(data), filepath.Join(t.TempDir(), "pkg"))

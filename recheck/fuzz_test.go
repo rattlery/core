@@ -32,11 +32,36 @@ func FuzzParseVerdict(f *testing.F) {
 	})
 }
 
+func FuzzParseReport(f *testing.F) {
+	f.Add([]byte(`{"declarations":[{"name":"p","status":"admitted"}]}`))
+	f.Add([]byte(`{"declarations":[]}`))
+	f.Add([]byte(`{"declarations":null}`))
+	f.Add([]byte(`{"declarations":[{"name":"p","status":"hole","STATUS":"admitted"}]}`))
+	f.Add([]byte(`{"declarations":[{"name":"p","status":"a"},{"name":"p","status":"b"}]}`))
+
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		got, err := recheck.ParseReport(raw)
+		if err != nil {
+			return
+		}
+
+		seen := map[string]bool{}
+
+		for _, st := range got {
+			if st.Name == "" || st.Status == "" || seen[st.Name] {
+				t.Fatalf("accepted %q as %+v", raw, got)
+			}
+
+			seen[st.Name] = true
+		}
+	})
+}
+
 const maxFuzzUnpack = 1 << 13
 
 func FuzzUnpack(f *testing.F) {
 	f.Add(packageTar(f, map[string]string{"a/b.txt": greeting}))
-	f.Add(packageTar(f, map[string]string{"MODULE.bazel": "x"}))
+	f.Add(packageTar(f, map[string]string{buildFile: "x"}))
 	f.Add(packageTar(f, map[string]string{}))
 	f.Add(escapingTar(f))
 	f.Add(make([]byte, 1024))
