@@ -27,5 +27,5 @@ A package is built only from its merged contract. The contract wins over the cod
 - Imports are the standard library, golang.org/x/mod and this module only. depguard enforces it.
 - A change to a contract changes its vectors in the same commit.
 - Signatures follow spec/hybrid.md.
-- Commit subjects start with a capital letter, imperative, no prefix. Never skip a hook.
+- Commit subjects are Conventional Commits. Never skip a hook.
 - No local paths and no private repo names in any file.
