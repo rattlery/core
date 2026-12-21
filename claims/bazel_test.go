@@ -60,6 +60,11 @@ func TestBazelPlan(t *testing.T) {
 		t.Fatalf("plan %+v", plan)
 	}
 
+	if !slices.Equal(plan.Unproved, []string{"extra"}) ||
+		!slices.Equal(plan.Axioms, []string{"Prim.Axiom.lem"}) {
+		t.Fatalf("plan %+v", plan)
+	}
+
 	for _, want := range []string{"memory safe, no undefined behaviour", "blocks_for"} {
 		if !slices.Contains(plan.Names, want) {
 			t.Errorf("missing %q in %q", want, plan.Names)
