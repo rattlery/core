@@ -162,7 +162,7 @@ A signature:
 | `by` | The `name` of a key in `keys` |
 | `what` | What it signs |
 | `algorithm` | The algorithm of the key named by `by` |
-| `context` | Only on a hybrid signature, and there required: the `String()` of one of the six named exported `Context` constants of hybrid.md, never a loop over their numbers. Format 1 accepts exactly those six, and a seventh needs a new format number. The key must be one that hybrid.md lists for that context |
+| `context` | Only on a hybrid signature, and there required: the `String()` of one of the seven named exported `Context` constants of hybrid.md, never a loop over their numbers. Format 1 accepts exactly those seven, and a eighth needs a new format number. The key must be one that hybrid.md lists for that context |
 | `check` | Who verifies the signature over what it signs before using it, by role or command, in the order they do. Free text: `Parse` applies only the text rule |
 | `reason` | Only on a classical signature, and there required |
 
@@ -276,7 +276,7 @@ Every public host name that the file measures, and who holds it. The vectors tes
    1. An item that is not an object gives `VALUE`.
    2. Unknown fields of the item, in bytewise key order (`UNKNOWN_FIELD`).
    3. Each field of the item but `context` and `reason`, in bytewise key order: absent gives `MISSING_FIELD`, a value that breaks the text rule gives `VALUE`, and then the field's own rule. `algorithm` and `exchange` outside their list give `ALGORITHM`. `by` that names no key gives `BY`. A key's `name` outside its grammar, or a hop's `check`, `config`, `from`, `held_by` or `to` outside its list, gives `VALUE`.
-   4. For a signature, `context` (`CONTEXT`): present and one of the six contexts when the algorithm is hybrid, absent when it is classical.
+   4. For a signature, `context` (`CONTEXT`): present and one of the seven contexts when the algorithm is hybrid, absent when it is classical.
    5. `reason` (`REASON`): present and a valid text on a classical entry, absent on a hybrid one.
    6. For a signature, its algorithm equals the algorithm of its key (`ALGORITHM`). For a hop (`CHECK`): its `check` allows its `exchange`, `to` is measured exactly when the check is `rtly audit --hops`, `pqtls.Config` is on a hop whose `config` is `Config`, `edge link` is on its one hop, `held_by` is the one that the hosts table or the far ends table gives `to`, `config` follows from the ends as above, and a measured hop lists the same `exchange` as an earlier measured hop with the same `to`. An earlier hop counts only when it passed this check.
    7. The item comes after the one before it in its order, with no repeat (`ORDER`). An item that is not an object, or that has a field of its order absent or refused, is not placed, and the item after it is compared with nothing.
@@ -365,7 +365,7 @@ The module's own test runs `Parse` on every file of `valid/` and `refuse/` and o
 
 The vectors test runs without the module. It reads this format by its own code and the lists from the tables of this spec, and checks every column of every golden file: each refuse file gives exactly the codes of columns 2 and 3, and each valid file gives none. It checks that `inventory.json` is canonical and complete against core's specs:
 
-- Every context in hybrid.md's table is used by a hybrid signature, and the key of each hybrid signature is one that hybrid.md lists for its context. The table holds exactly six contexts.
+- Every context in hybrid.md's table is used by a hybrid signature, and the key of each hybrid signature is one that hybrid.md lists for its context. The table holds exactly seven contexts.
 - Every key that hybrid.md names is a hybrid key of the file, and every hybrid key of the file is one that hybrid.md names. Every key signs at least one signature.
 - The hosts among the `to` fields are exactly the hosts table above, and every host name in backticks in a spec in `core/spec/` is in that table. A name in backticks counts as a host name when it ends in `.com`, `.dev`, `.net`, `.org` or `.io`.
 
