@@ -30,8 +30,12 @@ type Outcome string // "match" or "differs"
 
 type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
 
-func Command(dir string) []string
-const Program = "antt"
+func Command(pkg string) []string
+func Env(home string) []string
+const (
+    Program   = "antt"
+    MaxReport = 16 << 20
+)
 
 func (v *Verdict) Encode() ([]byte, error)
 func ParseVerdict(line []byte) (Verdict, error)
@@ -69,12 +73,13 @@ func AllProved(props []Property) bool
 
 ## Invocation
 
-`Command(dir)` is the one place that names the command which produces the report. It returns the argument vector `antt report <dir> --no-cache`: the program `antt` (`Program`, found through `PATH`), then `report`, then `dir` as one argument exactly as given, then `--no-cache`. Nothing goes through a shell and no other argument is added. Anyone who re-checks runs this and nothing else.
+`Command(pkg)` is the one place that names the command which produces the report. It returns the argument vector `antt report <pkg> --no-cache`: the program `antt` (`Program`, found through `PATH`), then `report`, then `pkg` as one argument exactly as given, then `--no-cache`. Nothing goes through a shell and no other argument is added. Anyone who re-checks runs this and nothing else.
 
-- Working directory: `dir`, the folder that `Unpack` made. `dir` is passed as an absolute path so the two spellings agree.
-- Environment: only `PATH` (to find `antt`), and the toolchain's own variables if it needs them. No variable may switch the cache back on or change the report. The checker pins the toolchain by `toolchain_hash`.
-- Exit status 0 means a report was produced. Every other exit status, a signal, a timeout or a failure to start means failure, and the verdict is not made.
-- Standard output is the report and nothing else: its whole content goes to `ParseReport`. Standard error is a log and is never parsed.
+- Layout: `Unpack` extracts the archive into a folder named `pkg` inside a work directory. The command runs with the work directory as its working directory and gets `pkg` as a relative path, so `Command("pkg")` is the argv.
+- Environment: `Env(home)` is exactly `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME=<home>` and `LANG=C`, and nothing else is inherited. `home` is a private, writable cache folder.
+- Limits: at least 1800 seconds of CPU time, 1024 open files, 256 processes and 1 GiB for each file written, and no core dumps. A re-checker may allow more, never less, since a heavy package would then fail for no reason.
+- Output: standard output is the report and nothing else, at most `MaxReport` (16777216) bytes. `ParseReport` refuses a longer input with `ErrReport`. Standard error is a log and is never parsed.
+- Exit status: antt reports failed properties and may exit non-zero, so the status alone decides nothing. A report was produced when standard output is non-empty and `ParseReport` accepts it, whatever the exit status. The check failed, and no verdict is made, when standard output is empty, when the process is killed by a signal or by the time limit, when it cannot start, or when standard output is not a valid report.
 
 ## Report
 
