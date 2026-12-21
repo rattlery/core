@@ -106,7 +106,7 @@ The fields, in bytewise key order, which is the order of the checks:
 | `keywords` | Optional, and absent means none. An array of 1 to `MAX_KEYWORDS` strings, each 1 to `MAX_KEYWORD` bytes of `a-z`, `0-9`, `-` and `_` that starts with a letter, none twice. The order is the author's. An empty array is refused, so none has one spelling. Not part of the cache key |
 | `license` | 1 to `MAX_LICENCE_IDS` identifiers, each a line of `licences.txt` compared byte for byte, so in the exact case of the SPDX list. Joined all by ` OR ` or all by ` AND `, with a single space each side. No brackets, no `WITH`. At most `MAX_LICENCE` bytes. The same identifier twice is allowed |
 | `name` | `owner/name` with one slash. Each part is `a-z`, `0-9` and hyphen, with no leading, trailing or double hyphen, and is no Windows device name. The owner is 1 to `MAX_OWNER` bytes and may start with a digit, since it is a GitHub login in lower case. The name is 1 to `MAX_NAME` bytes and starts with a letter |
-| `toolchain` | A hash: the toolchain archive the build used |
+| `toolchain` | A hash: the toolchain archive the build used. For the compiler's own package, the hash of its `antt` binary |
 | `version` | `MAJOR.MINOR.PATCH`, each without a leading zero and at most `MAX_VERSION_PART`. Optionally a hyphen and dot-separated pre-release parts of `0-9a-z`, none empty. A numeric pre-release part has no leading zero and is at most `MAX_VERSION_PART`. No build metadata. At most `MAX_VERSION` bytes |
 
 A hash is the form of `ParseHash`.
