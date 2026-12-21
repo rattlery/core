@@ -1,0 +1,29 @@
+// Copyright 2026 Rattlery contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#![targets("x86_64-linux")]
+
+#[total]
+fn hex_digit(b: u8) -> bool
+    ensures { result ≡ specs.hex_digit b }
+{
+    (b >= 48 && b <= 57) || (b >= 97 && b <= 102)
+}
+
+#[total]
+pub fn hash_form(text: &[u8]) -> bool
+    ensures { result ≡ specs.hash_form text.now }
+{
+    if text.len() != 71 {
+        return false;
+    }
+    if text[0] != 115 || text[1] != 104 || text[2] != 97 || text[3] != 50 || text[4] != 53 || text[5] != 54 || text[6] != 58 {
+        return false;
+    }
+    for &b in &text[7..] {
+        if !hex_digit(b) {
+            return false;
+        }
+    }
+    true
+}

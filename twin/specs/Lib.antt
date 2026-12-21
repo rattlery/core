@@ -1,0 +1,22 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use append-nil, append_assoc, map, reverse
+
+abbrev pub hex_digit : ℕ → Bool
+hex_digit n = (leb 48 n && leb n 57) || (leb 97 n && leb n 102)
+
+abbrev pub all_hex : List ℕ → Bool
+all_hex [] = true
+all_hex (x ∷ rest) = hex_digit x && all_hex rest
+
+abbrev pub hash_form : List ℕ → Bool
+hash_form text =
+    eqb (length text) 71
+    && eqb (get_or text 0 0) 115 && eqb (get_or text 1 0) 104 && eqb (get_or text 2 0) 97
+    && eqb (get_or text 3 0) 50 && eqb (get_or text 4 0) 53 && eqb (get_or text 5 0) 54
+    && eqb (get_or text 6 0) 58 && all_hex (drop 7 text)
