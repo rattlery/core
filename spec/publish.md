@@ -32,7 +32,7 @@ The claims hash is the sha256 of the exact claims bytes uploaded beside the arch
 ## Fields
 
 - The name passes `manifest.ParseName` and the version passes `manifest.ValidVersion`. That refuses an empty field, a new line, a carriage return, a NUL, a tab, bytes that are not UTF-8, `A/B` and `not-a-version`.
-- The archive hash is the sha256 of the archive bytes as uploaded, written as bare lower-case hex: 64 digits, no `sha256:` prefix. The claims hash is the same form.
+- The archive hash is the sha256 of the uncompressed tar, the hash that `Validate` in [archive.md](archive.md) returns, never of the gzip bytes sent over the wire. It is written as bare lower-case hex: 64 digits, no `sha256:` prefix. The claims hash is the same form.
 - Anything else gives `ErrInvalid` and no bytes.
 - The messages are UTF-8 bytes with no other framing.
 
