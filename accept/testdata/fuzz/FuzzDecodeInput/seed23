@@ -1,2 +1,0 @@
-go test fuzz v1
-[]byte("{\x22evidence\x22:\x22key\x22,\x22format\x22:1,\x22labels\x22:[],\x22licences\x22:\x22sha256:43369a1f66f70a00b35377bb138aca24d02c636b3ee1063bda748102fea0100e\x22,\x22lowest\x22:\x22signed\x22,\x22publisher\x22:\x22any\x22,\x22rechecked\x22:false,\x22refuse\x22:[]}\x0a2b\x0a{}")

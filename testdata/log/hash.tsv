@@ -1,5 +1,0 @@
-# source: spec/log.md, section Hashing: SHA-256 with the leaf and node prefixes. The node row hashes leaf 0 and leaf 1 of tree/entries.log
-# columns: name, entry, hash hex
-empty		e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
-leaf	{"at":0,"by":"hub","format":1,"heads":"sha256:6eb83c2d4c0d8f7680de90633edb6259507d2c8181c8ae852c9622060cd7d956","kind":"seal","size":0,"time":1797811200}	488d8b33c63cd34fa5fa288ebc0c5246e9a1c630f321ca19e08084ba4e4d8590
-node		9abfe8df26b158279d7d7540f3c2df87562da2c6219d0e7afbd2deff8be64d04

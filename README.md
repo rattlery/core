@@ -4,7 +4,7 @@
   core
 </h1>
 
-<p align="center">Shared formats, signatures and accept rules for Rattlery, in Rattle and Go.</p>
+<p align="center">Shared formats, signatures and trust rules for Rattlery, in Go.</p>
 
 <p align="center">
   <a href="https://github.com/rattlery/core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/core/ci.yml?branch=main&style=flat&label=CI"></a>
@@ -14,7 +14,7 @@
 
 core holds every format and rule that more than one Rattlery program must agree on. Each one has a written contract in `spec/`, golden vectors in `testdata/` and a Go package that passes them. The contract wins over the code.
 
-It covers canonical JSON, hybrid ML-DSA-65 and Ed25519 signatures, the package manifest and cache key, the archive format, the accept rule, the transparency log and offline verification. [rtly](https://github.com/rattlery/rtly) and the hub both import it, so a client and the hub cannot read a package two ways.
+It covers canonical JSON, hybrid ML-DSA-65 and Ed25519 signatures, the package manifest and cache key, the archive format, log checkpoints and proofs, witness policy, the root file, release checksums and the tier rule. [rtly](https://github.com/rattlery/rtly) and the hub both import it, so a client and the hub cannot read a package two ways.
 
 ```sh
 go get github.com/rattlery/core

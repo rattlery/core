@@ -1,9 +1,0 @@
-# source: spec/log.md, section Seal and the map of heads: VerifyChain over chain/log up to the size. A chain case reads the pages of its own directory. sealed is the index of the first seal that covers the entry, not its size. Only the newest entry with a sealed on the newest page is checked, so a wrong older sealed passes
-# columns: name, pages, size, want
-ok	chain	10	ok
-ok-at-seal	chain	9	ok
-prev-broken	chain/refuse-prev	10	bad_chain
-length-short	chain/refuse-short	10	bad_chain
-sealed-is-size	chain/refuse-sealed-size	10	bad_chain
-newest-sealed-wrong	chain/refuse-newest-sealed	10	bad_chain
-older-sealed-wrong	chain/older-sealed-wrong	10	ok

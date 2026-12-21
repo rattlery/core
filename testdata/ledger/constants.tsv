@@ -1,8 +1,0 @@
-# source: the Constants table of spec/ledger.md, the rows that ledger owns. Durations are whole seconds
-# columns: name, value
-DELAY_ADD	259200
-DELAY_REVOKE	259200
-DELAY_WITHDRAW	2592000
-DELAY_REGAIN	2592000
-LAPSE_CLAIM	7776000
-RECLAIM_WAIT	2592000
