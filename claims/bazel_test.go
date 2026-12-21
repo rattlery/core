@@ -1,0 +1,110 @@
+package claims_test
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/rattlery/core/claims"
+)
+
+const build = `load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "sha1",
+    unproved = ["extra"],
+    axioms = ["Prim.Axiom.lem"],
+)
+
+rattle_test(
+    name = "sha1_test",
+    crate = ":sha1",
+)
+`
+
+const source = `
+#[total]
+fn blocks_for(n: u64) -> u64
+    requires { n <= 10 }
+    ensures { n <= result }
+{ n }
+`
+
+func write(t *testing.T, path, text string) {
+	t.Helper()
+
+	err := os.MkdirAll(filepath.Dir(path), 0o750)
+	if err == nil {
+		err = os.WriteFile(path, []byte(text), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBazelPlan(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "BUILD.bazel"), build)
+	write(t, filepath.Join(dir, "src", "lib.rt"), source)
+
+	plan, err := claims.Bazel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if plan.Library != "sha1" || !slices.Equal(plan.Tests, []string{"sha1_test"}) {
+		t.Fatalf("plan %+v", plan)
+	}
+
+	for _, want := range []string{"memory safe, no undefined behaviour", "blocks_for"} {
+		if !slices.Contains(plan.Names, want) {
+			t.Errorf("missing %q in %q", want, plan.Names)
+		}
+	}
+}
+
+func TestBazelClaims(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "BUILD.bazel"), build)
+
+	plan, err := claims.Bazel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const hash = "sha256:309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d"
+
+	out, err := plan.Claims(dir, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := `{"rattlec":"rattle sha256:309f3cbb24224271","compiler_hash":"sha256:` +
+		`309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d","properties":[` +
+		`{"name":"memory safe, no undefined behaviour","status":"proved","covers":"sha1"}],` +
+		`"unproved_modules":["extra"],"axioms":1,"holes":0,"contract_share":0}`
+	if string(out) != want {
+		t.Errorf("out = %s", out)
+	}
+}
+
+func TestIsBazel(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "BUILD.bazel"), build)
+
+	if !claims.IsBazel(dir) {
+		t.Error("a rattle_library folder is not detected")
+	}
+
+	if claims.IsBazel(t.TempDir()) {
+		t.Error("an empty folder is detected")
+	}
+}

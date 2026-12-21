@@ -1,0 +1,158 @@
+// Package claims turns an antt report or a Bazel package into the claimed properties and their names.
+package claims
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+)
+
+const (
+	statusProved  = "proved"
+	statusAssumed = "assumed"
+	maxClaim      = 64 << 10
+)
+
+var (
+	ErrBad   = errors.New("antt gave a report the hub cannot take")
+	ErrBuild = errors.New("the Bazel build did not prove the package")
+)
+
+type Property struct {
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Says      string `json:"says,omitempty"`
+	Scope     string `json:"scope,omitempty"`
+	Covers    string `json:"covers,omitempty"`
+	Statement string `json:"statement,omitempty"`
+}
+
+//nolint:tagliatelle // the hub's claims contract is snake_case
+type Claims struct {
+	Rattlec         string     `json:"rattlec"`
+	CompilerHash    string     `json:"compiler_hash"`
+	Properties      []Property `json:"properties"`
+	UnprovedModules []string   `json:"unproved_modules"`
+	Axioms          int        `json:"axioms"`
+	Holes           int        `json:"holes"`
+	ContractShare   float64    `json:"contract_share"`
+}
+
+type declaration struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+type holes struct {
+	Declarations int `json:"declarations"`
+}
+
+type module struct {
+	Name    string `json:"name"`
+	Verdict string `json:"verdict"`
+}
+
+//nolint:tagliatelle // antt's report keys are snake_case
+type report struct {
+	Antt         any           `json:"antt"`
+	KernelBuild  any           `json:"kernel_build"`
+	Axioms       []any         `json:"axioms"`
+	Declarations []declaration `json:"declarations"`
+	Modules      []module      `json:"modules"`
+	Holes        holes         `json:"holes"`
+}
+
+func Convert(raw []byte, compilerHash string) ([]byte, error) {
+	var rep report
+
+	err := json.Unmarshal(raw, &rep)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	claims := Claims{
+		Rattlec:         version(&rep),
+		CompilerHash:    compilerHash,
+		Properties:      []Property{},
+		UnprovedModules: []string{},
+		Axioms:          len(rep.Axioms),
+		Holes:           rep.Holes.Declarations,
+		ContractShare:   0,
+	}
+
+	proved := 0
+
+	for _, decl := range rep.Declarations {
+		status := property(decl.Status)
+		if status == statusProved {
+			proved++
+		}
+
+		claims.Properties = append(
+			claims.Properties,
+			Property{
+				Name:      decl.Name,
+				Status:    status,
+				Says:      "",
+				Scope:     "",
+				Covers:    "",
+				Statement: "",
+			},
+		)
+	}
+
+	if len(rep.Declarations) > 0 {
+		claims.ContractShare = float64(proved) / float64(len(rep.Declarations))
+	}
+
+	for _, mod := range rep.Modules {
+		if mod.Verdict != "accepted" {
+			claims.UnprovedModules = append(claims.UnprovedModules, mod.Name)
+		}
+	}
+
+	return encode(&claims)
+}
+
+func version(rep *report) string {
+	parts := []string{}
+
+	if rep.Antt != nil {
+		parts = append(parts, fmt.Sprint(rep.Antt))
+	}
+
+	if rep.KernelBuild != nil {
+		parts = append(parts, "kernel "+fmt.Sprint(rep.KernelBuild))
+	}
+
+	return strings.Join(parts, " ")
+}
+
+func property(status string) string {
+	switch status {
+	case "admitted", "accepted":
+		return statusProved
+	case "axiom":
+		return statusAssumed
+	default:
+		return "failed"
+	}
+}
+
+func encode(claims *Claims) ([]byte, error) {
+	if claims.Rattlec == "" {
+		return nil, fmt.Errorf("%w: no antt version in the report", ErrBad)
+	}
+
+	out, err := json.Marshal(claims)
+	if err != nil {
+		return nil, fmt.Errorf("encode claims: %w", err)
+	}
+
+	if len(out) > maxClaim {
+		return nil, fmt.Errorf("%w: over 64 KiB", ErrBad)
+	}
+
+	return out, nil
+}
