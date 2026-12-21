@@ -76,6 +76,7 @@ func chain() []string {
 		"DEPS",
 		"DESCRIPTION",
 		"FILES",
+		"KEYWORDS",
 		"LICENSE",
 		"NAME",
 		"TOOLCHAIN",
@@ -258,7 +259,7 @@ func checkValidFile(tb testing.TB, name string) {
 	}
 
 	key, keyIsString := doc["cache_key"].(string)
-	if !keyIsString || !hashForm.MatchString(key) || len(doc) != fieldCount {
+	if !keyIsString || !hashForm.MatchString(key) || len(doc) != fieldCount+withKeywords(doc) {
 		tb.Errorf("%s: cache_key is not a hash or a field is missing", name)
 	}
 
@@ -266,6 +267,14 @@ func checkValidFile(tb testing.TB, name string) {
 	if !versionIsString || !versionOK(version) || !canonLooking(raw) {
 		tb.Errorf("%s: not canonical or its version breaks the rule", name)
 	}
+}
+
+func withKeywords(doc map[string]any) int {
+	if _, ok := doc["keywords"]; ok {
+		return 1
+	}
+
+	return 0
 }
 
 func TestValidVectors(t *testing.T) {

@@ -55,17 +55,31 @@ func write(man *Manifest) ([]byte, Code) {
 		))
 	}
 
-	out, err := canon.Encode(object(
-		canon.Member{Key: "cache_key", Value: str(man.CacheKey)},
-		canon.Member{Key: "deps", Value: array(deps)},
-		canon.Member{Key: "description", Value: str(man.Description)},
-		canon.Member{Key: "files", Value: array(files)},
-		canon.Member{Key: "format", Value: num(1)},
+	members := []canon.Member{
+		{Key: "cache_key", Value: str(man.CacheKey)},
+		{Key: "deps", Value: array(deps)},
+		{Key: "description", Value: str(man.Description)},
+		{Key: "files", Value: array(files)},
+		{Key: "format", Value: num(1)},
+	}
+
+	if len(man.Keywords) > 0 {
+		words := make([]canon.Value, 0, len(man.Keywords))
+		for _, word := range man.Keywords {
+			words = append(words, str(word))
+		}
+
+		members = append(members, canon.Member{Key: "keywords", Value: array(words)})
+	}
+
+	members = append(members,
 		canon.Member{Key: "license", Value: str(man.License)},
 		canon.Member{Key: keyName, Value: str(man.Name)},
 		canon.Member{Key: "toolchain", Value: str(man.Toolchain)},
 		canon.Member{Key: keyVersion, Value: str(man.Version)},
-	), MaxManifest)
+	)
+
+	out, err := canon.Encode(object(members...), MaxManifest)
 	if err != nil {
 		return nil, canonCode(err)
 	}

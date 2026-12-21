@@ -18,6 +18,8 @@ const (
 	maxDeps         = 256
 	maxFiles        = 3
 	maxDescription  = 200
+	maxKeywords     = 5
+	maxKeyword      = 20
 	maxFile         = 4294967296
 	maxLicenceIDs   = 4
 	maxLicence      = 128
@@ -51,6 +53,7 @@ const (
 	CodeDeps         Code = "DEPS"
 	CodeDescription  Code = "DESCRIPTION"
 	CodeFiles        Code = "FILES"
+	CodeKeywords     Code = "KEYWORDS"
 	CodeLicense      Code = "LICENSE"
 	CodeName         Code = "NAME"
 	CodeToolchain    Code = "TOOLCHAIN"
@@ -77,6 +80,7 @@ type Manifest struct {
 	Toolchain, CacheKey                 string
 	Deps                                []Dep
 	Files                               []File
+	Keywords                            []string
 }
 
 var (
@@ -103,7 +107,7 @@ func Codes() []Code {
 	return []Code{
 		CodeManifestSize, CodeNotCanonical, CodeNotObject, CodeFormat, CodeUnknownField,
 		CodeMissingField, CodeCacheKey, CodeDeps, CodeDescription, CodeFiles,
-		CodeLicense, CodeName, CodeToolchain, CodeVersion,
+		CodeKeywords, CodeLicense, CodeName, CodeToolchain, CodeVersion,
 	}
 }
 
@@ -158,6 +162,14 @@ func plainText(text string) bool {
 
 func descriptionOK(text string) bool {
 	return len(text) >= 1 && len(text) <= maxDescription && plainText(text)
+}
+
+func keywordOK(text string) bool {
+	if len(text) < 1 || len(text) > maxKeyword || text[0] < 'a' || text[0] > 'z' {
+		return false
+	}
+
+	return strings.Trim(text, alphaNum+"-_") == ""
 }
 
 func licenceOK(text string) bool {

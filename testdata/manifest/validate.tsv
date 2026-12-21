@@ -9,3 +9,7 @@ two-broken-rules	minimal	Description=;Version=1.2	-	DESCRIPTION	DESCRIPTION
 unsorted-deps-and-blank-field	minimal	Ck=;Deps=zeta/stats 1.0.0 sha256:d3ae1a1c4c5d29bb08c99fabfd4eda02a921aebeb6849803f7f1062fa5eceef9,acme/algebra 1.0.0 sha256:ddfac145f7765477015fc2e9af451250fd2a748366edf5f7d34c67d55997522a	-	DEPS	CACHE_KEY
 bad-version	minimal	Version=1.2	-	VERSION	VERSION
 empty-toolchain	minimal	Toolchain=	-	TOOLCHAIN	TOOLCHAIN
+keywords-set	minimal	Keywords=json,parser	sha256:17bfb3853294a5bf6eb7945706620c1c4beb6af46458188f5b5183e369fd4a02	-	-
+keywords-duplicate	minimal	Keywords=json,json	-	KEYWORDS	KEYWORDS
+keywords-six	minimal	Keywords=a,b,c,d,e,f	-	KEYWORDS	KEYWORDS
+keywords-upper	minimal	Keywords=Json	-	KEYWORDS	KEYWORDS

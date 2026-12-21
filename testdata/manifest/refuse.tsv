@@ -53,6 +53,7 @@ description-tab	DESCRIPTION	-	a control, spelled as canon spells it
 duplicate-key	NOT_CANONICAL	-	canon DUP_KEY
 empty	NOT_CANONICAL	-	canon EMPTY
 escaped-letter	NOT_CANONICAL	-	canon ESCAPE
+files-and-keywords	FILES	KEYWORDS	files before keywords
 files-and-license	FILES	LICENSE	files before license
 files-bad-hash-and-missing-size	FILES	MISSING_FIELD	a field is checked in key order, presence and then its rules
 files-empty	FILES	-	no file
@@ -88,6 +89,20 @@ format-true	FORMAT	-	format is not the number 1
 fraction-size	NOT_CANONICAL	FILES	canon NUMBER
 invalid-utf8	NOT_CANONICAL	DESCRIPTION	canon BAD_UTF8
 keys-out-of-order	NOT_CANONICAL	-	canon KEY_ORDER
+keywords-21-bytes	KEYWORDS	-	one byte over the length cap
+keywords-and-license	KEYWORDS	LICENSE	keywords before license
+keywords-duplicate	KEYWORDS	-	a repeated keyword
+keywords-empty-array	KEYWORDS	-	an empty array, since none is the absent field
+keywords-empty-string	KEYWORDS	-	an empty keyword
+keywords-item-number	KEYWORDS	-	an item that is not a string
+keywords-leading-digit	KEYWORDS	-	starts with a digit
+keywords-leading-hyphen	KEYWORDS	-	starts with a hyphen
+keywords-leading-underscore	KEYWORDS	-	starts with an underscore
+keywords-non-ascii	KEYWORDS	-	a byte above 0x7E
+keywords-not-array	KEYWORDS	-	a string, not an array
+keywords-six	KEYWORDS	-	one over the cap
+keywords-space	KEYWORDS	-	a space
+keywords-upper	KEYWORDS	-	a capital
 licence-129-bytes	LICENSE	-	one byte over the byte cap
 licence-and-name	LICENSE	NAME	license before name
 licence-brackets	LICENSE	-	see licence.tsv

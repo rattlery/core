@@ -1,6 +1,9 @@
 package manifest
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 func roleOK(role string) bool {
 	return role == "output" || role == "proof" || role == roleSource
@@ -76,6 +79,20 @@ func filesOK(files []File) bool {
 	return sourceLast(files)
 }
 
+func keywordsOK(words []string) bool {
+	if len(words) > maxKeywords {
+		return false
+	}
+
+	for i, word := range words {
+		if !keywordOK(word) || slices.Contains(words[:i], word) {
+			return false
+		}
+	}
+
+	return true
+}
+
 func rules(man *Manifest) Code {
 	switch {
 	case !depsOK(man.Deps, man.Name):
@@ -84,6 +101,8 @@ func rules(man *Manifest) Code {
 		return CodeDescription
 	case !filesOK(man.Files):
 		return CodeFiles
+	case !keywordsOK(man.Keywords):
+		return CodeKeywords
 	case !licenceOK(man.License):
 		return CodeLicense
 	case !nameOK(man.Name):
