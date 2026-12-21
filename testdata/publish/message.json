@@ -1,0 +1,99 @@
+{
+  "source": "Built by hand from spec/publish.md: the head line, then name, version, archive sha256 and, for form 2, claims sha256, each followed by a new line. Hashes are 64 lowercase hex digits. A second implementation must produce these bytes exactly.",
+  "cases": [
+    {
+      "name": "plain",
+      "package": "acme/widgets",
+      "version": "1.2.3",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "form1": "rattlery publish\nacme/widgets\n1.2.3\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "form1Hex": "726174746c657279207075626c6973680a61636d652f776964676574730a312e322e330a616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610a",
+      "form2": "rattlery publish 2\nacme/widgets\n1.2.3\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+      "form2Hex": "726174746c657279207075626c69736820320a61636d652f776964676574730a312e322e330a616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610a626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620a"
+    },
+    {
+      "name": "prerelease",
+      "package": "geo",
+      "version": "0.1.0-rc.1",
+      "archiveSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "claimsSha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "form1": "rattlery publish\ngeo\n0.1.0-rc.1\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n",
+      "form1Hex": "726174746c657279207075626c6973680a67656f0a302e312e302d72632e310a303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566303132333435363738396162636465660a",
+      "form2": "rattlery publish 2\ngeo\n0.1.0-rc.1\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\n",
+      "form2Hex": "726174746c657279207075626c69736820320a67656f0a302e312e302d72632e310a303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566303132333435363738396162636465660a666564636261393837363534333231306665646362613938373635343332313066656463626139383736353433323130666564636261393837363534333231300a"
+    },
+    {
+      "name": "empty-claims",
+      "package": "acme/widgets",
+      "version": "1.2.3",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "form1": "rattlery publish\nacme/widgets\n1.2.3\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "form1Hex": "726174746c657279207075626c6973680a61636d652f776964676574730a312e322e330a616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610a",
+      "form2": "rattlery publish 2\nacme/widgets\n1.2.3\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\n",
+      "form2Hex": "726174746c657279207075626c69736820320a61636d652f776964676574730a312e322e330a616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161610a653362306334343239386663316331343961666266346338393936666239323432376165343165343634396239333463613439353939316237383532623835350a"
+    }
+  ],
+  "refuse": [
+    {
+      "name": "name-newline",
+      "package": "a\nb",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "version-newline",
+      "package": "a",
+      "version": "1\n0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "empty-name",
+      "package": "",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "archive-short",
+      "package": "a",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "archive-upper",
+      "package": "a",
+      "version": "1.0.0",
+      "archiveSha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "archive-prefixed",
+      "package": "a",
+      "version": "1.0.0",
+      "archiveSha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "claims-short",
+      "package": "a",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "b"
+    }
+  ],
+  "claimsHash": [
+    {
+      "claims": "",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "claims": "{}",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    }
+  ]
+}
