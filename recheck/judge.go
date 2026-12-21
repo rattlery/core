@@ -1,0 +1,162 @@
+package recheck
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/rattlery/core/claims"
+)
+
+const (
+	MaxClaims = 1000
+	MaxName   = 200
+	MaxDepth  = 64
+)
+
+var (
+	ErrNoClaims  = errors.New("recheck: no claimed properties")
+	ErrClaim     = errors.New("recheck: bad claim")
+	ErrDuplicate = errors.New("recheck: duplicate name")
+)
+
+type Outcome string
+
+const (
+	Match  Outcome = "match"
+	Differ Outcome = "differs"
+)
+
+const (
+	statusAdmitted = "admitted"
+	statusAccepted = "accepted"
+	statusProved   = "proved"
+	statusAssumed  = "assumed"
+	statusFailed   = "failed"
+)
+
+func nameOK(name string) bool {
+	if name == "" || len(name) > MaxName || !utf8.ValidString(name) {
+		return false
+	}
+
+	return !strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f })
+}
+
+func validateClaims(claimed []claims.Property) error {
+	if len(claimed) == 0 {
+		return ErrNoClaims
+	}
+
+	if len(claimed) > MaxClaims {
+		return fmt.Errorf("%w: more than %d properties", ErrClaim, MaxClaims)
+	}
+
+	seen := make(map[string]bool, len(claimed))
+
+	for _, prop := range claimed {
+		switch prop.Status {
+		case statusProved, statusAssumed, statusFailed:
+		default:
+			return fmt.Errorf("%w: status %q of %q", ErrClaim, prop.Status, prop.Name)
+		}
+
+		if !nameOK(prop.Name) {
+			return fmt.Errorf("%w: name %q", ErrClaim, prop.Name)
+		}
+
+		if seen[prop.Name] {
+			return fmt.Errorf("%w: claim %q", ErrDuplicate, prop.Name)
+		}
+
+		seen[prop.Name] = true
+	}
+
+	return nil
+}
+
+// Judge gives one property per claimed one, in claim order, proved when the compiler admitted or
+// accepted it.
+func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
+	err := validateClaims(claimed)
+	if err != nil {
+		return nil, err
+	}
+
+	proved := make(map[string]bool, len(statuses))
+
+	for _, stat := range statuses {
+		_, dup := proved[stat.Name]
+		if dup {
+			return nil, fmt.Errorf("%w: declaration %q", ErrDuplicate, stat.Name)
+		}
+
+		proved[stat.Name] = stat.Status == statusAdmitted || stat.Status == statusAccepted
+	}
+
+	props := make([]Property, 0, len(claimed))
+	for _, prop := range claimed {
+		props = append(props, Property{Name: prop.Name, Proved: proved[prop.Name]})
+	}
+
+	return props, nil
+}
+
+func AllProved(props []Property) bool {
+	return len(props) > 0 && !slices.ContainsFunc(props, func(prop Property) bool {
+		return !prop.Proved
+	})
+}
+
+// Compare is an error when the claims or the checked names are malformed or the names differ,
+// Differ when a property claimed as proved was not proved, and Match otherwise.
+func Compare(claimed []claims.Property, checked []Property) (Outcome, error) {
+	err := validateClaims(claimed)
+	if err != nil {
+		return "", err
+	}
+
+	proved := make(map[string]bool, len(checked))
+
+	for _, prop := range checked {
+		_, dup := proved[prop.Name]
+		if dup {
+			return "", fmt.Errorf("%w: checked %q", ErrDuplicate, prop.Name)
+		}
+
+		proved[prop.Name] = prop.Proved
+	}
+
+	if len(proved) != len(claimed) {
+		return "", fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
+	}
+
+	for _, prop := range claimed {
+		_, ok := proved[prop.Name]
+		if !ok {
+			return "", fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
+		}
+	}
+
+	for _, prop := range claimed {
+		if prop.Status == statusProved && !proved[prop.Name] {
+			return Differ, nil
+		}
+	}
+
+	return Match, nil
+}
+
+// Check judges the compiler's statuses against the claims and compares the result.
+func Check(claimed []claims.Property, statuses []Status) (Outcome, []Property, error) {
+	props, err := Judge(claimed, statuses)
+	if err != nil {
+		return "", nil, err
+	}
+
+	out, err := Compare(claimed, props)
+
+	return out, props, err
+}

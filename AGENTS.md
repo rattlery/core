@@ -11,6 +11,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/manifest.md, manifest/ | The package manifest, names, versions and the cache key. Vectors in testdata/manifest. |
 | spec/archive.md, archive/ | The archive format and its safe unpacking. Vectors in testdata/archive. |
 | spec/accept.md, twin/, cmd/twindiff | The Rattle twin of the accept rules, proved, and the test that it agrees with the Go rules. Builds on Linux builders only. |
+| spec/recheck.md, recheck/ | The re-check verdict: its wire format, safe unpacking, antt report parsing and the match or differ rule. Vectors in testdata/recheck. |
 | spec/v0.md, logcheck/, witness/, rootfile/, release/, tier/ | What runs today: log checkpoints, proofs and entries, the witness policy, the root file, release checksums and the tier rule. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
 | .config/ | Lint configs, copied from the org's shared set. |

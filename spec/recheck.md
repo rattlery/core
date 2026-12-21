@@ -1,0 +1,79 @@
+# recheck
+
+| Item | Value |
+| --- | --- |
+| Owner | `core/recheck` |
+| Imports | `canon`, `manifest`, `archive`, `claims`, the standard library |
+| Golden files | `core/testdata/recheck/` |
+| Used by | the checker that re-proves new versions, and anyone who reproduces its verdict |
+
+A re-check verdict must be reproducible on any machine from public code. This file is the contract. It leaves out the queue, the network, the cache, the signing key and the sandbox.
+
+## API
+
+```go
+package recheck
+
+const (
+    KindVerdict = "recheck"
+    MaxLine     = 1048576
+    TimeLayout  = "2006-01-02T15:04:05Z"
+    MaxClaims   = 1000
+    MaxName     = 200
+    MaxDepth    = 64
+)
+
+type Property struct{ Name string; Proved bool }
+type Verdict struct { Kind, Name, Version, SHA256, CompilerHash, ToolchainHash, Time string; Properties []Property; Method int }
+type Status struct{ Name, Status string }
+type Outcome string // "match" or "differs"
+
+type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
+
+func (v *Verdict) Encode() ([]byte, error)
+func ParseVerdict(line []byte) (Verdict, error)
+func Unpack(data []byte, hash, dir string) error
+func ParseReport(raw []byte) ([]Status, error)
+func Judge(claimed []claims.Property, statuses []Status) ([]Property, error)
+func Compare(claimed []claims.Property, checked []Property) (Outcome, error)
+func Check(claimed []claims.Property, statuses []Status) (Outcome, []Property, error)
+func AllProved(props []Property) bool
+```
+
+## Verdict
+
+- A verdict line is the canonical JSON (`spec/canon.md`) of one object with the members `kind`, `name`, `version`, `sha256`, `compiler_hash`, `toolchain_hash`, `time`, `method` and `properties`, and no others. `method` is a non-negative integer. `properties` is an array of objects with the members `name` and `proved` (a boolean), in the order of the array. An empty array is allowed.
+- A line is at most `MaxLine` bytes, which is canon's input limit. `Encode` and `ParseVerdict` use the same limit and refuse a longer line. The limit always holds a verdict that is well formed: a verdict has at most `MaxClaims` properties of at most `MaxName` bytes each, and no name byte spells as more than 2 bytes, since only `"` and `\` escape and control characters are refused. So the properties take at most 1000 x (200 x 2 + 28) = 428000 bytes, and the other members take under 1000 bytes, which is far below 1048576.
+- A verdict is well formed when all of these hold, and `Encode` and `ParseVerdict` refuse any other:
+  - `kind` is `recheck`.
+  - `name` is an owner and a name that `manifest.ParseName` accepts, and `version` is accepted by `manifest.ValidVersion`.
+  - `sha256`, `compiler_hash` and `toolchain_hash` parse with `manifest.ParseHash`.
+  - `time` is exactly `YYYY-MM-DDTHH:MM:SSZ`: four digits of year from 1970 to 9999, then month, day, hour, minute and second as two digits each, a real calendar date, seconds 00 to 59, and the letter `Z`. Nothing else is accepted, so `2026-02-30T03:04:05Z`, `0000-01-01T00:00:00Z` and `1969-12-31T23:59:59Z` are refused.
+  - There are at most `MaxClaims` properties. Every property name is a valid name (below) and appears once.
+- `ParseVerdict` accepts a line only when it is well formed and `Encode` gives the same bytes back. It refuses an unknown member, a second value, and any other spelling of the same value.
+
+## Claims and the outcome
+
+- `Judge`, `Compare` and `Check` refuse the claims with `ErrNoClaims` when there are none, `ErrClaim` when a claim has an empty name or a status other than `proved`, `assumed` or `failed` (matched exactly, case included), and `ErrDuplicate` when a name appears twice. A version that claims no property is never re-checked. More than `MaxClaims` claims is `ErrClaim`.
+- A valid property name is non-empty, at most `MaxName` bytes, valid UTF-8, and holds no control character: none of U+0000 to U+001F and U+007F. A name that breaks this is `ErrClaim` for a claim and refuses the verdict.
+- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and sets `proved` when the declaration of that name has the status `admitted` or `accepted`. A name that is not declared is not proved. A declaration that no claim names is ignored.
+- `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when a claim with the status `proved` is not proved in the checked list, and `match` otherwise. A claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`.
+- `Check` is `Judge` then `Compare`. `AllProved` is true when the list is non-empty and every property is proved. Only `AllProved` of the checked properties decides the tier, never the outcome.
+
+## Unpack
+
+`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. Before it writes anything, it refuses the archive with `ErrBuildFile` when the first path part of any entry is named, in ASCII case, `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ends in `.bazelrc`, since only the checker writes these. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+
+## Report
+
+`ParseReport` reads an antt report: one JSON object with a `declarations` array, whose items are objects with a string `name` and a string `status`. Other members are ignored. These are errors (`ErrReport`):
+
+- input that is not valid UTF-8, more than one value, or a value that is not an object
+- a string anywhere in the input, in a member that is ignored too, with a `\u` escape in D800 to DFFF that is not a high surrogate (D800 to DBFF) followed at once by a `\u` escape of a low surrogate (DC00 to DFFF)
+- objects and arrays nested deeper than `MaxDepth`, counting the top-level object as depth 1
+- `declarations` missing, null, repeated or not an array
+- a member whose key equals `declarations` (at the top), or `name` or `status` (in an item), when only the ASCII letters A to Z are folded to a to z, and that is not the same text, or a repeated `name` or `status` in one item. A key that matches only through other Unicode folding, such as `ſtatus`, is another key and is ignored
+- a missing, null, non-string or empty `name` or `status`, or one that holds U+FFFD
+- a name that two declarations share
+
+Keys are compared exactly, after JSON escapes are decoded. An empty `declarations` array is valid. The result keeps the order of the report.
