@@ -1,2 +1,0 @@
-go test fuzz v1
-[]byte("rattlery.dev/lock/v1\x0apolicy signed any -\x0apkg acme/y 1.0.0 sha256:d8f333a5d06bbb04e622b2673b007c947088fc0c7a8ae2fb81f2b35d20c4bd77 key:77b2\x0apkg acme/x 1.0.0 sha256:70ac1273283ca6b99091eb3295e1ad528e9cb09c9228c707c86c174c012fec23 key:77b2\x0a")

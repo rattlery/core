@@ -1,9 +1,0 @@
-# source: spec/log.md, section Entry: one by string of each form
-# columns: form, by
-key	key:34fea820a912bf316700bc9ab3539f024e1c1cfac3ca8a3d2a292e0aac431342
-ci	ci:github:4401122/812345678:.github/workflows/release.yml@refs/tags/v*
-operator	operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03
-release	release:a2765059a23436165cd4e64b61f0eef4373650617d9f44d9c694a85b124a5cf9
-job	job:f78bf6ddd9d687fb28508c7065c4fe05b43c4b9c5485810bf332be52b29ec235
-login	login:sha256:3b167dd1c150a3a379f8e431b8b1da42d55924c8f09632b99df64cb9e12661c1
-hub	hub

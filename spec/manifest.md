@@ -5,7 +5,7 @@
 | Owner | `core/manifest` |
 | Imports | `canon`, `golang.org/x/mod/semver` for the order only |
 | Golden files | `core/testdata/manifest/` |
-| Used by | `accept`, `ledger`, `log`, the client and the hub |
+| Used by | The client and the hub |
 
 The manifest is the one thing a publisher signs about a version, so its hash must name one value and never change. This file is the whole contract: a module is built from it and the golden files, and from nothing else.
 
@@ -79,8 +79,8 @@ func (c Code) Error() string
 - `LicencesDigest` gives `Hash` of `licences.txt` as the package embeds it. Another checker compares it with the hash of its own list to prove both use the same one.
 - `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that `ValidVersion` accepts. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
-- `Skeleton` is the one definition of the look-alike skeleton, which `ledger` calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
-- `Code` and the list below are the one definition of why a manifest is refused. `accept` uses the type as `accept.Code = manifest.Code` and adds its own codes to it. A code never changes its meaning. A new code means a new format number.
+- `Skeleton` is the one definition of the look-alike skeleton, which the hub calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
+- `Code` and the list below are the one definition of why a manifest is refused. A code never changes its meaning. A new code means a new format number.
 
 ## Format 1
 
@@ -155,7 +155,7 @@ One closed list, one code for each field. The code says where, and the tool's me
 | `TOOLCHAIN` | `manifest` | A `toolchain` that is no hash |
 | `VERSION` | `manifest` | A rule of `version` |
 
-The code strings are the names above, in capitals, and each is exported as the constant in the API block. `accept` adds its own codes (accept.md) and owns them. An error of `ParseName`, `ParseHash` or `canon` is not a `Code`.
+The code strings are the names above, in capitals, and each is exported as the constant in the API block. An error of `ParseName`, `ParseHash` or `canon` is not a `Code`.
 
 ## Cache key, version 1
 

@@ -1,1 +1,0 @@
-accept signed key warn stale,yanked

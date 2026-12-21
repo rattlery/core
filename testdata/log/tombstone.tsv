@@ -1,7 +1,0 @@
-# source: spec/log.md, section Tombstone: bytes the parser must refuse
-# columns: name, bytes
-unknown-reason	{"entry":"sha256:7e379bd6caee98badeaf71f9cba839083af6cbfb321287712bef0983b84c93bd","format":1,"reason":"gone"}
-blocked-no-index	{"entry":"sha256:7e379bd6caee98badeaf71f9cba839083af6cbfb321287712bef0983b84c93bd","format":1,"reason":"blocked"}
-withdrawn-with-index	{"entry":"sha256:7e379bd6caee98badeaf71f9cba839083af6cbfb321287712bef0983b84c93bd","format":1,"index":1,"reason":"withdrawn"}
-marker-field	{"entry":"sha256:7e379bd6caee98badeaf71f9cba839083af6cbfb321287712bef0983b84c93bd","format":1,"reason":"withdrawn","tombstone":"rattlery.dev/tombstone/v1"}
-unknown-field	{"entry":"sha256:7e379bd6caee98badeaf71f9cba839083af6cbfb321287712bef0983b84c93bd","extra":1,"format":1,"reason":"withdrawn"}

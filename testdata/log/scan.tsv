@@ -1,6 +1,0 @@
-# source: spec/log.md, section The witness step: scan/log is a size 0 seal and then filler entries only. Entries after the newest seal are size minus 1
-# columns: name, function, size, want
-edge	step	4097	ok
-one-over	step	4098	seal_far
-chain-no-seal-in-reach	chain	4098	index_stale
-chain-edge	chain	4097	ok

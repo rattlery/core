@@ -57,7 +57,7 @@ func fromHexSeed(
 func contextOf(text string) (hybrid.Context, bool) {
 	index := slices.Index(contexts(), text)
 
-	return hybrid.Context(index + 1), index >= 0 //nolint:gosec // the table has six rows
+	return hybrid.Context(index + 1), index >= 0 //nolint:gosec // the table has eight rows
 }
 
 //nolint:wrapcheck // the errors under test are returned as they are

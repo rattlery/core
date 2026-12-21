@@ -1,3 +1,0 @@
-# source: spec/log.md, section Hashing: the Hash of an entry is sha256: and SHA-256 of its bytes, with no prefix byte
-# columns: entry, Hash
-{"by":"operator:023339c00924a41860fc27295cd4c6c8d402d6b28d7f11fc51066f01da500b03","evidence":"sha256:899621a74490fd22986fda5712ae8311b3118fb3e0a05fd746cd8e6e8bbf5567","format":1,"kind":"order","op":"thaw","reason":"filler","ref":"https://example.org/notice/1","time":1797811200}	sha256:adf452bb21d5db0b89e5733bedcc9481075a2ae9dba6b21faa5414ebdf745f65

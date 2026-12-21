@@ -10,15 +10,11 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/hybrid.md, hybrid/ | Composite ML-DSA-65 plus Ed25519 signatures and the signed envelope. Vectors in testdata/hybrid. |
 | spec/manifest.md, manifest/ | The package manifest, names, versions and the cache key. Vectors in testdata/manifest. |
 | spec/archive.md, archive/ | The archive format and its safe unpacking. Vectors in testdata/archive. |
-| spec/accept.md, accept/ | The accept rule: whether a version may be used. Vectors in testdata/accept. |
-| spec/read.md, verify/ | What a client reads and verifies offline: the read tree, dependency trees, releases and toolchain install evidence. Vectors in testdata/read. |
-| spec/log.md, translog/ | The transparency log: entries, statements, tiles, checkpoints, seals, the witness step and the budget. Vectors in testdata/log. |
-| spec/ledger.md, ledger/ | The ledger: the reducer of the owner and product chains, the waits, the hub's admission rules and the views. Vectors in testdata/ledger. |
+| spec/v0.md, logcheck/, witness/, rootfile/, release/, tier/ | What runs today: log checkpoints, proofs and entries, the witness policy, the root file, release checksums and the tier rule. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
-| spec/trust.md, trust/ | The chain of trust: root, roles, trust.json, the state file and the update walk. Vectors in testdata/trust. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
-A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass. The accept rule comes as its own contract, with a Rattle checker and a Go twin that must both accept.
+A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass. The files accept.md, read.md, log.md, ledger.md and trust.md are short notes saying the v1 design is not planned.
 
 ## Commands
 
@@ -30,5 +26,5 @@ A package is built only from its merged contract. The contract wins over the cod
 - Imports are the standard library, golang.org/x/mod and this module only. depguard enforces it.
 - A change to a contract changes its vectors in the same commit.
 - Signatures follow spec/hybrid.md.
-- Commit subjects are Conventional Commits. Never skip a hook.
+- Commit subjects start with a capital letter, imperative, no prefix. Never skip a hook.
 - No local paths and no private repo names in any file.

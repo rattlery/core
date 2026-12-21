@@ -1,5 +1,0 @@
-# source: spec/log.md, section The witness step: the fields of each status role since the saved tree. prev is link, none or wrong
-# columns: size, root, cosigned, heads, prev
-8	70ef34e30639e4d541ff39f1c418b6f6ce6bd3ebf7be513b7decf3d8e710e1d6	6	sha256:6eb83c2d4c0d8f7680de90633edb6259507d2c8181c8ae852c9622060cd7d956	none
-8	70ef34e30639e4d541ff39f1c418b6f6ce6bd3ebf7be513b7decf3d8e710e1d6	6	sha256:6eb83c2d4c0d8f7680de90633edb6259507d2c8181c8ae852c9622060cd7d956	link
-12	1eaeab3a5d274403a1fcd6f7e9df949fc784a12dca1bd66dfd5c972bd0f829bd	6	sha256:6eb83c2d4c0d8f7680de90633edb6259507d2c8181c8ae852c9622060cd7d956	link

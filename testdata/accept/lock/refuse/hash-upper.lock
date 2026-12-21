@@ -1,3 +1,0 @@
-rattlery.dev/lock/v1
-policy signed any -
-pkg acme/algebra 2.1.0 sha256:EE87E5502787D00E045B8463232F71EE719FB5C0672D3E91562DB6E59B9B0B4C key:77b2
