@@ -1,0 +1,66 @@
+package recheck
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/rattlery/core/claims"
+)
+
+const BazelProgram = "bazel"
+
+// UsesBazel tells a package that Bazel proves from one that antt proves.
+func UsesBazel(pkg string) bool {
+	_, err := os.Stat(filepath.Join(pkg, "antt-project.json"))
+
+	return err != nil || claims.IsBazel(pkg)
+}
+
+// BazelModule is the MODULE.bazel a checker writes at the archive root.
+func BazelModule(rattle string) []byte {
+	return fmt.Appendf(nil,
+		"module(name = \"recheck\", version = \"0.0.0\")\n\nbazel_dep(name = \"rattle\")\n"+
+			"local_path_override(module_name = \"rattle\", path = %q)\n", rattle)
+}
+
+// BazelRC is the .bazelrc a checker writes at the archive root.
+func BazelRC(repositoryCache string) []byte {
+	return []byte(
+		"build --incompatible_strict_action_env\nbuild --sandbox_default_allow_network=false\n" +
+			"build --repository_cache=" + repositoryCache + "\nbuild --repo_contents_cache=\n" +
+			"test --test_output=errors\n",
+	)
+}
+
+func BazelCommand(outputRoot, verb string, args ...string) []string {
+	return append([]string{
+		BazelProgram,
+		"--batch",
+		"--nohome_rc",
+		"--nosystem_rc",
+		"--output_user_root=" + outputRoot,
+		verb,
+	}, args...)
+}
+
+func BazelTargets(plan *claims.Plan) []string {
+	label := "//" + plan.Package + ":"
+	targets := append(make([]string, 0, 1+len(plan.Tests)), label+plan.Library)
+
+	for _, name := range plan.Tests {
+		targets = append(targets, label+name)
+	}
+
+	return targets
+}
+
+// BazelStatuses is the result of a test of the BazelTargets that passed.
+func BazelStatuses(plan *claims.Plan) []Status {
+	statuses := make([]Status, 0, len(plan.Names))
+	for _, name := range plan.Names {
+		statuses = append(statuses, Status{Name: name, Status: statusAccepted})
+	}
+
+	return statuses
+}

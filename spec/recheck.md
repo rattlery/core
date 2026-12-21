@@ -32,6 +32,12 @@ type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
 
 func Command(pkg string) []string
 func Env(home string) []string
+func UsesBazel(pkg string) bool
+func BazelModule(rattle string) []byte
+func BazelRC(repositoryCache string) []byte
+func BazelCommand(outputRoot, verb string, args ...string) []string
+func BazelTargets(plan *claims.Plan) []string
+func BazelStatuses(plan *claims.Plan) []Status
 const (
     Program   = "antt"
     MaxReport = 16 << 20
@@ -82,6 +88,29 @@ func AllProved(props []Property) bool
 - Limits: at least 1800 seconds of CPU time, 1024 open files, 256 processes and 1 GiB for each file written, and no core dumps. A re-checker may allow more, never less, since a heavy package would then fail for no reason.
 - Output: standard output is the report and nothing else, at most `MaxReport` (16777216) bytes. `ParseReport` refuses a longer input with `ErrReport`. Standard error is a log and is never parsed.
 - Exit status: antt reports failed properties and may exit non-zero, so the status alone decides nothing. A report was produced when standard output is non-empty and `ParseReport` accepts it, whatever the exit status. The check failed, and no verdict is made, when standard output is empty, when the process is killed by a signal or by the time limit, when it cannot start, or when standard output is not a valid report.
+
+## Bazel
+
+A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder has no `antt-project.json`, or its own BUILD file has a `rattle_library`. A second program reproduces the verdict with these steps, and runs nothing else.
+
+1. `claims.Library` takes the library from the claim "memory safe, no undefined behaviour": its `covers`.
+2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
+3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle and `cache` is a repository cache folder.
+4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. Any other end makes no verdict.
+
+`compiler_hash` is the SHA-256 of the `build/rattle` binary under `rattle`.
+
+`Locate` refuses with `claims.ErrRefused`, so the package gets no verdict, whenever a build could pass without the real Rattle rules proving the library:
+
+- Not exactly one folder has a `rattle_library` with that name.
+- A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
+- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved = True`, `unproved`, `unproved_tests` and `axioms`. A dependency may not set the last three.
+- A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
+- A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
+- The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
+
+The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
 
 ## Report
 

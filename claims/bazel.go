@@ -39,6 +39,7 @@ func IsBazel(dir string) bool {
 
 type Plan struct {
 	Library string
+	Package string
 	Tests   []string
 	Names   []string
 
@@ -69,6 +70,7 @@ func Bazel(dir string) (Plan, error) {
 
 	return Plan{
 		Library:  pkg.library,
+		Package:  "",
 		Tests:    pkg.tests,
 		Names:    names,
 		Unproved: pkg.unproved,
@@ -146,7 +148,7 @@ func parseTarget(text string) (target, error) {
 	}
 
 	match := provedAttr.FindStringSubmatch(libs[0])
-	if len(match) > 0 && match[1] != "True" {
+	if len(match) > 0 && match[1] != pyTrue {
 		return target{}, fmt.Errorf(
 			"%w: proved is not True, so building it proves nothing",
 			ErrBuild,
