@@ -110,12 +110,12 @@ func AllProved(props []Property) bool {
 	})
 }
 
-// Compare is an error when the claims or the checked names are malformed or the names differ,
-// Differ when a property claimed as proved was not proved, and Match otherwise.
-func Compare(claimed []claims.Property, checked []Property) (Outcome, error) {
+// Differing gives the names of the properties claimed as proved that the check did not prove, in
+// claim order. It is an error when the claims or the checked names are malformed or the names differ.
+func Differing(claimed []claims.Property, checked []Property) ([]string, error) {
 	err := validateClaims(claimed)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 
 	proved := make(map[string]bool, len(checked))
@@ -123,27 +123,44 @@ func Compare(claimed []claims.Property, checked []Property) (Outcome, error) {
 	for _, prop := range checked {
 		_, dup := proved[prop.Name]
 		if dup {
-			return "", fmt.Errorf("%w: checked %q", ErrDuplicate, prop.Name)
+			return nil, fmt.Errorf("%w: checked %q", ErrDuplicate, prop.Name)
 		}
 
 		proved[prop.Name] = prop.Proved
 	}
 
 	if len(proved) != len(claimed) {
-		return "", fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
+		return nil, fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
 	}
 
 	for _, prop := range claimed {
 		_, ok := proved[prop.Name]
 		if !ok {
-			return "", fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
+			return nil, fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
 		}
 	}
 
+	var names []string
+
 	for _, prop := range claimed {
 		if prop.Status == statusProved && !proved[prop.Name] {
-			return Differ, nil
+			names = append(names, prop.Name)
 		}
+	}
+
+	return names, nil
+}
+
+// Compare is Differ when Differing names a property, Match when it names none, and an error when
+// Differing is one.
+func Compare(claimed []claims.Property, checked []Property) (Outcome, error) {
+	names, err := Differing(claimed, checked)
+	if err != nil {
+		return "", err
+	}
+
+	if len(names) > 0 {
+		return Differ, nil
 	}
 
 	return Match, nil
