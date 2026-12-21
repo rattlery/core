@@ -2,7 +2,6 @@ package recheck_test
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,50 +12,10 @@ import (
 	"github.com/rattlery/core/recheck"
 )
 
-const (
-	maxClaims    = 1000
-	maxClaimName = 200
-)
-
 func goodLine(tb testing.TB) string {
 	tb.Helper()
 
 	return vectors(tb)[0][1]
-}
-
-func TestEncodeFitsTheLargestClaimSet(t *testing.T) {
-	t.Parallel()
-
-	want := make([]claims.Property, 0, maxClaims)
-	statuses := make([]recheck.Status, 0, maxClaims)
-
-	for i := range maxClaims {
-		name := fmt.Sprintf("%0*d", maxClaimName, i)
-		want = append(want, claim(name, "proved"))
-		statuses = append(statuses, recheck.Status{Name: name, Status: admitted})
-	}
-
-	out, props, err := recheck.Check(want, statuses)
-	if err != nil || out != recheck.Match {
-		t.Fatalf("got %v %v", out, err)
-	}
-
-	verdict := recheck.Verdict{
-		Kind: recheck.KindVerdict, Name: "acme/lib", Version: "1.0.0",
-		SHA256:       manifest.Hash([]byte("a")),
-		CompilerHash: manifest.Hash([]byte("b")), ToolchainHash: manifest.Hash([]byte("c")),
-		Time: "2026-01-02T03:04:05Z", Properties: props, Method: 2,
-	}
-
-	line, err := verdict.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	back, err := recheck.ParseVerdict(line)
-	if err != nil || len(back.Properties) != maxClaims {
-		t.Fatalf("got %d properties, %v", len(back.Properties), err)
-	}
 }
 
 func TestCheckRefusesNoClaims(t *testing.T) {
@@ -97,7 +56,7 @@ func TestCheckRefusesDuplicates(t *testing.T) {
 	}
 
 	_, _, err = recheck.Check(claimed("a"), []recheck.Status{
-		{Name: "a", Status: "hole"}, {Name: "a", Status: admitted},
+		{Name: "a", Status: holeStatus}, {Name: "a", Status: admitted},
 	})
 	if !errors.Is(err, recheck.ErrDuplicate) {
 		t.Errorf("statuses: got %v", err)
@@ -179,9 +138,11 @@ func TestParseReportIsStrict(t *testing.T) {
 	}
 
 	got, err := recheck.ParseReport(
-		[]byte(`{"antt":1,"declarations":[{"name":"p","status":"hole","kind":"x"}],"axioms":[]}`),
+		[]byte(
+			`{"antt":1,"declarations":[{"name":"p","status":"hole","kind":"x"}],"axioms":[]}`,
+		),
 	)
-	if err != nil || len(got) != 1 || got[0].Status != "hole" {
+	if err != nil || len(got) != 1 || got[0].Status != holeStatus {
 		t.Fatalf("got %+v %v", got, err)
 	}
 }

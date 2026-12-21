@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"strings"
+	"strconv"
 	"unicode/utf8"
 )
 
@@ -23,6 +23,13 @@ type Runner interface {
 }
 
 const (
+	highSurrogate = 0xd800
+	lowSurrogate  = 0xdc00
+	lastSurrogate = 0xdfff
+	escapeLen     = 6
+	escapeHead    = 2
+	hexDigits     = 4
+
 	keyDeclarations = "declarations"
 	keyStatus       = "status"
 )
@@ -34,8 +41,9 @@ func reportErr(why string) error {
 // ParseReport reads the declarations of an antt report. A key that matches only when case is
 // ignored, a repeated key and a name declared twice are errors.
 func ParseReport(raw []byte) ([]Status, error) {
-	if !utf8.Valid(raw) {
-		return nil, reportErr("not UTF-8")
+	err := scan(raw)
+	if err != nil {
+		return nil, err
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -78,7 +86,7 @@ func readReport(dec *json.Decoder) ([]Status, bool, error) {
 			decls, err = readDeclarations(dec)
 		case key == keyDeclarations:
 			err = reportErr("repeated declarations")
-		case strings.EqualFold(key, keyDeclarations):
+		case equalASCIIFold(key, keyDeclarations):
 			err = reportErr("key " + key)
 		default:
 			err = skip(dec)
@@ -167,7 +175,7 @@ func (d *declaration) field(dec *json.Decoder, key string) error {
 	case keyStatus:
 		target = &d.status
 	default:
-		if strings.EqualFold(key, keyName) || strings.EqualFold(key, keyStatus) {
+		if equalASCIIFold(key, keyName) || equalASCIIFold(key, keyStatus) {
 			return reportErr("key " + key)
 		}
 
@@ -231,4 +239,118 @@ func wellFormed(text string) bool {
 	}
 
 	return text != ""
+}
+
+func equalASCIIFold(left, right string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+
+	for i := range len(left) {
+		if lowerASCII(left[i]) != lowerASCII(right[i]) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func lowerASCII(char byte) byte {
+	if char >= 'A' && char <= 'Z' {
+		return char + 'a' - 'A'
+	}
+
+	return char
+}
+
+type scanner struct {
+	depth    int
+	inString bool
+}
+
+func (s *scanner) step(raw []byte, pos int) (int, error) {
+	char := raw[pos]
+
+	if s.inString {
+		switch char {
+		case '"':
+			s.inString = false
+		case '\\':
+			return escape(raw, pos)
+		default:
+		}
+
+		return 0, nil
+	}
+
+	switch char {
+	case '"':
+		s.inString = true
+	case '{', '[':
+		s.depth++
+		if s.depth > MaxDepth {
+			return 0, reportErr("nested too deep")
+		}
+	case '}', ']':
+		s.depth--
+	default:
+	}
+
+	return 0, nil
+}
+
+func scan(raw []byte) error {
+	if !utf8.Valid(raw) {
+		return reportErr("not UTF-8")
+	}
+
+	var state scanner
+
+	for pos := 0; pos < len(raw); pos++ {
+		skipped, err := state.step(raw, pos)
+		if err != nil {
+			return err
+		}
+
+		pos += skipped
+	}
+
+	return nil
+}
+
+func escape(raw []byte, pos int) (int, error) {
+	if pos+1 >= len(raw) || raw[pos+1] != 'u' {
+		return 1, nil
+	}
+
+	code, ok := hex4(raw, pos+escapeHead)
+
+	switch {
+	case !ok || code < highSurrogate || code > lastSurrogate:
+		return escapeLen - 1, nil
+	case code >= lowSurrogate || !lowFollows(raw, pos+escapeLen):
+		return 0, reportErr("lone surrogate")
+	}
+
+	return 2*escapeLen - 1, nil
+}
+
+func lowFollows(raw []byte, pos int) bool {
+	next, ok := hex4(raw, pos+escapeHead)
+
+	return ok && bytes.HasPrefix(raw[pos:], []byte("\\u")) &&
+		next >= lowSurrogate && next <= lastSurrogate
+}
+
+func hex4(raw []byte, start int) (int, bool) {
+	if start+hexDigits > len(raw) {
+		return 0, false
+	}
+
+	code, err := strconv.ParseUint(string(raw[start:start+hexDigits]), 16, 32)
+	if err != nil {
+		return 0, false
+	}
+
+	return int(code), true
 }

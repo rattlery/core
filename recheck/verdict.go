@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"time"
-	"unicode/utf8"
 
 	"github.com/rattlery/core/canon"
 	"github.com/rattlery/core/manifest"
@@ -19,6 +18,7 @@ const (
 
 	MaxLine    = canon.MaxInput
 	TimeLayout = "2006-01-02T15:04:05Z"
+	minYear    = 1970
 
 	keyKind      = "kind"
 	keyName      = "name"
@@ -126,7 +126,7 @@ func (v *Verdict) validateStamps() error {
 	}
 
 	at, timeErr := time.Parse(TimeLayout, v.Time)
-	if timeErr != nil || at.Format(TimeLayout) != v.Time {
+	if timeErr != nil || at.Format(TimeLayout) != v.Time || at.Year() < minYear {
 		return fmt.Errorf("%w: time", ErrVerdict)
 	}
 
@@ -134,10 +134,14 @@ func (v *Verdict) validateStamps() error {
 }
 
 func (v *Verdict) validateProperties() error {
+	if len(v.Properties) > MaxClaims {
+		return fmt.Errorf("%w: more than %d properties", ErrVerdict, MaxClaims)
+	}
+
 	seen := make(map[string]bool, len(v.Properties))
 
 	for _, prop := range v.Properties {
-		if prop.Name == "" || seen[prop.Name] || !utf8.ValidString(prop.Name) {
+		if !nameOK(prop.Name) || seen[prop.Name] {
 			return fmt.Errorf("%w: property name", ErrVerdict)
 		}
 

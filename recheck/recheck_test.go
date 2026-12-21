@@ -18,10 +18,11 @@ import (
 )
 
 const (
-	greeting  = "hello"
-	buildFile = "MODULE.bazel"
-	aFile     = "a.txt"
-	admitted  = "admitted"
+	greeting   = "hello"
+	buildFile  = "MODULE.bazel"
+	aFile      = "a.txt"
+	admitted   = "admitted"
+	holeStatus = "hole"
 )
 
 func vectors(tb testing.TB) [][2]string {

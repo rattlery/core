@@ -4,8 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/rattlery/core/claims"
+)
+
+const (
+	MaxClaims = 1000
+	MaxName   = 200
+	MaxDepth  = 64
 )
 
 var (
@@ -29,9 +37,21 @@ const (
 	statusFailed   = "failed"
 )
 
+func nameOK(name string) bool {
+	if name == "" || len(name) > MaxName || !utf8.ValidString(name) {
+		return false
+	}
+
+	return !strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f })
+}
+
 func validateClaims(claimed []claims.Property) error {
 	if len(claimed) == 0 {
 		return ErrNoClaims
+	}
+
+	if len(claimed) > MaxClaims {
+		return fmt.Errorf("%w: more than %d properties", ErrClaim, MaxClaims)
 	}
 
 	seen := make(map[string]bool, len(claimed))
@@ -43,8 +63,8 @@ func validateClaims(claimed []claims.Property) error {
 			return fmt.Errorf("%w: status %q of %q", ErrClaim, prop.Status, prop.Name)
 		}
 
-		if prop.Name == "" {
-			return fmt.Errorf("%w: empty name", ErrClaim)
+		if !nameOK(prop.Name) {
+			return fmt.Errorf("%w: name %q", ErrClaim, prop.Name)
 		}
 
 		if seen[prop.Name] {

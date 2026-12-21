@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/core/manifest"
@@ -38,6 +39,9 @@ func FuzzParseReport(f *testing.F) {
 	f.Add([]byte(`{"declarations":null}`))
 	f.Add([]byte(`{"declarations":[{"name":"p","status":"hole","STATUS":"admitted"}]}`))
 	f.Add([]byte(`{"declarations":[{"name":"p","status":"a"},{"name":"p","status":"b"}]}`))
+	f.Add([]byte(`{"declarations":[{"name":"p\ud800","status":"a"}]}`))
+	f.Add([]byte(`{"declarations":[{"name":"\ud83d\ude00","status":"a"}]}`))
+	f.Add([]byte(strings.Repeat("[", 100)))
 
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		got, err := recheck.ParseReport(raw)
