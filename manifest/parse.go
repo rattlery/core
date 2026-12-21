@@ -39,6 +39,7 @@ func Parse(data []byte) (Manifest, Code) {
 		func() Code { return readDeps(members, &man) },
 		text("description", &man.Description, descriptionOK, CodeDescription),
 		func() Code { return readFiles(members, &man) },
+		func() Code { return readKeywords(members, &man) },
 		text("license", &man.License, licenceOK, CodeLicense),
 		text(keyName, &man.Name, nameOK, CodeName),
 		text("toolchain", &man.Toolchain, hashOK, CodeToolchain),
@@ -95,7 +96,15 @@ func header(members []canon.Member) Code {
 	}
 
 	top := []string{
-		"cache_key", "deps", "description", "files", "format", "license", keyName, "toolchain",
+		"cache_key",
+		"deps",
+		"description",
+		"files",
+		"format",
+		"keywords",
+		"license",
+		keyName,
+		"toolchain",
 		keyVersion,
 	}
 
@@ -284,6 +293,35 @@ func readFiles(members []canon.Member, man *Manifest) Code {
 	}
 
 	man.Files = files
+
+	return ""
+}
+
+func readKeywords(members []canon.Member, man *Manifest) Code {
+	val := lookup(members, "keywords")
+	if val == nil {
+		return ""
+	}
+
+	if val.Kind != canon.Array {
+		return CodeKeywords
+	}
+
+	words := make([]string, 0, len(val.Items))
+
+	for _, item := range val.Items {
+		if item.Kind != canon.String {
+			return CodeKeywords
+		}
+
+		words = append(words, item.Text)
+	}
+
+	if !keywordsOK(words) || len(words) == 0 {
+		return CodeKeywords
+	}
+
+	man.Keywords = words
 
 	return ""
 }

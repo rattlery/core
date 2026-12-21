@@ -82,6 +82,65 @@ func TestDescriptionEdges(t *testing.T) {
 	}
 }
 
+func TestKeywordEdges(t *testing.T) {
+	t.Parallel()
+
+	good := [][]string{
+		nil,
+		{},
+		{"a"},
+		{"a-b_9"},
+		{"aaaaaaaaaaaaaaaaaaaa"},
+		{"a", "b", "c", "d", "e"},
+	}
+	for _, words := range good {
+		man := baseManifest(t)
+		man.Keywords = words
+
+		key, code := manifest.CacheKey(man)
+		if code != "" {
+			t.Errorf("%q: CacheKey gives %s", words, code)
+
+			continue
+		}
+
+		if key != man.CacheKey {
+			t.Errorf("%q: keywords changed the cache key", words)
+		}
+
+		raw, err := manifest.Encode(man)
+		if err != nil {
+			t.Errorf("%q: Encode gives %v", words, err)
+
+			continue
+		}
+
+		back, code := manifest.Parse(raw)
+		if code != "" || len(back.Keywords) != len(words) {
+			t.Errorf("%q: Parse gives %q, %s", words, back.Keywords, code)
+		}
+	}
+
+	bad := [][]string{
+		{""},
+		{"A"},
+		{"1a"},
+		{"-a"},
+		{"_a"},
+		{"a b"},
+		{"a.b"},
+		{"é"},
+		{"aaaaaaaaaaaaaaaaaaaaa"},
+		{"a", "a"},
+		{"a", "b", "c", "d", "e", "f"},
+	}
+	for _, words := range bad {
+		man := baseManifest(t)
+		man.Keywords = words
+		expectCode(t, fmt.Sprintf("%q", words), &man, manifest.CodeKeywords)
+	}
+}
+
 func TestSizeBounds(t *testing.T) {
 	t.Parallel()
 
@@ -157,6 +216,7 @@ func TestRuleOrder(t *testing.T) {
 		},
 		{func(m *manifest.Manifest) { m.Description = "" }, manifest.CodeDescription},
 		{func(m *manifest.Manifest) { m.Files = nil }, manifest.CodeFiles},
+		{func(m *manifest.Manifest) { m.Keywords = []string{"A"} }, manifest.CodeKeywords},
 		{func(m *manifest.Manifest) { m.License = "nope" }, manifest.CodeLicense},
 		{func(m *manifest.Manifest) { m.Name = "A/b" }, manifest.CodeName},
 		{func(m *manifest.Manifest) { m.Toolchain = "x" }, manifest.CodeToolchain},

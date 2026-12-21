@@ -194,6 +194,8 @@ func applyEdits(tb testing.TB, base *manifest.Manifest, edits string) {
 			*target = value
 		case field == "Deps":
 			base.Deps = parseDeps(value)
+		case field == "Keywords":
+			base.Keywords = strings.Split(value, ",")
 		default:
 			tb.Fatalf("unknown edit %q", edit)
 		}
@@ -296,7 +298,7 @@ func TestAPICodes(t *testing.T) {
 		manifest.CodeManifestSize, manifest.CodeNotCanonical, manifest.CodeNotObject,
 		manifest.CodeFormat, manifest.CodeUnknownField, manifest.CodeMissingField,
 		manifest.CodeCacheKey, manifest.CodeDeps, manifest.CodeDescription,
-		manifest.CodeFiles, manifest.CodeLicense, manifest.CodeName,
+		manifest.CodeFiles, manifest.CodeKeywords, manifest.CodeLicense, manifest.CodeName,
 		manifest.CodeToolchain, manifest.CodeVersion,
 	}
 

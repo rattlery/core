@@ -27,6 +27,7 @@ const (
     CodeDeps         Code = "DEPS"
     CodeDescription  Code = "DESCRIPTION"
     CodeFiles        Code = "FILES"
+    CodeKeywords     Code = "KEYWORDS"
     CodeLicense      Code = "LICENSE"
     CodeName         Code = "NAME"
     CodeToolchain    Code = "TOOLCHAIN"
@@ -45,6 +46,7 @@ type Manifest struct {
     Toolchain, CacheKey                 string
     Deps                                []Dep
     Files                               []File
+    Keywords                            []string
 }
 
 const MaxManifest = 65536
@@ -67,20 +69,20 @@ func Skeleton(owner string) string
 func (c Code) Error() string
 ```
 
-- `MaxManifest` is `MAX_MANIFEST`, and `Codes` returns a fresh slice of the 14 codes of the table below, in that order.
+- `MaxManifest` is `MAX_MANIFEST`, and `Codes` returns a fresh slice of the 15 codes of the table below, in that order.
 - `Parse` passes `MAX_MANIFEST` to `canon.Parse` itself, since it takes no cap. On success the code is empty. On failure the manifest is the zero value and the code is the first failure of the order below. `Files` and `Deps` keep the order of the manifest.
 - `Hash` gives `sha256:` and the 64 lower-case hex digits of the SHA-256 of the bytes. The hash of a manifest is `Hash` of its exact bytes. `FormatHash` writes a SHA-256 digest in that form, and `Hash` is `FormatHash` of the digest of the bytes.
 - `ParseHash` is the one definition of the hash form for every format: `sha256:` and 64 digits of `0-9a-f`, with nothing before or after, not even a line feed. An upper-case digit is refused. It returns the 32 bytes, or an error.
 - `Validate` is for a manifest built in code, such as the client's before it signs. It applies the rules of steps 4 and 5 below to the struct, in the same order, and gives the first failure. An empty `Deps` is the empty array, and any other empty value breaks the rule of its field. A manifest that `Parse` returns gives the empty code. After them it gives `MANIFEST_SIZE` when `Encode` would write more than `MAX_MANIFEST` bytes, measured with `cache_key` holding the derived key. So `Encode` and `CacheKey` never give bytes or a key for a manifest that `Parse` would refuse. A plain Go test covers this with 256 dependencies of the longest names and versions, since a vector line would be about 30 KB.
 - `CacheKey` gives the key of the section below from the toolchain hash, the hash of the first file with role `source` (the source hash of the upload, as `archive.SourceHash` gives it), and the dependencies in the order of `Deps`. It ignores `m.CacheKey`. When `m` breaks a rule of step 4 other than the one on `cache_key`, or the size rule of `Validate`, it gives the empty string and the code `Validate` gives for that rule, so a key never exists for a manifest that cannot be published.
-- `Encode` runs `Validate` and, on any code, returns no bytes and that code as the error. Otherwise it writes the one canonical spelling through `canon`: all nine fields, `format` 1, an empty or nil `Deps` as `[]`, keys in bytewise order. `Parse(Encode(m))` gives `m` back, with a nil `Deps` read back as empty, and `Encode(Parse(data))` gives `data` again for every manifest that `Parse` accepts. `Encode` is the only way `rtly` writes manifest bytes. `Code.Error` is the code text, and `Encode` never returns the empty code as an error.
+- `Encode` runs `Validate` and, on any code, returns no bytes and that code as the error. Otherwise it writes the one canonical spelling through `canon`: all fields but an empty `keywords`, which is left out, `format` 1, an empty or nil `Deps` as `[]`, keys in bytewise order. `Parse(Encode(m))` gives `m` back, with a nil `Deps` read back as empty, and `Encode(Parse(data))` gives `data` again for every manifest that `Parse` accepts. `Encode` is the only way `rtly` writes manifest bytes. `Code.Error` is the code text, and `Encode` never returns the empty code as an error.
 - `Validate` and `CacheKey` give the first failing rule in the order of step 4, the same one `Parse` gives for the same field values. `CacheKey` gives the empty string and the code of the first such rule, never one for `cache_key` itself, so `Validate` and `CacheKey` may differ: a manifest with an empty `CacheKey` and unsorted `Deps` gives `CACHE_KEY` from `Validate` and `DEPS` from `CacheKey`.
 - `ValidVersion` reports whether a text obeys the rule of `version`. It is the one definition of that rule for every format, so no other package copies it.
 - `LicencesDigest` gives `Hash` of `licences.txt` as the package embeds it. Another checker compares it with the hash of its own list to prove both use the same one.
 - `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that `ValidVersion` accepts. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
 - `Skeleton` is the one definition of the look-alike skeleton, which the hub calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
-- `Code` and the list below are the one definition of why a manifest is refused. A code never changes its meaning. A new code means a new format number.
+- `Code` and the list below are the one definition of why a manifest is refused. A code never changes its meaning. A new code comes only with a new field.
 
 ## Format 1
 
@@ -101,6 +103,7 @@ The fields, in bytewise key order, which is the order of the checks:
 | `description` | A string of 1 to `MAX_DESCRIPTION` bytes |
 | `files` | An array of 1 to 3 objects with the fields `hash`, `role` and `size`. `hash` is a hash. `role` is `output`, `proof` or `source`. `size` is a whole number from 1 to `MAX_FILE`. Ascending by role bytewise, each role once. `source` is required |
 | `format` | The number 1 |
+| `keywords` | Optional, and absent means none. An array of 1 to `MAX_KEYWORDS` strings, each 1 to `MAX_KEYWORD` bytes of `a-z`, `0-9`, `-` and `_` that starts with a letter, none twice. The order is the author's. An empty array is refused, so none has one spelling. Not part of the cache key |
 | `license` | 1 to `MAX_LICENCE_IDS` identifiers, each a line of `licences.txt` compared byte for byte, so in the exact case of the SPDX list. Joined all by ` OR ` or all by ` AND `, with a single space each side. No brackets, no `WITH`. At most `MAX_LICENCE` bytes. The same identifier twice is allowed |
 | `name` | `owner/name` with one slash. Each part is `a-z`, `0-9` and hyphen, with no leading, trailing or double hyphen, and is no Windows device name. The owner is 1 to `MAX_OWNER` bytes and may start with a digit, since it is a GitHub login in lower case. The name is 1 to `MAX_NAME` bytes and starts with a letter |
 | `toolchain` | A hash: the toolchain archive the build used |
@@ -127,7 +130,7 @@ The order is semver 2.0.0 section 11 for versions without build metadata: the th
 1. `canon.Parse` with the cap `MAX_MANIFEST`. Its first code by byte offset decides: `TOO_LARGE` gives `MANIFEST_SIZE`, and every other canon code gives `NOT_CANONICAL`. A tool that wants to say more shows the canon code and offset beside it.
 2. The top-level value is an object (`NOT_OBJECT`). Then `format`: absent gives `MISSING_FIELD`, and anything but the number 1 gives `FORMAT`.
 3. Unknown fields of the top-level object, in bytewise key order. The first one gives `UNKNOWN_FIELD`. Unknown fields of an item belong to step 4.
-4. Each known field except `format`, in bytewise key order: present (`MISSING_FIELD`), then its type and its rules, which all give the field's code.
+4. Each known field except `format`, in bytewise key order: present (`MISSING_FIELD`, except `keywords`, which may be absent), then its type and its rules, which all give the field's code.
    - In `deps` and `files` the count limit comes first, then the items in order. A value that is not an array, or an item that is not an object, gives the field's code.
    - For each item, unknown fields come first (`UNKNOWN_FIELD`). Then each known field of the item in bytewise key order: present (`MISSING_FIELD`), then its rules (the field's code, `DEPS` or `FILES`). Then the item against the one before it: order and repeats, and for `deps` the manifest's own name.
    - After the last file, a missing `source` gives `FILES`.
@@ -150,6 +153,7 @@ One closed list, one code for each field. The code says where, and the tool's me
 | `DEPS` | `manifest` | A rule of `deps` or of one of its items |
 | `DESCRIPTION` | `manifest` | A rule of `description` |
 | `FILES` | `manifest` | A rule of `files` or of one of its items |
+| `KEYWORDS` | `manifest` | A rule of `keywords` |
 | `LICENSE` | `manifest` | A rule of `license` |
 | `NAME` | `manifest` | A rule of `name` |
 | `TOOLCHAIN` | `manifest` | A `toolchain` that is no hash |
@@ -181,6 +185,8 @@ These are the same here and in `constants.tsv`.
 | `MAX_MANIFEST` | 65536 |
 | `MAX_DEPS` | 256 |
 | `MAX_DESCRIPTION` | 200 |
+| `MAX_KEYWORDS` | 5 |
+| `MAX_KEYWORD` | 20 |
 | `MAX_FILE` | 4294967296 |
 | `MAX_LICENCE_IDS` | 4 |
 | `MAX_LICENCE` | 128 |
@@ -207,4 +213,4 @@ All are in `testdata/manifest/`. Each `.tsv` starts with a `# source:` line that
 | `hash.tsv` | `hash` lines: the input in hex (`-` for empty), the text `Hash` gives, a note. `parse` lines: a text, `ok` or `refuse` by `ParseHash`, a note |
 | `constants.tsv` | The constants above |
 
-`refuse.tsv` holds one input for each code, and at least one input that breaks two rules for each neighbouring pair of this chain, with the later rule in the third column: the size cap, canon, `FORMAT`, `UNKNOWN_FIELD`, the `cache_key` shape, `deps`, `description`, `files`, `license`, `name`, `toolchain`, `version`, and the derived `cache_key`. `NOT_OBJECT` has no pair, since an input that is no object has no fields to break.
+`refuse.tsv` holds one input for each code, and at least one input that breaks two rules for each neighbouring pair of this chain, with the later rule in the third column: the size cap, canon, `FORMAT`, `UNKNOWN_FIELD`, the `cache_key` shape, `deps`, `description`, `files`, `keywords`, `license`, `name`, `toolchain`, `version`, and the derived `cache_key`. `NOT_OBJECT` has no pair, since an input that is no object has no fields to break.
