@@ -1,5 +1,5 @@
 {
-  "source": "Built by hand from spec/publish.md: the head line, then name, version, archive sha256 and, for form 2, claims sha256, each followed by a new line. Hashes are 64 lowercase hex digits. A second implementation must produce these bytes exactly.",
+  "source": "Built by hand from spec/publish.md. Hashes are bare lowercase hex. A second implementation must produce these bytes exactly and refuse every refuse case.",
   "cases": [
     {
       "name": "plain",
@@ -14,14 +14,14 @@
     },
     {
       "name": "prerelease",
-      "package": "geo",
+      "package": "acme/geo",
       "version": "0.1.0-rc.1",
       "archiveSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       "claimsSha256": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
-      "form1": "rattlery publish\ngeo\n0.1.0-rc.1\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n",
-      "form1Hex": "726174746c657279207075626c6973680a67656f0a302e312e302d72632e310a303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566303132333435363738396162636465660a",
-      "form2": "rattlery publish 2\ngeo\n0.1.0-rc.1\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\n",
-      "form2Hex": "726174746c657279207075626c69736820320a67656f0a302e312e302d72632e310a303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566303132333435363738396162636465660a666564636261393837363534333231306665646362613938373635343332313066656463626139383736353433323130666564636261393837363534333231300a"
+      "form1": "rattlery publish\nacme/geo\n0.1.0-rc.1\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n",
+      "form1Hex": "726174746c657279207075626c6973680a61636d652f67656f0a302e312e302d72632e310a303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566303132333435363738396162636465660a",
+      "form2": "rattlery publish 2\nacme/geo\n0.1.0-rc.1\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\nfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210\n",
+      "form2Hex": "726174746c657279207075626c69736820320a61636d652f67656f0a302e312e302d72632e310a303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566303132333435363738396162636465660a666564636261393837363534333231306665646362613938373635343332313066656463626139383736353433323130666564636261393837363534333231300a"
     },
     {
       "name": "empty-claims",
@@ -38,15 +38,51 @@
   "refuse": [
     {
       "name": "name-newline",
-      "package": "a\nb",
+      "package": "acme/a\nb",
       "version": "1.0.0",
       "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     {
-      "name": "version-newline",
-      "package": "a",
-      "version": "1\n0",
+      "name": "name-carriage-return",
+      "package": "acme/a\rb",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "name-nul",
+      "package": "acme/a\u0000b",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "name-tab",
+      "package": "acme/a\tb",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "name-invalid-utf8",
+      "package": "acme/a",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "packageHex": "61636d652f61ff"
+    },
+    {
+      "name": "name-uppercase",
+      "package": "A/B",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "name-no-owner",
+      "package": "geo",
+      "version": "1.0.0",
       "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
@@ -58,42 +94,127 @@
       "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     {
+      "name": "version-newline",
+      "package": "acme/a",
+      "version": "1\n0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "version-carriage-return",
+      "package": "acme/a",
+      "version": "1.0.0\r",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "version-not-a-version",
+      "package": "acme/a",
+      "version": "not-a-version",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "empty-version",
+      "package": "acme/a",
+      "version": "",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
       "name": "archive-short",
-      "package": "a",
+      "package": "acme/a",
       "version": "1.0.0",
       "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     {
       "name": "archive-upper",
-      "package": "a",
+      "package": "acme/a",
       "version": "1.0.0",
       "archiveSha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
       "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     {
       "name": "archive-prefixed",
-      "package": "a",
+      "package": "acme/a",
       "version": "1.0.0",
       "archiveSha256": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     },
     {
       "name": "claims-short",
-      "package": "a",
+      "package": "acme/a",
       "version": "1.0.0",
       "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "claimsSha256": "b"
+      "claimsSha256": "b",
+      "forms": [
+        2
+      ]
+    },
+    {
+      "name": "claims-upper",
+      "package": "acme/a",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+      "forms": [
+        2
+      ]
+    },
+    {
+      "name": "claims-prefixed",
+      "package": "acme/a",
+      "version": "1.0.0",
+      "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "claimsSha256": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "forms": [
+        2
+      ]
     }
   ],
   "claimsHash": [
     {
-      "claims": "",
+      "name": "empty",
+      "claimsHex": "",
       "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
     },
     {
-      "claims": "{}",
+      "name": "plain",
+      "claimsHex": "7b7d",
       "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    },
+    {
+      "name": "trailing-newline",
+      "claimsHex": "7b7d0a",
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+    },
+    {
+      "name": "crlf",
+      "claimsHex": "7b0d0a7d",
+      "sha256": "bac6a76645c48064f198e711301492ace386110831d381f33ba68a3db6847bd4",
+      "differsFrom": "lf"
+    },
+    {
+      "name": "lf",
+      "claimsHex": "7b0a7d",
+      "sha256": "8eb95bcbc154530931e15fc418c8b1fe991095671409552099ea1aa596999ede"
+    },
+    {
+      "name": "bom",
+      "claimsHex": "efbbbf7b7d",
+      "sha256": "aa25e978046d680ef8740d837e6de5bc1e2a2dc6089dbda1012544b538d53f65",
+      "differsFrom": "plain"
     }
-  ]
+  ],
+  "signature": {
+    "note": "The ML-DSA half of a signature may be hedged, so the signature bytes are not reproducible. The vector is one signature that must verify under the key made from the seed, with hybrid.ContextStatement. It must fail under form 1 of the same fields and under a changed claims hash.",
+    "seedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "publicKeyHex": "48683d91978e31eb3dddb8b0473482d2b88a5f625949fd8f58a561e696bd4c27d05b38dbb2edf01e664efd81be1ea893688ce68aa2d51c5958f8bbc6eb4e89ee67d2c0320954d57212cac7229ff1d6eaf03928bd51511f8d88d847736c7de2730d5978e5410713160978867711bf5539a0bfc4c350c2be572baf0ee2e2fb16ccfea08028d99ac49aebb75937ddce111cdab62fff3cea8ba2233d1e56fbc5c5a1e726de63fadd2af016b119177fa3d971a2d9277173fce55b67745af0b7c21d597dbeb93e6a32f341c49a5a8be9e825088d1f2aa45155d6c8ae15367e4eb003b8fdf7851071949739f9fff09023eaf45104d2a84a45906eed4671a44dc28d27987bb55df69e9e8561f61a80a72699503865fed9b7ee72a8e17a19c408144f4b29afef7031c3a6d8571610b42c9f421245a88f197e16812b031159b65b9687e5b3e934c5225ae98a79ba73d2b399d73510effad19e53b8450f0ba8fce1012fd98d260a74aaaa13fae249a006b1c34f5ba0b882f26378222fb36f2283c243f0ffeb5f1bb414a0a70d55e3d40a56b6cbc88ae1f03b7b2882d98deea28e145c9dedfd8eaf1cef2ed94a8b050f8964f46d1ea0d0c2a43e0dda6182adbf4f6ed175b6742257859bf22f3a417ecf1f9d89317b5e539d587af16b9e1313e04514ffa64ba8b3ff2b8321f8811cb3fb022c8f644e70a4b80a2fbfee604abb7379091ea8e6c5c74dfc0283666b40c0793870028204a136bf5da9568eb798d349038bdb0c11e03445e7847cb5069c75cf28ac601c7799d958210ddbcb226e51afef9f1de47b073873d6d3f97456bede085082e74a298b2cd48f4b3093155f366c8fa601c6af858dfa32c08491b2a29887f90335949a5d6edaa679882a3a95d6bf6d970a221f4b9d3d8cbf384af81aac95e2b3294e04789ac83727a5dc04559f96af41d8a053516feeeebc52746eb6ab2819e09108710d835f011fa63065872ad334d5cdffb2b2310507e92fc993ae317da97f4f309cdaf0f67ed99d90215576083849f953b246d7fedb3fdb67679850a5ad404e64147fb7cf4f6aeddd05afb4b834968d1fe88014960dce5d942236526e12a478d69e5fbe6970310b308c06845018cfc7b2ab430a13a6b1ac7bb02cccbb3d911ac2f11068613fbe029bfdce02cf5cd38950ed72c83944edfbc75615af87f864c051f3c55456c5412863a40c06d1dab562bdff0571b8d3c3917bbd300880bba5e998239b95fa91b7d6416d4f398b3adbcd30983ed3592b4d9ef7d4236fd00f50d98aa53a235ac4172720f77d96172672980cfe8ff7a5a702783edc2ba31b2259015a112fc7f468a9c2f9464039002d30ef678b4cb798bc116216bf7a9a7c18ba03b7b58fd07515d3115049d3614be7a07e744300750df1d2c58753389059eafc3d785ccdd31c07648bedc03a5c3b8ad46d064d59c13d57374729fc4e295362e2a5191204530428bc1522afa28ff5fe1655e304ca5bc8c27ad0e0c6a39dd4df28956c14b38cc93682cefe402bbd5e82d29c464e44eb5d37b48fc568dfe0cc6e8e16baea05e5135590f19294e73e8367b0216dbb815030b9de55913f08039c42351c59e5515dd5af8e089a15e625e8f6dee639386c46497d7a263288774de581a7de9629b41b4424141f978fb8331208efdec3c6e0de39bc57063f3dcd6c470373c08891ea29cbc7cc6d6483b8889083ace86aa7b51b1c2cfe6e2ad18d97ce36fbc56ea42fae97e6a7ac114864478c366df1ebb1e7b11a9098504fd5975bdf1f49dc70002b63c1739a9d263fbad4073f6a9f6c2b8af4b4c332a103a0cffa5deeb2d062ca3c215fd360026be7c5164f4a4424ef74948804d66f46487732c8202c795478647b4ea71d627c086024cca354a41f0877b38f19b3774ad2095c8da53b069e21c76ae2d2007e16719ed40080d334f7da52e9f5a5990439caf083a95b833f02ad10a08c1a6d0f260c007285bd4a2f47703a5aef465287d253b18ac22514316210ff566814b10f87a293d6f199d3c3959990d0c1268b4f50d5f9fcefbbf237bd0c28b80182d6659741f14f10bfbb21bba12ab620aa2396f56c0686b4ea9017990224216b2fe8ad76c4a9148eef9a86a3635a6aa77bc1dcfb6fba59a77dfda9b7530dc0ca8648c8d973738e01bab8f08b4905e84aa4641bd602410cd97520265f2f231f2b35e15eb2fa04d2bd94d5a77abaf1e0e161010a990087f5b46ea988b2bc0512fda0fa923dadd6c45c5301d09483673265b5ab2e10f4ba520f6bbad564a5c3d5e27bdb080f7d20e13296a3181954c39c649c943ebe17df5c1f7aae0a8fe126c477585a5d4d648a0d008b6af5e8cd31be69a9296d4f3fd25ed86f221e4b93f65f5929967533624b9235750c30707550b58536d109a7131c5a5bbe4a5715567c12534aec7660761eebb9fae2891c774589b80e566ad557ddef7367196b7227ea9870ef09ddfec79d6b9319a6879b5205d76bf7aba5acf33afb59d17fc54e68383d6be5a08e9b66da53dcde008bb294b8582bd132cdcc49959fdbc21e52721880c8ad0352c79f03a43bbd84c4cdfdc6c529005e1e7cd9a349a7168a35569ba5dea818968d5a91466bd6e64e20bf62417198afc4e81c28dd77ed4028232398b52fbde86bc84f475b9016710ce2aabc11a06b4dbac901ec16cf365ca3f2d53813948a693a0f93e79c46ca5d5a6dca3d28ca50ad18bd13fca55059dd9b185f79f9c47196a4e81b2104bc460a051e02f2e8444f29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+    "package": "acme/widgets",
+    "version": "1.2.3",
+    "archiveSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "claimsSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "signatureHex": "ea325054a1323fdc3cc31a216ee275dadecd2118ae39cae2e007d73c75c57f3be0d0760873643c6c3a296cb0149a8c95775beefacadf5b9f268a8acf2b262c1d28ec4e008a29e46469ce6a5ba3f5871a37f9d56ed17e290a320b79d4fe15142880e1fa4988324b6f38ad1a63b416382dae8a068dc3abea9bf91b56747263075f5524c5e84243f16ad686ebdf06245bbc3d0c000558c18b212da841bc945cfe14dea500464ae9031679962a49860190cb0069bd2f3152f80735678d1200d7f375f555622b79c1fcc3443eb6fb0ffc5a774fea21928b124ea0142fb10ca6c42eefbd6aef53f8280bde013b39217d8fe12d09d2f0354d5b10e7b96cb31642e2b8709a5922908e6b9de12c67deed8ca1271425c254a3e5c2aa92ecbf40c8a1526ea47dee9bd7a3f41669a3fe5a0559405b882e0855a0cde548b179d9de1291d9aa9bd61d7cdbd50f0e34f5543b59a37ec943d7fea6f01c720e3ad67d377ef080060f235ccd443d09f795e0e73c563c3f9234bb2ee4bc37fb7985ed74f1d72bab19d01bcf5d1887e51942cdce2be1131fb2d72da63a38fe59bd61f73ea48946739b3bd57d141fda581b56e692f4797949708cc7ab8262473883178945e4f4323920209fd64723ce3c349f0f767859e78755a03208d5b11fda204442be428f56e77fb66b637320cf1b62e2816ca59c7f692c76c4f171e17ffc39793acc7a105f9e0523a1bbca08d03ed82a8363f8158c6b684f363074afd7f03e3fab62af0af9f57cfbe53f3b0fde056550cdac3a83e497d3537dccc7b7c3917264e186f214d490123863bf0cd8a1072e2e3f340f43a388286c27932e9492d47ffeb556b3e223a3e364e4bf1462b0defc20dc9853a5ee945dba37481141c7543057df3c30015602119a99b2dec5912e54545ce917be44a842e3705c5b1d78200d933c22af697f52c0026948b44eb3ec3b2517e92f3096ecb41a9b430a77960139ea0147a173b133aaa8897ac6fd34a2c1b0e7d0fbed3372debc7d3043ce4c7fbe9f0029e78c6e4e752fa101066338087e999cc20b66a44382caf589d8b894ea94263b7655a6470fa130af88afaa5766c8408b39c30f7101251e599328d88e10178e8d3f6e3cf0d301ac21e3d86cd25189110db8d363faeef67a8a7ea8e4e12a302fc7461b10a1ae91697ba821a34c7201b2e223118b35dfe0358a958f49f43747c88df4800f5ea59259b159781e0959de45c5efc7d7960faf8b86da78723aaf08a8fb488f1bf7903c604059fb84b9e9db2658d171766ddd68ee6b87632e2c5714e85535472970484568bf6129a72dcf712b595db46e1382d692512ae6de6aa10484a32f486c8299276b8f27612448e23ae82dbb9d6dbd8677c3f4e15a841feef720ba1f88d2aa5e512cabce32b37c6fb9587bb496f668e78a01fd76bae48ea8cbcfbef93be7e7ab8c2e0dddeb5a68c9be961f34bcc94df61003eb13ecf70613199a55e91198221add176ee8bc6323157f2becf8428b7277d139e8aeb722da2bc5da4b92fa01aa5571e3bdb6bc872a1caba801da209efd8754ab681f1340d2c75f43b9ba3f6c94b614310a79653a8c9c112cb9f902250a713396ed03dd43dcb88f60a450ca64ab05fc9e3d8e98942f71998d246b25d1fbc175f063ffc9bf84914888aed05b607664c3488ece60978a576a6a8917f6ddae8418fbe6db46a78f892a61161644883fe480cd442fc334c6aa11b0c181852eb4c8c001b78b7d12c4584db643c5c13881090c107f339f0642571f1af7c11b10487261118b6fec6e02b9816b611825cdb05051689f46d6baf48b449160907b16911f36384ff28a9fae7ca2b89f972decad1adb464373c975db1133d9b9b61350eb0bb0ba25512c83dc1907e50134e4f343f433ed193a0280733cd53b3a7304c141dcdb74d702052460ad69d74f88aabb545d17f4a3793190ad766fae94357e628296c7024532000812f9e1d21973dadcc5ea5dd3cd736f2b97c9190e6ba9bbc2150ca4e8e6cdac53636bbd5f07a08044ee251e430c655520a368990fd81bdf1409bb47f99ba0e743a406ccea19d7aad68fea444fdb651e3cf000e50bf5b283c5e9dc8007068f13f7729e4cc42af25df78cb65e9efdb6a20eeabfe0518393753903881f5f038b5b34db59addc40d8d5e3690ffe517ac270a859af269baa344e026aa0d7bcf34407c81c6bff9ad19b55319b340f23190c6e2fcfcae17631c1a972f4fae15127da2a00f2e70b512296bdf7d596fff1be2fb6f98078330c88b91b7dddde808714f35338f39bcf3ab4c04b5dc5f7af5771a9e91edf117203fb36efa60dc83e06cc8a6effdb8f1432058c108c22e243fd0a8b0a147036925a333468b67d0cee3cf45bb80feb4a8af702838b446f5a20d0bfd780a6d42b55c0a847de71d0ec32c21a2496e4c46c61fbb92765d809ede512b457bc5a4541aadb2bc6c7e9d2a91420650aa755e1de4787d390843b737d9121b32bc12373c0fa5793a3667a4401800de220272fa4c7d6f6831333be86e4cb5a95d05492c8c920a203a054f0f40f4cb4167dd9bf337e1465ee8af8a011ec3ddfb3950659b73ce2ba39c97f155415a530d88b05f28ce67acce47980967abe6dadb2c343420b16bc9a887fd3b827971e47b3c8f6f252ab8e65e8210cf499707e12eeaebeee80ad84e3bb55d99866eaed2dc827eff7e76da0525fad048ec25b39bcc1353cb492ffb2f17e684ebb4c348cd25e991a9b6015c7e86946da916c260058b0feedc97dc872f166baa32b3f5be6cc423bf6417f4847c2f448dafb5c71ad7f83cdcdeee8ab6a6ceeb8a55abae5866f5cc3cf8e5c802656c8e23460c06af55672fd02fd2099587ec8ec469ea7c7a9c1b0a0a247bc35bd779217da7ebd76f24211352e41841c17bf441cee4b43c14fa86fc58de90aec165acfad3c530bbabdc9bb6f41dc14ec6bc9f80d49fdf87a1302509e51a6415beee8e9dd38efa1ad550bf85e1313b0b88c404baa74df3b030044e5f80a97e9fdbdc535b813a30efcb35524e7966329f9b597e639a68b69800c591d2a6b599621cbd1bef94c67010654a3cb4440dd8d7d0d073cec9324d2ce05f13d71029af2cdd2aef589896db91518a5672030f1d0c86171478fe952cbca66b70923c89c350cd017222d75efdbbceb7280c3d5b3813ac76b795bf08bee5d532304b9dd6c9cabedf63bdfa0e3181fe0c4b11c4aef57382f88f5555ac1e2691045781273f4e211b9a246e48bc14cdb7d4c350ff0cc0a8da808fb77087169d3c2fc3663701e86e90b0a098f1e3e8e56d1129e4e657018a1ac268c68495a4e2af4eefb5a31154ccbc88b7ded45c892138936bb71765a3c409199d7d30b00e9febaf831223233b890c4726a8a07388d459a98f4091ccbff57f79f7330d4104fecb9342edc29b2a3747460cdc57646e8109ee91e9ad6506728f6fc50e3806215f3389697b431a0a809c5521345274622f275e9615d6cd9384cf52b3ac267798c44e07dcb74b153931c424f1ab7b9ff5f4570c205425e3cabc66459fee1ee3d1ee7ba211bca814c2193c9bdce5da23f8b8e4834f24d1b0411994db93bc43d1bd7402aef05d5c8c0820aa1b3130849fb47da0e1efeda6a13b1d6ae5486ed8387775f4597a5b1889b39fcef32d2a7394c54af66f12dbb20504d0b5d29b7b1c0d8a9ea6051a821de6e0a598abd40e7b045b82c3f8929f52db38ee18e77a71cb2f013ad712962f4d2c54573c7cf69da45651b9d82b0cac6c35f2a50a19deb5385f3e5421a800d5a62140b81427ebf161e8a1a09feb862aba8a1eacabe2e40849f7ad1beaaf9dfe51b5b225f7af99b61b52668255c8d424c7f904a1b0b84171070b8154f6e890ab349c68c840bcf9a57fd67c5dff166887bc59ea18c4dc7c0fbd22ea25cdc1e828d5a3cf4eb3b9977cb0275f93117e02fe20d8906cfc77b260e22a63a65e2d59cc8f63e8463a71251fc3d4a93117561a248fb25dd9584ad8f6c00dbf2600285907dcdd45ed313769cec617b164d432de1b1bdf91d91438698b9f7c74d5f3d628df6627c9e2e2024ce9bc69750d34951efd4fa33d604a4736073e8f340c478c8d16a99bea7b05c9ebe69e43f52084fb3acc9d2f2e36abd36863b4cf2f875b36098d513f1696579e65e55d7fe2eae3864e87324b879f107d3e7aecf349a3ca20c92e59cc315f58f197117db0a498c181709fe969d4c6209202969e4b7965c31a8cf70039b93047d3ade9b2909ac73337a81172c9ef7df3ec09a7673ec1e79e9ec26aa17ad9889a4340ae5dfc1e057a836461f87a5ea116a0d6837150c699aa3a07d47c2dae6ad09027336265f1bd2aafbade41b1c5fa0517add26244980f4e7cb748ec923daf6063e17557c1b88e37e502a0024caed5094656e813aeabf097c56a7852e75b243fd88d8863bf2414c94babaaf3da4b0d08a33e4101eb692ff7d487a439fa92ac53db46cd9e5c586e27bd2786a6d2c6401197258a4d9db8ea6eb5d761bef56ca60772b4528fbebafc87efd5c1f6063228aca6e2bfcdae42f9f11f1f592cbf6e441bdc1c5cd9119be9595cbfec6e7873548ebc8edbecbe27e9f11d9283c4f8df2041e3180cccdd2fb0737545881acd4dbec0a1ca4c2fc233d3e89b6c0d4dae4000514253e4c88a2df00000000000000000000050d161b242d96dcea8de2265b6070259c0d479886f88601c314ddbf3694745a8463775ccce3f5b00b0a7308f7154fdbc9334f675fc94a63e4b7f833cf0d03d7833360eb2404"
+  }
 }

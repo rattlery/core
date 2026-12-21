@@ -3,7 +3,7 @@
 | Item | Value |
 | --- | --- |
 | Owner | `core/publish` |
-| Imports | the standard library only |
+| Imports | the standard library, `manifest` |
 | Golden files | `core/testdata/publish/message.json` |
 | Used by | The client and the hub |
 
@@ -31,11 +31,17 @@ The claims hash is the sha256 of the exact claims bytes uploaded beside the arch
 
 ## Fields
 
-- The name and the version are not empty and hold no new line or carriage return.
-- A hash is 64 lower-case hex digits, with no `sha256:` prefix. It is the same form for the archive and the claims.
+- The name passes `manifest.ParseName` and the version passes `manifest.ValidVersion`. That refuses an empty field, a new line, a carriage return, a NUL, a tab, bytes that are not UTF-8, `A/B` and `not-a-version`.
+- The archive hash is the sha256 of the archive bytes as uploaded, written as bare lower-case hex: 64 digits, no `sha256:` prefix. The claims hash is the same form.
 - Anything else gives `ErrInvalid` and no bytes.
-- The messages are UTF-8 bytes with no other framing, and the heads differ so a signature in one form never verifies in the other.
+- The messages are UTF-8 bytes with no other framing.
+
+## Telling the forms apart
+
+The heads differ, but the real separation is the line count. Form 1 has exactly 4 lines and form 2 exactly 5, and no field can hold a new line, so no message of one form is a message of the other.
+
+`ContextStatement` is shared with the JSON log statements. A message here starts with the text `rattlery publish`, never with JSON, so no statement can be read as a publish message or the other way round.
 
 ## Vectors
 
-`testdata/publish/message.json` holds, for each case, the inputs and the expected bytes of both forms as text and as hex, the inputs that must be refused, and claims hashes. A second implementation must produce the same bytes.
+`testdata/publish/message.json` holds, for each case, the inputs and the expected bytes of both forms as text and as hex. It also holds the inputs that must be refused (a case with `forms` lists the forms it applies to, and a bad claims hash applies to form 2 only, since form 1 takes none), claims hashes with exact bytes as hex (a `\r\n` spelling and a leading BOM each hash differently from the plain claims), and one full-chain vector. The ML-DSA half of a signature may be hedged, so signature bytes cannot be reproduced. The chain vector is a fixed seed, its public key and one signature that must verify with `ContextStatement` over the form 2 message, and must fail over the form 1 message and over a changed claims hash. A second implementation must produce the same bytes.

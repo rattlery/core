@@ -5,7 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"strings"
+
+	"github.com/rattlery/core/manifest"
 )
 
 const (
@@ -18,7 +19,7 @@ var ErrInvalid = errors.New("publish: a field of the message is not valid")
 
 // LegacyMessage builds form 1, which covers the archive only, so old signatures still verify.
 func LegacyMessage(name, version, archiveSHA256 string) ([]byte, error) {
-	if !validText(name) || !validText(version) || !validHash(archiveSHA256) {
+	if !validPackage(name, version) || !validHash(archiveSHA256) {
 		return nil, ErrInvalid
 	}
 
@@ -27,8 +28,7 @@ func LegacyMessage(name, version, archiveSHA256 string) ([]byte, error) {
 
 // ClaimsMessage builds form 2, which covers the archive and the claims uploaded beside it.
 func ClaimsMessage(name, version, archiveSHA256, claimsSHA256 string) ([]byte, error) {
-	if !validText(name) || !validText(version) || !validHash(archiveSHA256) ||
-		!validHash(claimsSHA256) {
+	if !validPackage(name, version) || !validHash(archiveSHA256) || !validHash(claimsSHA256) {
 		return nil, ErrInvalid
 	}
 
@@ -44,8 +44,10 @@ func ClaimsHash(claims []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func validText(text string) bool {
-	return text != "" && !strings.ContainsAny(text, "\n\r")
+func validPackage(name, version string) bool {
+	_, _, err := manifest.ParseName(name)
+
+	return err == nil && manifest.ValidVersion(version)
 }
 
 func validHash(text string) bool {
