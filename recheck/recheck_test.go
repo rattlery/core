@@ -1,0 +1,317 @@
+package recheck_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/claims"
+	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/recheck"
+)
+
+const (
+	greeting = "hello"
+	admitted = "admitted"
+)
+
+func vectors(tb testing.TB) [][2]string {
+	tb.Helper()
+
+	raw, err := os.ReadFile(filepath.Join("..", "testdata", "recheck", "verdict.tsv"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
+	if len(lines) < 3 || !strings.HasPrefix(lines[0], "# source: ") ||
+		!strings.HasPrefix(lines[1], "# columns: ") {
+		tb.Fatal("verdict.tsv: missing the source and columns header")
+	}
+
+	rows := make([][2]string, 0, len(lines))
+
+	for _, line := range lines[2:] {
+		name, body, ok := strings.Cut(line, "\t")
+		if !ok {
+			tb.Fatalf("verdict.tsv: bad row %q", line)
+		}
+
+		rows = append(rows, [2]string{name, body})
+	}
+
+	return rows
+}
+
+func TestVerdictRoundTripsToIdenticalBytes(t *testing.T) {
+	t.Parallel()
+
+	for _, row := range vectors(t) {
+		verdict, err := recheck.ParseVerdict([]byte(row[1]))
+		if err != nil {
+			t.Fatalf("%s: parse: %v", row[0], err)
+		}
+
+		again, err := verdict.Encode()
+		if err != nil {
+			t.Fatalf("%s: encode: %v", row[0], err)
+		}
+
+		if string(again) != row[1] {
+			t.Errorf("%s: got %s want %s", row[0], again, row[1])
+		}
+	}
+}
+
+func TestParseVerdictRefuses(t *testing.T) {
+	t.Parallel()
+
+	good := vectors(t)[0][1]
+	cases := map[string]string{
+		"empty":         "",
+		"two values":    good + good,
+		"unknown field": strings.Replace(good, "{", `{"extra":1,`, 1),
+		"spaced":        strings.Replace(good, `"kind":`, `"kind": `, 1),
+		"wrong kind":    strings.Replace(good, `"recheck"`, `"other"`, 1),
+		"short hash":    strings.Replace(good, strings.Repeat("a", 64), "aa", 1),
+	}
+
+	for name, line := range cases {
+		_, err := recheck.ParseVerdict([]byte(line))
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestEncodeRefusesNegativeMethod(t *testing.T) {
+	t.Parallel()
+
+	verdict := recheck.Verdict{Method: -1} //nolint:exhaustruct_v5 // only the method matters
+
+	_, err := verdict.Encode()
+	if !errors.Is(err, recheck.ErrVerdict) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func packageTar(tb testing.TB, files map[string]string) []byte {
+	tb.Helper()
+
+	tree := fstest.MapFS{}
+	for name, body := range files {
+		//nolint:exhaustruct_v5 // data and mode
+		tree[name] = &fstest.MapFile{Data: []byte(body), Mode: 0o644}
+	}
+
+	var out bytes.Buffer
+
+	err := archive.Write(&out, tree)
+	if err != nil {
+		tb.Fatal(err)
+	}
+
+	return out.Bytes()
+}
+
+func TestUnpackWritesTheTree(t *testing.T) {
+	t.Parallel()
+
+	data := packageTar(t, map[string]string{"a/b.txt": greeting})
+	dir := filepath.Join(t.TempDir(), "pkg")
+
+	err := recheck.Unpack(data, manifest.Hash(data), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	//nolint:gosec // the test's own folder
+	got, err := os.ReadFile(filepath.Join(dir, "a", "b.txt"))
+	if err != nil || string(got) != greeting {
+		t.Fatalf("got %q %v", got, err)
+	}
+}
+
+func escapingTar(tb testing.TB) []byte {
+	tb.Helper()
+
+	data := packageTar(tb, map[string]string{"aa/x.txt": "pwned"})
+	copy(data, "..")
+
+	const (
+		sumAt  = 148
+		sumEnd = 156
+		block  = 512
+	)
+
+	for i := sumAt; i < sumEnd; i++ {
+		data[i] = ' '
+	}
+
+	sum := 0
+	for _, b := range data[:block] {
+		sum += int(b)
+	}
+
+	copy(data[sumAt:sumEnd], fmt.Sprintf("%06o\x00 ", sum))
+
+	return data
+}
+
+func TestUnpackRefusesEscapingPath(t *testing.T) {
+	t.Parallel()
+
+	data := escapingTar(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "sub", "pkg")
+
+	err := os.Mkdir(filepath.Join(root, "sub"), 0o750)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = recheck.Unpack(data, manifest.Hash(data), dir)
+	if !errors.Is(err, archive.CodeBadPath) {
+		t.Fatalf("got %v", err)
+	}
+
+	_, statErr := os.Stat(filepath.Join(root, "sub", "x.txt"))
+	if !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("file escaped: %v", statErr)
+	}
+}
+
+func TestUnpackRefusesWrongHash(t *testing.T) {
+	t.Parallel()
+
+	data := packageTar(t, map[string]string{"a.txt": "x"})
+
+	err := recheck.Unpack(data, manifest.Hash([]byte("other")), filepath.Join(t.TempDir(), "pkg"))
+	if !errors.Is(err, archive.CodeHashMismatch) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestUnpackRefusesBuildFiles(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel", "REPO.bazel", "x.bazelrc"} {
+		data := packageTar(t, map[string]string{name: "x"})
+
+		err := recheck.Unpack(data, manifest.Hash(data), filepath.Join(t.TempDir(), "pkg"))
+		if !errors.Is(err, recheck.ErrBuildFile) {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestParseReport(t *testing.T) {
+	t.Parallel()
+
+	got, err := recheck.ParseReport(
+		[]byte(`{"declarations":[{"name":"p","status":"admitted"},{"name":"q","status":"hole"}]}`),
+	)
+	if err != nil || len(got) != 2 || got[0] != (recheck.Status{Name: "p", Status: admitted}) {
+		t.Fatalf("got %+v %v", got, err)
+	}
+
+	_, err = recheck.ParseReport([]byte("not json"))
+	if !errors.Is(err, recheck.ErrReport) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+type fixed []recheck.Status
+
+func (f fixed) Run(context.Context, string) ([]recheck.Status, error) { return f, nil }
+
+func claim(name, status string) claims.Property {
+	//nolint:exhaustruct_v5 // name and status
+	return claims.Property{Name: name, Status: status}
+}
+
+func claimed(names ...string) []claims.Property {
+	out := make([]claims.Property, 0, len(names))
+	for _, name := range names {
+		out = append(out, claim(name, "proved"))
+	}
+
+	return out
+}
+
+func check(
+	t *testing.T,
+	run recheck.Runner,
+	want []claims.Property,
+) (recheck.Outcome, []recheck.Property, error) {
+	t.Helper()
+
+	statuses, err := run.Run(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, props, err := recheck.Check(want, statuses)
+	if err != nil {
+		return out, props, fmt.Errorf("check: %w", err)
+	}
+
+	return out, props, nil
+}
+
+func TestCheckMatchWhenAllProved(t *testing.T) {
+	t.Parallel()
+
+	run := fixed{{Name: "a", Status: admitted}, {Name: "b", Status: "accepted"}}
+
+	out, props, err := check(t, run, claimed("a", "b"))
+	if err != nil || out != recheck.Match || !recheck.AllProved(props) {
+		t.Fatalf("got %v %+v %v", out, props, err)
+	}
+}
+
+func TestCheckDiffersWhenAClaimedPropertyIsMissing(t *testing.T) {
+	t.Parallel()
+
+	run := fixed{{Name: "a", Status: admitted}}
+
+	out, props, err := check(t, run, claimed("a", "b"))
+	if err != nil || out != recheck.Differ || recheck.AllProved(props) {
+		t.Fatalf("got %v %+v %v", out, props, err)
+	}
+}
+
+func TestCheckIgnoresUnclaimedAndUnprovedClaims(t *testing.T) {
+	t.Parallel()
+
+	want := []claims.Property{claim("a", "assumed")}
+
+	out, _, err := check(t, fixed{{Name: "z", Status: admitted}}, want)
+	if err != nil || out != recheck.Match {
+		t.Fatalf("got %v %v", out, err)
+	}
+}
+
+func TestCompareErrorsOnOtherNames(t *testing.T) {
+	t.Parallel()
+
+	_, err := recheck.Compare(claimed("a", "b"), []recheck.Property{{Name: "a", Proved: true}})
+	if !errors.Is(err, recheck.ErrVerdict) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAllProvedNeedsAProperty(t *testing.T) {
+	t.Parallel()
+
+	if recheck.AllProved(nil) {
+		t.Fatal("no properties counted as proved")
+	}
+}
