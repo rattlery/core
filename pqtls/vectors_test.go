@@ -54,7 +54,7 @@ const (
 	maxItems     = 200
 	maxHost      = 253
 	maxLabel     = 63
-	contextCount = 6
+	contextCount = 7
 	linkNear     = "the hub's link to the edge"
 	linkFar      = "the edge"
 	checkLink    = "edge link"

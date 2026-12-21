@@ -27,6 +27,7 @@ const (
 	ContextTUF
 	ContextQueueRequest
 	ContextQueueAnswer
+	ContextRoot
 )
 
 func (c Context) String() string {
@@ -43,6 +44,8 @@ func (c Context) String() string {
 		return "rattlery.dev/queue-request/v1"
 	case ContextQueueAnswer:
 		return "rattlery.dev/queue-answer/v1"
+	case ContextRoot:
+		return "rattlery.dev/root/v1"
 	default:
 		return ""
 	}
