@@ -41,8 +41,12 @@ type Plan struct {
 	Library string
 	Tests   []string
 	Names   []string
-	dir     string
-	pkg     target
+
+	Unproved []string
+	Axioms   []string
+
+	dir string
+	pkg target
 }
 
 func Bazel(dir string) (Plan, error) {
@@ -63,7 +67,15 @@ func Bazel(dir string) (Plan, error) {
 		names = append(names, prop.Name)
 	}
 
-	return Plan{Library: pkg.library, Tests: pkg.tests, Names: names, dir: dir, pkg: pkg}, nil
+	return Plan{
+		Library:  pkg.library,
+		Tests:    pkg.tests,
+		Names:    names,
+		Unproved: pkg.unproved,
+		Axioms:   pkg.axioms,
+		dir:      dir,
+		pkg:      pkg,
+	}, nil
 }
 
 func (plan *Plan) Claims(root, hash string) ([]byte, error) {
