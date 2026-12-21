@@ -347,7 +347,7 @@ func hex4(raw []byte, start int) (int, bool) {
 		return 0, false
 	}
 
-	code, err := strconv.ParseUint(string(raw[start:start+hexDigits]), 16, 32)
+	code, err := strconv.ParseUint(string(raw[start:start+hexDigits]), 16, 16)
 	if err != nil {
 		return 0, false
 	}
