@@ -39,8 +39,12 @@ func reportErr(why string) error {
 }
 
 // ParseReport reads the declarations of an antt report. A key that matches only when case is
-// ignored, a repeated key and a name declared twice are errors.
+// ignored, a repeated key, a name declared twice and a report over MaxReport are errors.
 func ParseReport(raw []byte) ([]Status, error) {
+	if len(raw) > MaxReport {
+		return nil, reportErr("report too large")
+	}
+
 	err := scan(raw)
 	if err != nil {
 		return nil, err

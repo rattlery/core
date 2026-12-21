@@ -30,6 +30,13 @@ type Outcome string // "match" or "differs"
 
 type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
 
+func Command(pkg string) []string
+func Env(home string) []string
+const (
+    Program   = "antt"
+    MaxReport = 16 << 20
+)
+
 func (v *Verdict) Encode() ([]byte, error)
 func ParseVerdict(line []byte) (Verdict, error)
 func Unpack(data []byte, hash, dir string) error
@@ -63,6 +70,16 @@ func AllProved(props []Property) bool
 ## Unpack
 
 `Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. Before it writes anything, it refuses the archive with `ErrBuildFile` when the first path part of any entry is named, in ASCII case, `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ends in `.bazelrc`, since only the checker writes these. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+
+## Invocation
+
+`Command(pkg)` is the one place that names the command which produces the report. It returns the argument vector `antt report <pkg> --no-cache`: the program `antt` (`Program`, found through `PATH`), then `report`, then `pkg` as one argument exactly as given, then `--no-cache`. Nothing goes through a shell and no other argument is added. Anyone who re-checks runs this and nothing else.
+
+- Layout: `Unpack` extracts the archive into a folder named `pkg` inside a work directory. The command runs with the work directory as its working directory and gets `pkg` as a relative path, so `Command("pkg")` is the argv.
+- Environment: `Env(home)` is exactly `PATH=/usr/local/bin:/usr/bin:/bin`, `HOME=<home>` and `LANG=C`, and nothing else is inherited. `home` is a private, writable cache folder.
+- Limits: at least 1800 seconds of CPU time, 1024 open files, 256 processes and 1 GiB for each file written, and no core dumps. A re-checker may allow more, never less, since a heavy package would then fail for no reason.
+- Output: standard output is the report and nothing else, at most `MaxReport` (16777216) bytes. `ParseReport` refuses a longer input with `ErrReport`. Standard error is a log and is never parsed.
+- Exit status: antt reports failed properties and may exit non-zero, so the status alone decides nothing. A report was produced when standard output is non-empty and `ParseReport` accepts it, whatever the exit status. The check failed, and no verdict is made, when standard output is empty, when the process is killed by a signal or by the time limit, when it cannot start, or when standard output is not a valid report.
 
 ## Report
 
