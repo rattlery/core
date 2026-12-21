@@ -30,6 +30,9 @@ type Outcome string // "match" or "differs"
 
 type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
 
+func Command(dir string) []string
+const Program = "antt"
+
 func (v *Verdict) Encode() ([]byte, error)
 func ParseVerdict(line []byte) (Verdict, error)
 func Unpack(data []byte, hash, dir string) error
@@ -63,6 +66,15 @@ func AllProved(props []Property) bool
 ## Unpack
 
 `Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. Before it writes anything, it refuses the archive with `ErrBuildFile` when the first path part of any entry is named, in ASCII case, `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ends in `.bazelrc`, since only the checker writes these. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+
+## Invocation
+
+`Command(dir)` is the one place that names the command which produces the report. It returns the argument vector `antt report <dir> --no-cache`: the program `antt` (`Program`, found through `PATH`), then `report`, then `dir` as one argument exactly as given, then `--no-cache`. Nothing goes through a shell and no other argument is added. Anyone who re-checks runs this and nothing else.
+
+- Working directory: `dir`, the folder that `Unpack` made. `dir` is passed as an absolute path so the two spellings agree.
+- Environment: only `PATH` (to find `antt`), and the toolchain's own variables if it needs them. No variable may switch the cache back on or change the report. The checker pins the toolchain by `toolchain_hash`.
+- Exit status 0 means a report was produced. Every other exit status, a signal, a timeout or a failure to start means failure, and the verdict is not made.
+- Standard output is the report and nothing else: its whole content goes to `ParseReport`. Standard error is a log and is never parsed.
 
 ## Report
 
