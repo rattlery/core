@@ -364,7 +364,7 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
-	if len(lib.list(attrAxioms)) > 0 {
+	if len(lib.list(attrAxioms)) > 0 && !unprovedLibrary(&lib) {
 		return target{}, refuse("the library %s sets axioms", want.name)
 	}
 
@@ -387,7 +387,8 @@ func (c *closure) claimed(want label) (target, error) {
 		}
 
 		for key := range test.args {
-			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) {
+			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) &&
+				!repeats(&test, &lib, key) {
 				return target{}, refuse("a test of %s sets %.40s", want.name, key)
 			}
 		}
@@ -404,6 +405,20 @@ func (c *closure) claimed(want label) (target, error) {
 	c.loose = !pkg.proved
 
 	return pkg, c.deps(&lib, want.pkg)
+}
+
+func repeats(test, lib *call, key string) bool {
+	set := test.args[key]
+
+	switch key {
+	case attrProved:
+		return set.kind == kindBool && (set.str == pyFalse) == unprovedLibrary(lib)
+	case attrLogic:
+		return set.kind == kindString && lib.args[key].kind == kindString &&
+			set.str == lib.args[key].str
+	default:
+		return false
+	}
 }
 
 func (c *closure) deps(lib *call, from string) error {
@@ -518,7 +533,7 @@ func unprovedLibrary(lib *call) bool {
 
 func assumesNothing(lib *call, name string) error {
 	for _, key := range []string{attrUnproved, attrOpenTests, attrAxioms} {
-		if len(lib.list(key)) > 0 {
+		if len(lib.list(key)) > 0 && (key != attrAxioms || !unprovedLibrary(lib)) {
 			return refuse("its dependency %s sets %s", name, key)
 		}
 	}

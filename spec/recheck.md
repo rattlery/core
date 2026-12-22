@@ -112,9 +112,9 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 - Not exactly one folder has a `rattle_library` with that name.
 - A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
 - One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved`, `unproved`, `unproved_tests`, `axioms`, `sliced` and `large` as `True` or `False`, `uses_core = True`, `logic = "@rattle//compiler:front_logic"`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`. That logic is the pinned Rattle's own lemma libraries, checked with no hole and no axiom, so it adds nothing a proof has to trust.
-- One of those libraries has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
+- One of those libraries that does not set `proved = False` has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
 - The library `Locate` plans sets `proved = False`, or one that is proved depends on one that does. Only `Package` takes such a library, beside a proved one.
-- A test of the library sets any argument but `name`, `crate`, `size` and `timeout`.
+- A test of the library sets any argument but `name`, `crate`, `size` and `timeout`, except `proved` or `logic` with the library's own value (`proved` is `True` when unset).
 - Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it. A BUILD file under a folder named `test`, `tests` or `testdata` is left out instead when another folder has a `rattle_library` that can be read.
 - A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
 - A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
