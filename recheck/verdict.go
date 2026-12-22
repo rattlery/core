@@ -140,14 +140,10 @@ func (v *Verdict) validateProperties() error {
 		return fmt.Errorf("%w: more than %d properties", ErrVerdict, MaxClaims)
 	}
 
-	seen := make(map[string]bool, len(v.Properties))
-
 	for _, prop := range v.Properties {
-		if !nameOK(prop.Name) || seen[prop.Name] {
+		if !nameOK(prop.Name) {
 			return fmt.Errorf("%w: property name", ErrVerdict)
 		}
-
-		seen[prop.Name] = true
 	}
 
 	return nil

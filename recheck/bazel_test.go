@@ -100,7 +100,7 @@ func TestJudgeWantsWhatTheSourceSays(t *testing.T) {
 		claim := source
 		change(&claim)
 
-		props, err := recheck.Judge([]claims.Property{claim}, statuses)
+		props, _, err := recheck.Judge([]claims.Property{claim}, statuses)
 		if err != nil || props[0].Proved != (name == "nothing" || name == "no text") {
 			t.Errorf("%s: %v %v", name, props, err)
 		}

@@ -68,7 +68,7 @@ func TestClaimsUnderOldNames(t *testing.T) {
 			}
 		}
 
-		got, err := recheck.Judge(old, statuses)
+		got, _, err := recheck.Judge(old, statuses)
 		if err != nil || len(got) != len(old) {
 			t.Fatalf("%v %v", got, err)
 		}
@@ -109,7 +109,7 @@ func TestAnOldNameIsNeverGuessed(t *testing.T) {
 			statuses: []recheck.Status{declared(coveredName, "assumes x")},
 		},
 	} {
-		got, err := recheck.Judge(
+		got, _, err := recheck.Judge(
 			[]claims.Property{
 				{
 					Name:      "f",
