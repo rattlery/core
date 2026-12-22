@@ -120,8 +120,9 @@ func AllProved(props []Property) bool {
 	})
 }
 
-// Differing gives the names of the properties claimed as proved that the check did not prove, in
-// claim order. It is an error when the claims or the checked names are malformed or the names differ.
+// Differing gives the names of the properties that the check did not prove and that are claimed as
+// proved, or all it did not prove when none is claimed as proved, in claim order. It is an error when
+// the claims or the checked names are malformed or the names differ.
 func Differing(claimed []claims.Property, checked []Property) ([]string, error) {
 	err := validateClaims(claimed)
 	if err != nil {
@@ -143,17 +144,19 @@ func Differing(claimed []claims.Property, checked []Property) ([]string, error) 
 		return nil, fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
 	}
 
+	var names []string
+
+	unbuilt := !slices.ContainsFunc(claimed, func(prop claims.Property) bool {
+		return prop.Status == statusProved
+	})
+
 	for _, prop := range claimed {
-		_, ok := proved[prop.Name]
+		held, ok := proved[prop.Name]
 		if !ok {
 			return nil, fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
 		}
-	}
 
-	var names []string
-
-	for _, prop := range claimed {
-		if prop.Status == statusProved && !proved[prop.Name] {
+		if !held && (unbuilt || prop.Status == statusProved) {
 			names = append(names, prop.Name)
 		}
 	}

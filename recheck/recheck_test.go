@@ -328,11 +328,14 @@ func TestCheckDiffersWhenAClaimedPropertyIsMissing(t *testing.T) {
 func TestCheckIgnoresUnclaimedAndUnprovedClaims(t *testing.T) {
 	t.Parallel()
 
-	want := []claims.Property{claim("a", "assumed")}
+	want := []claims.Property{claim("a", "assumed"), claim("b", "proved")}
 
 	out, _, err := check(
 		t,
-		fixed{{Name: "z", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""}},
+		fixed{
+			{Name: "b", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
+			{Name: "z", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
+		},
 		want,
 	)
 	if err != nil || out != recheck.Match {
