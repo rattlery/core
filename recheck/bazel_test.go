@@ -118,3 +118,60 @@ func TestUsesBazel(t *testing.T) {
 		t.Fatal("an antt project is for antt")
 	}
 }
+
+// The outputs marked recorded come from a checker's log of a real run. The others are written from
+// Rattle's and Bazel's source.
+func TestBazelRefused(t *testing.T) {
+	t.Parallel()
+
+	step := func(name, label, code string) string {
+		return "ERROR: /tmp/ws/BUILD.bazel:3:15: Checking the " + name + " of " + label +
+			" failed: (" + code + "): rattle failed: error executing Rattle command\n"
+	}
+	theorem := step("theorem", "//:demo", "Exit 1")
+	unanswered := "error: `f` has goals that proofs/ doesn't answer\n --> src/lib.rt:1:4\n" +
+		"    goal returns, line 1\n\nfound 1 error\n"
+	tactic := "error: `g` has goals that its tactic doesn't prove\n --> src/lib.rt:2:4\n"
+	rejected := "error: type mismatch\n --> proofs/Lib.antt:4:7\n"
+
+	tests := map[string]struct {
+		stderr string
+		exit   int
+		want   bool
+	}{
+		"written: open goals":   {theorem + unanswered, 1, true},
+		"written: tactic fails": {theorem + tactic, 1, true},
+		"written: in contracts": {step("contracts", "//a/b:c", "Exit 1") + unanswered, 1, true},
+		"written: test crate": {
+			step("theorem", "//:demo.tests", "Exit 1") + unanswered,
+			1,
+			true,
+		},
+		"written: tail cut short": {unanswered, 1, false},
+		"written: hand proof":     {theorem + rejected, 1, false},
+		"written: compile step":   {step("bodies", "//:demo", "Exit 1") + unanswered, 1, false},
+		"written: toolchain": {
+			step("theorem", "@rattle//library/core:core", "Exit 1") + unanswered,
+			1,
+			false,
+		},
+		"written: memory killed": {step("theorem", "//:demo", "Exit 137") + unanswered, 1, false},
+		"written: test failed":   {theorem + unanswered, 3, false},
+		"written: quoted in source": {
+			theorem + "error: mismatched types\n1 | // error: `f` has goals that proofs/ doesn't answer\n",
+			1,
+			false,
+		},
+		"recorded: killed build": {
+			"[65 / 92] Checking the theorem of @rattle//library/core:core; 25s linux-sandbox ... " +
+				"(6 actions, 4 running)\n",
+			-1, false,
+		},
+	}
+
+	for name, test := range tests {
+		if got := recheck.BazelRefused(test.exit, test.stderr); got != test.want {
+			t.Errorf("%s: BazelRefused = %t", name, got)
+		}
+	}
+}

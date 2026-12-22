@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/rattlery/core/claims"
 )
@@ -53,6 +54,22 @@ func BazelTargets(plan *claims.Plan) []string {
 	}
 
 	return targets
+}
+
+// Rattle exits 1 for every failure, so only its two reports of open goals tell a refused proof.
+var (
+	failedProof = regexp.MustCompile(
+		`(?m)(?:^|: )ERROR: [^\n]*: Checking the (?:contracts|theorem) of //\S* failed: \(Exit 1\)`,
+	)
+	openGoals = regexp.MustCompile(
+		"(?m)^error: `[^`\n]+` has goals that (?:its tactic doesn't prove|proofs/ doesn't answer)\r?$",
+	)
+)
+
+// BazelRefused tells a test of the BazelTargets in which Rattle refused a proof, so no claim is
+// proved, from one that could not run.
+func BazelRefused(exit int, stderr string) bool {
+	return exit == 1 && failedProof.MatchString(stderr) && openGoals.MatchString(stderr)
 }
 
 // BazelStatuses is the result of a test of the BazelTargets that passed.

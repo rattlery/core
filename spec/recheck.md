@@ -37,6 +37,7 @@ func BazelModule(rattle string) []byte
 func BazelRC(repositoryCache string) []byte
 func BazelCommand(outputRoot, verb string, args ...string) []string
 func BazelTargets(plan *claims.Plan) []string
+func BazelRefused(exit int, stderr string) bool
 func BazelStatuses(plan *claims.Plan) []Status
 const (
     Program   = "antt"
@@ -97,7 +98,9 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle and `cache` is a repository cache folder.
 4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
-5. When it exits with status 0, `BazelStatuses(&plan)` is the result. Any other end makes no verdict.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
+
+`BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
 
 `compiler_hash` is the SHA-256 of the `build/rattle` binary under `rattle`.
 
@@ -114,7 +117,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 
 The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
 
-`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either. Anything else is not declared, so a claim about it is not proved.
+`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
 
 ### Reproducing a verdict
 
