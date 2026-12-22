@@ -16,6 +16,11 @@ var ErrReport = errors.New("recheck: bad antt report")
 type Status struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+
+	Says      string `json:"-"`
+	Scope     string `json:"-"`
+	Covers    string `json:"-"`
+	Statement string `json:"-"`
 }
 
 type Runner interface {
@@ -232,7 +237,9 @@ func readDeclaration(dec *json.Decoder) (Status, error) {
 		return Status{}, reportErr("bad name or status")
 	}
 
-	return Status{Name: *decl.name, Status: *decl.status}, nil
+	return Status{
+		Name: *decl.name, Status: *decl.status, Says: "", Scope: "", Covers: "", Statement: "",
+	}, nil
 }
 
 func wellFormed(text string) bool {

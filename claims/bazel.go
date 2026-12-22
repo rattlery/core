@@ -39,8 +39,10 @@ func IsBazel(dir string) bool {
 
 type Plan struct {
 	Library string
+	Package string
 	Tests   []string
-	Names   []string
+
+	Properties []Property
 
 	Unproved []string
 	Axioms   []string
@@ -60,21 +62,15 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	props := properties(dir, &pkg)
-	names := make([]string, 0, len(props))
-
-	for _, prop := range props {
-		names = append(names, prop.Name)
-	}
-
 	return Plan{
-		Library:  pkg.library,
-		Tests:    pkg.tests,
-		Names:    names,
-		Unproved: pkg.unproved,
-		Axioms:   pkg.axioms,
-		dir:      dir,
-		pkg:      pkg,
+		Library:    pkg.library,
+		Package:    "",
+		Tests:      pkg.tests,
+		Properties: properties(dir, &pkg),
+		Unproved:   pkg.unproved,
+		Axioms:     pkg.axioms,
+		dir:        dir,
+		pkg:        pkg,
 	}, nil
 }
 
@@ -146,7 +142,7 @@ func parseTarget(text string) (target, error) {
 	}
 
 	match := provedAttr.FindStringSubmatch(libs[0])
-	if len(match) > 0 && match[1] != "True" {
+	if len(match) > 0 && match[1] != pyTrue {
 		return target{}, fmt.Errorf(
 			"%w: proved is not True, so building it proves nothing",
 			ErrBuild,

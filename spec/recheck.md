@@ -33,6 +33,13 @@ type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
 
 func Command(pkg string) []string
 func Env(home string) []string
+func UsesBazel(pkg string) bool
+func BazelModule(rattle string) []byte
+func BazelRC(repositoryCache string) []byte
+func BazelCommand(outputRoot, verb string, args ...string) []string
+func BazelTargets(plan *claims.Plan) []string
+func BazelRefused(exit int, stderr string) bool
+func BazelStatuses(plan *claims.Plan) []Status
 const (
     Program   = "antt"
     MaxReport = 16 << 20
@@ -65,14 +72,14 @@ func AllProved(props []Property) bool
 
 - `Judge`, `Compare` and `Check` refuse the claims with `ErrNoClaims` when there are none, `ErrClaim` when a claim has an empty name or a status other than `proved`, `assumed` or `failed` (matched exactly, case included), and `ErrDuplicate` when a name appears twice. A version that claims no property is never re-checked. More than `MaxClaims` claims is `ErrClaim`.
 - A valid property name is non-empty, at most `MaxName` bytes, valid UTF-8, and holds no control character: none of U+0000 to U+001F and U+007F. A name that breaks this is `ErrClaim` for a claim and refuses the verdict.
-- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and sets `proved` when the declaration of that name has the status `admitted` or `accepted`. A name that is not declared is not proved. A declaration that no claim names is ignored.
+- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and sets `proved` when the declaration of that name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A name that is not declared is not proved. A declaration that no claim names is ignored.
 - `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when a claim with the status `proved` is not proved in the checked list, and `match` otherwise. A claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`.
 - `Differing` takes the same arguments and refuses them with the same errors as `Compare`. It gives the names of the claims with the status `proved` that are not proved in the checked list, in claim order, and an empty list when there are none. `Compare` is `differs` exactly when this list is not empty. The `differs` count of a re-check log entry is the length of this list.
 - `Check` is `Judge` then `Compare`. `AllProved` is true when the list is non-empty and every property is proved. Only `AllProved` of the checked properties decides the tier, never the outcome.
 
 ## Unpack
 
-`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. Before it writes anything, it refuses the archive with `ErrBuildFile` when the first path part of any entry is named, in ASCII case, `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ends in `.bazelrc`, since only the checker writes these. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. Before it writes anything, it refuses the archive with `ErrBuildFile` when the first path part of any entry is named, in ASCII case, `MODULE.bazel`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ends in `.bazelrc`, since only the checker writes these. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename. A `MODULE.bazel.lock` at the root is removed after extraction, so the archive's never reaches Bazel.
 
 ## Invocation
 
@@ -83,6 +90,43 @@ func AllProved(props []Property) bool
 - Limits: at least 1800 seconds of CPU time, 1024 open files, 256 processes and 1 GiB for each file written, and no core dumps. A re-checker may allow more, never less, since a heavy package would then fail for no reason.
 - Output: standard output is the report and nothing else, at most `MaxReport` (16777216) bytes. `ParseReport` refuses a longer input with `ErrReport`. Standard error is a log and is never parsed.
 - Exit status: antt reports failed properties and may exit non-zero, so the status alone decides nothing. A report was produced when standard output is non-empty and `ParseReport` accepts it, whatever the exit status. The check failed, and no verdict is made, when standard output is empty, when the process is killed by a signal or by the time limit, when it cannot start, or when standard output is not a valid report.
+
+## Bazel
+
+A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder has no `antt-project.json`, or its own BUILD file has a `rattle_library`. A second program reproduces the verdict with these steps, and runs nothing else.
+
+1. `claims.Library` takes the library from the claim "memory safe, no undefined behaviour": its `covers`.
+2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
+3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle and `cache` is a repository cache folder.
+4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
+
+`BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
+
+`compiler_hash` is the SHA-256 of the `build/rattle` binary under `rattle`.
+
+`Locate` refuses with `claims.ErrRefused`, so the package gets no verdict, whenever a build could pass without the real Rattle rules proving the library:
+
+- Not exactly one folder has a `rattle_library` with that name.
+- A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
+- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval` and `proved = True`, or a non-empty `unproved`, `unproved_tests` or `axioms`.
+- A test of the library sets any argument but `name`, `crate`, `size` and `timeout`.
+- Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it.
+- A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
+- A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
+- The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
+
+The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
+
+`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
+
+### Reproducing a verdict
+
+1. Read the version from `https://rattlery.dev/v0/packages/{owner}/{name}/{version}`, which holds the claims, and its verdict from the same address with `/recheck` added. Fetch the archive from `https://rattlery.dev/v0/archive/{sha256}`.
+2. Use x86-64 Linux (the checker runs Debian 13) with `ca-certificates`, `git`, `curl`, `zstd`, `util-linux` and `iproute2`, and [Bazel 9.3.1](https://github.com/bazelbuild/bazel/releases/tag/9.3.1).
+3. Unpack the [Rattle release](https://github.com/apenugon/maraca/releases/tag/v0.1.0) (`rattle-0.1.0-x86_64-linux.tar.zst`) into the `rattle` folder and add an empty `user.bazelrc` there. Its `build/rattle` must hash to the verdict's `compiler_hash`.
+4. `Unpack` the archive, so a shipped lockfile is gone, then follow the steps above. The first run needs the network and `--lockfile_mode=update`, to fill the repository cache and write the lockfile. The checker builds with the network off and `--lockfile_mode=error`, as an unprivileged user, with the environment of `Env` and at most 32 GiB of memory, 65536 open files and 4096 processes.
+5. Read a claim shown as `unchecked` as `assumed`: an import shows that until a re-check matches. `Judge` the claims with `BazelStatuses` and compare `properties` and `compiler_hash` with the verdict. `time` differs on every run, and `toolchain_hash` names the antt bundle, which a Bazel build does not use.
 
 ## Report
 

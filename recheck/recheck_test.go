@@ -202,6 +202,36 @@ func TestUnpackRefusesWrongHash(t *testing.T) {
 	}
 }
 
+func TestUnpackDropsTheLockfile(t *testing.T) {
+	t.Parallel()
+
+	source := t.TempDir()
+
+	err := os.WriteFile(filepath.Join(source, "MODULE.bazel.lock"), []byte("{}"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var data bytes.Buffer
+
+	err = archive.Write(&data, os.DirFS(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := filepath.Join(t.TempDir(), "pkg")
+
+	err = recheck.Unpack(data.Bytes(), manifest.Hash(data.Bytes()), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = os.Stat(filepath.Join(dir, "MODULE.bazel.lock"))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+}
+
 func TestUnpackRefusesBuildFiles(t *testing.T) {
 	t.Parallel()
 
@@ -221,7 +251,8 @@ func TestParseReport(t *testing.T) {
 	got, err := recheck.ParseReport(
 		[]byte(`{"declarations":[{"name":"p","status":"admitted"},{"name":"q","status":"hole"}]}`),
 	)
-	if err != nil || len(got) != 2 || got[0] != (recheck.Status{Name: "p", Status: admitted}) {
+	if err != nil || len(got) != 2 ||
+		got[0] != (recheck.Status{Name: "p", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""}) {
 		t.Fatalf("got %+v %v", got, err)
 	}
 
@@ -272,7 +303,10 @@ func check(
 func TestCheckMatchWhenAllProved(t *testing.T) {
 	t.Parallel()
 
-	run := fixed{{Name: "a", Status: admitted}, {Name: "b", Status: "accepted"}}
+	run := fixed{
+		{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
+		{Name: "b", Status: "accepted", Says: "", Scope: "", Covers: "", Statement: ""},
+	}
 
 	out, props, err := check(t, run, claimed("a", "b"))
 	if err != nil || out != recheck.Match || !recheck.AllProved(props) {
@@ -283,7 +317,7 @@ func TestCheckMatchWhenAllProved(t *testing.T) {
 func TestCheckDiffersWhenAClaimedPropertyIsMissing(t *testing.T) {
 	t.Parallel()
 
-	run := fixed{{Name: "a", Status: admitted}}
+	run := fixed{{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""}}
 
 	out, props, err := check(t, run, claimed("a", "b"))
 	if err != nil || out != recheck.Differ || recheck.AllProved(props) {
@@ -296,7 +330,11 @@ func TestCheckIgnoresUnclaimedAndUnprovedClaims(t *testing.T) {
 
 	want := []claims.Property{claim("a", "assumed")}
 
-	out, _, err := check(t, fixed{{Name: "z", Status: admitted}}, want)
+	out, _, err := check(
+		t,
+		fixed{{Name: "z", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""}},
+		want,
+	)
 	if err != nil || out != recheck.Match {
 		t.Fatalf("got %v %v", out, err)
 	}

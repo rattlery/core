@@ -28,7 +28,6 @@ var (
 	clauseHead = regexp.MustCompile(
 		`\b(requires|ensures|total_if|panics_only_if|canceled|always|spec|ghost)\b((?:\s+\w+)*)\s*:?\s*$`,
 	)
-	skipText = regexp.MustCompile(`//[^\n]*|(?s:/\*.*?\*/)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'`)
 )
 
 type clause struct {
@@ -57,7 +56,14 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		scope = "assumes " + strings.Join(assumed, ", ")
 	}
 
+	sources := reachable(dir)
+
 	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
+		text, compiles := sources[rel]
+		if !compiles {
+			continue
+		}
+
 		raw, err := os.ReadFile( //nolint:gosec // the package folder
 			filepath.Join(dir, "src", filepath.FromSlash(rel)),
 		)
@@ -70,7 +76,7 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			from.status = statusAssumed
 		}
 
-		props = append(props, fileProperties(string(raw), from)...)
+		props = append(props, fileProperties(text, string(raw), from)...)
 	}
 
 	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
@@ -78,6 +84,11 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			filepath.Join(dir, "lemmas", filepath.FromSlash(rel)),
 		)
 		if err != nil {
+			continue
+		}
+
+		// The build of a library leaves out antt's ForTests modules, so it proves nothing in them.
+		if slices.Contains(strings.Split(strings.TrimSuffix(rel, ".antt"), "/"), "ForTests") {
 			continue
 		}
 
@@ -94,8 +105,7 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 	return props
 }
 
-func fileProperties(raw string, from origin) []Property {
-	text := clean(raw)
+func fileProperties(text, raw string, from origin) []Property {
 	marks := crateMark.FindAllStringSubmatch(text, -1)
 	props := make([]Property, 0, len(marks))
 
@@ -340,9 +350,15 @@ func lemmas(text string) []Property {
 
 	open := false
 
-	for line := range strings.Lines(text) {
+	seen := slices.Collect(strings.Lines(mask(text, "{-", "-}", "--", false)))
+
+	for idx, line := range slices.Collect(strings.Lines(text)) {
 		line = strings.TrimRight(line, "\r\n")
-		match := lemmaStart.FindStringSubmatch(line)
+
+		var match []string
+		if lemmaStart.MatchString(strings.TrimRight(seen[idx], "\r\n")) {
+			match = lemmaStart.FindStringSubmatch(line)
+		}
 
 		switch {
 		case match != nil:
@@ -368,18 +384,4 @@ func lemmas(text string) []Property {
 	}
 
 	return props
-}
-
-func clean(text string) string {
-	return skipText.ReplaceAllStringFunc(text, func(match string) string {
-		blank := []byte(match)
-
-		for idx, char := range blank {
-			if char != '\n' {
-				blank[idx] = ' '
-			}
-		}
-
-		return string(blank)
-	})
 }

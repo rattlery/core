@@ -34,6 +34,8 @@ const (
 //nolint:gochecknoglobals // read-only list
 var owned = []string{"module.bazel", "workspace", "workspace.bazel", "repo.bazel"}
 
+const lockName = "MODULE.bazel.lock"
+
 // Unpack extracts the archive into dir, which must not exist but whose parent must, after checking
 // it against hash. It refuses a build file before it writes anything, and never replaces a folder.
 func Unpack(data []byte, hash, dir string) error {
@@ -61,6 +63,12 @@ func Unpack(data []byte, hash, dir string) error {
 	_, err = archive.Extract(bytes.NewReader(data), int64(len(data)), hash, dir)
 	if err != nil {
 		return fmt.Errorf("recheck: unpack: %w", err)
+	}
+
+	// Bazel would take its module graph from it, and only the checker may say what that is.
+	err = os.Remove(filepath.Join(dir, lockName))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("recheck: drop the lockfile: %w", err)
 	}
 
 	return nil

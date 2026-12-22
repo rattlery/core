@@ -1,0 +1,51 @@
+package claims_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/rattlery/core/claims"
+)
+
+func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
+	t.Parallel()
+
+	bad := func(name string) string { return "pub fn " + name + "() -> u8 ensures { ⊥ } { 1 }\n" }
+	dir := writeTree(t, map[string]string{
+		libFile: "mod io;\nmod outer {\n    mod deep;\n}\n/* /* */\n" + bad(
+			"nested",
+		) + "*/\n" +
+			"#[cfg(nope)]\n" + bad(
+			"gated",
+		) + "#[cfg(nope)]\nmod hidden;\n" +
+			"macro_rules! never {\n    () => { " + bad(
+			"template",
+		) + " };\n}\n" +
+			"swallow! {\n" + bad(
+			"swallowed",
+		) + "}\n" + bad(
+			"after",
+		),
+		"src/io.rt": "pub fn ok(x: u8) -> u8 requires { x < 9 } ensures { ⊤ } { x }\n" + bad(
+			"next",
+		),
+		"src/outer/deep.rt": bad("deep"),
+		"src/hidden.rt":     bad("hidden"),
+		"src/unused.rt":     bad("dead"),
+		"lemmas/X.antt":     "{-\n{- -}\npub falsity : ⊥\n-}\npub real : ⊤ -- note\n",
+	})
+
+	props := claims.SourceProperties(dir, "demo", nil, nil)
+	got := make([]string, 0, len(props))
+
+	for _, prop := range props {
+		got = append(got, prop.Name)
+	}
+
+	slices.Sort(got)
+
+	want := []string{"after", "deep", "next", "ok", "real"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

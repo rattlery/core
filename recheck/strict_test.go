@@ -39,7 +39,7 @@ func TestCheckRefusesUnknownClaimStatus(t *testing.T) {
 		}
 	}
 
-	for _, status := range []string{"proved", "assumed", "failed"} {
+	for _, status := range []string{provedStatus, "assumed", "failed"} {
 		_, _, err := recheck.Check([]claims.Property{claim("a", status)}, nil)
 		if err != nil {
 			t.Errorf("%q: got %v", status, err)
@@ -50,13 +50,26 @@ func TestCheckRefusesUnknownClaimStatus(t *testing.T) {
 func TestCheckRefusesDuplicates(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := recheck.Check(claimed("a", "a"), []recheck.Status{{Name: "a", Status: admitted}})
+	_, _, err := recheck.Check(
+		claimed("a", "a"),
+		[]recheck.Status{
+			{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
+		},
+	)
 	if !errors.Is(err, recheck.ErrDuplicate) {
 		t.Errorf("claims: got %v", err)
 	}
 
 	_, _, err = recheck.Check(claimed("a"), []recheck.Status{
-		{Name: "a", Status: holeStatus}, {Name: "a", Status: admitted},
+		{
+			Name:      "a",
+			Status:    holeStatus,
+			Says:      "",
+			Scope:     "",
+			Covers:    "",
+			Statement: "",
+		},
+		{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
 	})
 	if !errors.Is(err, recheck.ErrDuplicate) {
 		t.Errorf("statuses: got %v", err)
