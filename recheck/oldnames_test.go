@@ -85,7 +85,14 @@ func TestAnOldNameIsNeverGuessed(t *testing.T) {
 	t.Parallel()
 
 	declared := func(name, scope string) recheck.Status {
-		return recheck.Status{Name: name, Status: acceptedState, Covers: coveredName, Scope: scope}
+		return recheck.Status{
+			Name:      name,
+			Status:    acceptedState,
+			Covers:    coveredName,
+			Scope:     scope,
+			Says:      "",
+			Statement: "",
+		}
 	}
 
 	for name, one := range map[string]struct {
