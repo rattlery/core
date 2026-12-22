@@ -1,6 +1,7 @@
 package claims
 
 import (
+	"bytes"
 	"os"
 	"path"
 	"path/filepath"
@@ -11,12 +12,13 @@ import (
 )
 
 var (
-	cfgOuter   = regexp.MustCompile(`#\s*\[\s*cfg`)
-	cfgInner   = regexp.MustCompile(`#\s*!\s*\[\s*cfg`)
-	cfgIdle    = regexp.MustCompile(`^#\s*\[\s*cfg_attr\s*\(\s*feature\s*=\s*"[^"\\]*"\s*,`)
-	macroOpen  = regexp.MustCompile(`\w!\s*(?:\w+\s*)?[({\[]`)
-	modDecl    = regexp.MustCompile(`\bmod\s+(?:r#)?(\w+)\s*([;{])`)
-	clauseNext = regexp.MustCompile(
+	cfgOuter = regexp.MustCompile(`#\s*\[\s*cfg`)
+	cfgInner = regexp.MustCompile(`#\s*!\s*\[\s*cfg`)
+	// No library may set crate_features, so an attribute under a feature is never there.
+	featureAttr = regexp.MustCompile(`#\s*!?\s*\[\s*cfg_attr\s*\(\s*feature\s*=\s*,`)
+	macroOpen   = regexp.MustCompile(`\w!\s*(?:\w+\s*)?[({\[]`)
+	modDecl     = regexp.MustCompile(`\bmod\s+(?:r#)?(\w+)\s*([;{])`)
+	clauseNext  = regexp.MustCompile(
 		`^\s*(?:(?:requires|ensures|total_if|panics_only_if|canceled|always|spec|ghost)\b[^{};]*)?\{`,
 	)
 	rawString = regexp.MustCompile(`^[bc]?r(#*)"`)
@@ -130,18 +132,17 @@ func quotedLength(text string) int {
 // compiled blanks what the source alone cannot show to be compiled: cfg items and macro arguments.
 func compiled(raw string) string {
 	text := []byte(mask(raw, "/*", "*/", "//", true))
+	for _, loc := range featureAttr.FindAllIndex(text, -1) {
+		open := loc[0] + bytes.IndexByte(text[loc[0]:loc[1]], '[')
+		blankRange(text, loc[0], groupEnd(string(text), open))
+	}
+
 	if cfgInner.Match(text) {
 		return strings.Repeat(" ", len(text))
 	}
 
 	for _, loc := range cfgOuter.FindAllIndex(text, -1) {
-		end := itemEnd(string(text), loc[0])
-		// Locate refuses a library with crate_features, so the feature is off and only the attribute goes.
-		if cfgIdle.MatchString(raw[loc[0]:]) {
-			end = groupEnd(string(text), loc[0])
-		}
-
-		blankRange(text, loc[0], end)
+		blankRange(text, loc[0], itemEnd(string(text), loc[0]))
 	}
 
 	for _, loc := range macroOpen.FindAllIndex(text, -1) {
@@ -243,6 +244,19 @@ func reachable(dir string) map[string]string {
 	}
 
 	return found
+}
+
+// plainModules refuses a lib file below the root that declares a module in a file of its own, since
+// nothing says whether that file sits beside it or in a lib folder.
+func plainModules(dir string) error {
+	for rel, text := range reachable(dir) {
+		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+		if stem == rootModule && path.Dir(rel) != "." && len(declared(rel, text)) > 0 {
+			return refuse("src/%.100q declares a module in a file of its own", rel)
+		}
+	}
+
+	return nil
 }
 
 // twice tells a module with two files, of which srcs picks the one that is built.

@@ -54,8 +54,6 @@ func validateClaims(claimed []claims.Property) error {
 		return fmt.Errorf("%w: more than %d properties", ErrClaim, MaxClaims)
 	}
 
-	seen := make(map[string]bool, len(claimed))
-
 	for _, prop := range claimed {
 		switch prop.Status {
 		case statusProved, statusAssumed, statusFailed:
@@ -66,7 +64,16 @@ func validateClaims(claimed []claims.Property) error {
 		if !nameOK(prop.Name) {
 			return fmt.Errorf("%w: name %q", ErrClaim, prop.Name)
 		}
+	}
 
+	return nil
+}
+
+// CheckUnique is ErrDuplicate when two claims share a name, which a new publish may not.
+func CheckUnique(claimed []claims.Property) error {
+	seen := make(map[string]bool, len(claimed))
+
+	for _, prop := range claimed {
 		if seen[prop.Name] {
 			return fmt.Errorf("%w: claim %q", ErrDuplicate, prop.Name)
 		}
@@ -77,8 +84,10 @@ func validateClaims(claimed []claims.Property) error {
 	return nil
 }
 
-// Judge gives one property per claimed one, in claim order, proved when the compiler admitted or
-// accepted a declaration and every text the claim shows is that declaration's.
+// Judge gives one property per distinct name, in claim order, proved when every claim of that name
+// is met by a declaration that the compiler admitted or accepted and that has every text the claim
+// shows. A claim that no declaration of its name meets is matched by what it covers to a name that
+// gained a module.
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 	err := validateClaims(claimed)
 	if err != nil {
@@ -86,6 +95,7 @@ func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 	}
 
 	declared := make(map[string]Status, len(statuses))
+	covering := make(map[string][]Status, len(statuses))
 
 	for _, stat := range statuses {
 		_, dup := declared[stat.Name]
@@ -94,12 +104,25 @@ func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 		}
 
 		declared[stat.Name] = stat
+		covering[stat.Covers] = append(covering[stat.Covers], stat)
 	}
 
 	props := make([]Property, 0, len(claimed))
+	listed := make(map[string]int, len(claimed))
+
 	for _, prop := range claimed {
 		stat := declared[prop.Name]
-		props = append(props, Property{Name: prop.Name, Proved: proves(&stat, &prop)})
+		proved := proves(&stat, &prop) || renamed(covering[prop.Covers], &prop)
+
+		at, twice := listed[prop.Name]
+		if twice {
+			props[at].Proved = props[at].Proved && proved
+
+			continue
+		}
+
+		listed[prop.Name] = len(props)
+		props = append(props, Property{Name: prop.Name, Proved: proved})
 	}
 
 	return props, nil
@@ -109,6 +132,26 @@ func proves(stat *Status, prop *claims.Property) bool {
 	return (stat.Status == statusAdmitted || stat.Status == statusAccepted) &&
 		same(prop.Says, stat.Says) && same(prop.Scope, stat.Scope) &&
 		same(prop.Covers, stat.Covers) && same(prop.Statement, stat.Statement)
+}
+
+// renamed holds when exactly one declaration is the claim under a longer name, and it is proved.
+// Its scope has to be the claim's own, so that no new assumption passes unsaid.
+func renamed(covered []Status, prop *claims.Property) bool {
+	if prop.Covers == "" {
+		return false
+	}
+
+	found, proved := 0, false
+
+	for idx := range covered {
+		stat := &covered[idx]
+		if strings.HasSuffix(stat.Name, "::"+prop.Name) && stat.Scope == prop.Scope &&
+			same(prop.Says, stat.Says) && same(prop.Statement, stat.Statement) {
+			found, proved = found+1, proves(stat, prop)
+		}
+	}
+
+	return found == 1 && proved
 }
 
 // same holds when a claim gives no text to show, or the source's own.
@@ -121,30 +164,26 @@ func AllProved(props []Property) bool {
 }
 
 // Differing gives the names of the properties that the check did not prove and that are claimed as
-// proved, or all it did not prove when none is claimed as proved, in claim order. It is an error when
-// the claims or the checked names are malformed or the names differ.
+// proved, or all it did not prove when none is claimed as proved, each once and in claim order. It is
+// an error when the claims or the checked names are malformed or the names differ.
 func Differing(claimed []claims.Property, checked []Property) ([]string, error) {
 	err := validateClaims(claimed)
 	if err != nil {
 		return nil, err
 	}
 
-	proved := make(map[string]bool, len(checked))
-
-	for _, prop := range checked {
-		_, dup := proved[prop.Name]
-		if dup {
-			return nil, fmt.Errorf("%w: checked %q", ErrDuplicate, prop.Name)
-		}
-
-		proved[prop.Name] = prop.Proved
+	proved, err := byName(checked)
+	if err != nil {
+		return nil, err
 	}
 
-	if len(proved) != len(claimed) {
+	if len(proved) != distinct(claimed) {
 		return nil, fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
 	}
 
 	var names []string
+
+	listed := make(map[string]bool, len(proved))
 
 	unbuilt := !slices.ContainsFunc(claimed, func(prop claims.Property) bool {
 		return prop.Status == statusProved
@@ -156,12 +195,38 @@ func Differing(claimed []claims.Property, checked []Property) ([]string, error) 
 			return nil, fmt.Errorf("%w: properties differ from the claim", ErrVerdict)
 		}
 
-		if !held && (unbuilt || prop.Status == statusProved) {
+		differs := !held && (unbuilt || prop.Status == statusProved)
+		if differs && !listed[prop.Name] {
 			names = append(names, prop.Name)
+			listed[prop.Name] = true
 		}
 	}
 
 	return names, nil
+}
+
+func byName(checked []Property) (map[string]bool, error) {
+	proved := make(map[string]bool, len(checked))
+
+	for _, prop := range checked {
+		_, dup := proved[prop.Name]
+		if dup {
+			return nil, fmt.Errorf("%w: checked %q", ErrDuplicate, prop.Name)
+		}
+
+		proved[prop.Name] = prop.Proved
+	}
+
+	return proved, nil
+}
+
+func distinct(claimed []claims.Property) int {
+	names := make(map[string]bool, len(claimed))
+	for _, prop := range claimed {
+		names[prop.Name] = true
+	}
+
+	return len(names)
 }
 
 // Compare is Differ when Differing names a property, Match when it names none, and an error when
