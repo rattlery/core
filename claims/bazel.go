@@ -352,8 +352,13 @@ func CompilerHash(root string) (string, error) {
 		return "", err
 	}
 
+	folder := filepath.FromSlash(path)
+	if !filepath.IsAbs(folder) {
+		folder = filepath.Join(root, folder)
+	}
+
 	binary, err := os.ReadFile( //nolint:gosec // the toolchain the workspace names
-		filepath.Join(root, filepath.FromSlash(path), "build", "rattle"),
+		filepath.Join(folder, "build", "rattle"),
 	)
 	if err != nil {
 		return "", fmt.Errorf("hash rattle: %w", err)
