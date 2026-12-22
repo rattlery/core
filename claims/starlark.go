@@ -182,6 +182,62 @@ func (l *lexer) value() (value, error) {
 	}
 }
 
+func (l *lexer) glob() (value, error) {
+	out := value{str: globbed, list: nil, kind: kindList}
+
+	if !l.is("(") || !l.is("[") {
+		return out, errSyntax
+	}
+
+	patterns, err := l.strings("]")
+	out.list = patterns
+
+	if err != nil {
+		return out, err
+	}
+
+	options, err := l.globOptions()
+	if _, excluded := options["exclude"]; excluded {
+		out.str = ""
+	}
+
+	return out, err
+}
+
+func (l *lexer) globOptions() (map[string]value, error) {
+	taken := map[string]value{}
+
+	for !l.is(")") {
+		if !l.is(",") {
+			return taken, errSyntax
+		}
+
+		if l.is(")") {
+			break
+		}
+
+		key, err := l.keyword(taken)
+		if err != nil {
+			return taken, err
+		}
+
+		taken[key], err = l.value()
+		if err != nil {
+			return taken, err
+		}
+
+		if !globKeyword(key, taken[key]) {
+			return taken, errSyntax
+		}
+	}
+
+	return taken, nil
+}
+
+func globKeyword(key string, got value) bool {
+	return got.kind == map[string]kind{"exclude": kindList, "allow_empty": kindBool}[key]
+}
+
 func (l *lexer) keyword(taken map[string]value) (string, error) {
 	key, err := l.next()
 
@@ -202,7 +258,12 @@ func (l *lexer) args() (map[string]value, error) {
 			return nil, err
 		}
 
-		args[key], err = l.value()
+		read := l.value
+		if slices.Contains([]string{attrSources, attrSpecs, attrProofs}, key) && l.is("glob") {
+			read = l.glob
+		}
+
+		args[key], err = read()
 		if err != nil {
 			return nil, err
 		}
@@ -234,14 +295,33 @@ func (l *lexer) load() error {
 	return nil
 }
 
+// typed refuses a value that Bazel reads and this parser would take for empty.
+func typed(args map[string]value) bool {
+	for key, got := range args {
+		switch key {
+		case attrDeps, attrTestDeps, attrSources, attrUnproved, attrOpenTests, attrAxioms:
+			if got.kind != kindList {
+				return false
+			}
+		case attrName, "crate":
+			if got.kind != kindString {
+				return false
+			}
+		default:
+		}
+	}
+
+	return true
+}
+
 func (l *lexer) statement(rule string) ([]call, error) {
 	switch rule {
 	case "load":
 		return nil, l.load()
 	case libraryRule, testRule, binaryRule, "package":
 		args, err := l.args()
-		if err != nil {
-			return nil, err
+		if err != nil || !typed(args) {
+			return nil, errSyntax
 		}
 
 		_, visibility := args["default_visibility"]

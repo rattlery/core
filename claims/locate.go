@@ -21,6 +21,18 @@ const (
 	attrName     = "name"
 	attrProved   = "proved"
 	pyTrue       = "True"
+
+	attrUnproved  = "unproved"
+	attrOpenTests = "unproved_tests"
+	attrAxioms    = "axioms"
+
+	attrDeps     = "deps"
+	attrTestDeps = "test_deps"
+	attrSources  = "srcs"
+	attrRoot     = "root"
+	attrSpecs    = "specs"
+	attrProofs   = "proofs"
+	globbed      = "glob"
 )
 
 var ErrRefused = errors.New("the package could not be checked")
@@ -273,7 +285,7 @@ func (c *closure) dependency(want label) error {
 }
 
 func assumesNothing(lib *call, what, name string) error {
-	for _, key := range []string{"unproved", "unproved_tests", "axioms"} {
+	for _, key := range []string{attrUnproved, attrOpenTests, attrAxioms} {
 		if len(lib.list(key)) > 0 {
 			return refuse("%s %s sets %s", what, name, key)
 		}
@@ -303,8 +315,8 @@ func (c *closure) library(want label) (call, error) {
 
 func strict(lib *call, name string) error {
 	allowed := []string{
-		attrName, "deps", "visibility", "test_deps", "crate_edition", "const_eval",
-		attrProved, "unproved", "unproved_tests", "axioms",
+		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 	}
 
 	for key := range lib.args {
@@ -349,7 +361,7 @@ func (c *closure) load(pkg string) ([]call, error) {
 }
 
 func noSubpackages(dir string) error {
-	for _, folder := range []string{"src", "specs", "lemmas", "proofs"} {
+	for _, folder := range []string{"src", attrSpecs, "lemmas", attrProofs} {
 		err := filepath.WalkDir(
 			filepath.Join(dir, folder),
 			func(_ string, entry fs.DirEntry, err error) error {
