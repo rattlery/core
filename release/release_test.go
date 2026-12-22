@@ -28,10 +28,17 @@ func signer(t *testing.T) hybrid.Signer { //nolint:ireturn // the signer type is
 	return key
 }
 
+const version = "v1.2.3"
+
 func envelope(t *testing.T, key hybrid.Signer, context hybrid.Context, sums string) []byte {
 	t.Helper()
 
-	env, err := hybrid.Seal(key, context, []byte(sums))
+	message, err := release.Message(version, []byte(sums))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env, err := hybrid.Seal(key, context, message)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +56,12 @@ func TestVerifyAcceptsTheReleaseKeysSignature(t *testing.T) {
 	key := signer(t)
 	sums := sumLine("rtly_linux_amd64.tar.gz", "one") + sumLine("rtly_windows_amd64.zip", "two")
 
-	got, err := release.Verify(
-		rootWith(key.Public()),
-		[]byte(sums),
-		envelope(t, key, hybrid.ContextRelease, sums),
-	)
+	env, err := release.Sign(key, version, []byte(sums))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := release.Verify(rootWith(key.Public()), version, []byte(sums), env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,8 +90,9 @@ func TestVerifyRefusals(t *testing.T) {
 		sums string
 		env  []byte
 	}{
-		"no release key":      {rootWith(), sums, env},
-		"another release key": {rootWith(other.Public()), sums, env},
+		"signed checksums alone": {rootWith(key.Public()), sums, bare(t, key, sums)},
+		"no release key":         {rootWith(), sums, env},
+		"another release key":    {rootWith(other.Public()), sums, env},
 		"signed under the root context": {
 			rootWith(key.Public()),
 			sums,
@@ -94,9 +103,35 @@ func TestVerifyRefusals(t *testing.T) {
 	}
 
 	for name, tc := range cases {
-		_, err := release.Verify(tc.root, []byte(tc.sums), tc.env)
+		_, err := release.Verify(tc.root, version, []byte(tc.sums), tc.env)
 		if !errors.Is(err, release.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func bare(t *testing.T, key hybrid.Signer, sums string) []byte {
+	t.Helper()
+
+	env, err := hybrid.Seal(key, hybrid.ContextRelease, []byte(sums))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return env
+}
+
+func TestVerifyRefusesAnotherVersion(t *testing.T) {
+	t.Parallel()
+
+	key := signer(t)
+	sums := sumLine("a", "one")
+	env := envelope(t, key, hybrid.ContextRelease, sums)
+
+	for _, other := range []string{"v1.2.4", "v1.2.2", "1.2.3", ""} {
+		_, err := release.Verify(rootWith(key.Public()), other, []byte(sums), env)
+		if !errors.Is(err, release.ErrInvalid) {
+			t.Errorf("%q: %v", other, err)
 		}
 	}
 }

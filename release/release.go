@@ -1,4 +1,4 @@
-// Package release checks the signed checksums.txt of an rtly or toolchain release.
+// Package release signs and checks the checksums.txt of an rtly release.
 package release
 
 import (
@@ -12,16 +12,60 @@ import (
 	"github.com/rattlery/core/hybrid"
 )
 
-const hexLen = 2 * sha256.Size
+const (
+	product = "rtly"
+	head    = "rattlery release\n"
+	hexLen  = 2 * sha256.Size
+)
 
 var ErrInvalid = errors.New("the release checksums are not valid")
 
 // Sums maps a file name to the lower-case hex SHA-256 that checksums.txt gives it.
 type Sums map[string]string
 
-// Verify checks the envelope over checksums.txt against the release keys of the root file (rootfile.Root.Release)
-// and returns the file hashes it lists.
-func Verify(releaseKeys []hybrid.PublicKey, checksums, envelope []byte) (Sums, error) {
+// Message builds the bytes a release key signs: they bind checksums.txt to one rtly version.
+func Message(version string, checksums []byte) ([]byte, error) {
+	if !ValidEntry(product, version) {
+		return nil, fmt.Errorf("%w: version %q", ErrInvalid, version)
+	}
+
+	sum := sha256.Sum256(checksums)
+
+	return []byte(head + product + "\n" + version + "\n" + hex.EncodeToString(sum[:]) + "\n"), nil
+}
+
+// Sign returns the envelope that goes beside checksums.txt of this version.
+func Sign(signer hybrid.Signer, version string, checksums []byte) ([]byte, error) {
+	_, err := ParseSums(checksums)
+	if err != nil {
+		return nil, err
+	}
+
+	message, err := Message(version, checksums)
+	if err != nil {
+		return nil, err
+	}
+
+	envelope, err := hybrid.Seal(signer, hybrid.ContextRelease, message)
+	if err != nil {
+		return nil, fmt.Errorf("%w: sign: %w", ErrInvalid, err)
+	}
+
+	return envelope, nil
+}
+
+// Verify checks that the envelope signs this checksums.txt as this version, with a release key of the root file
+// (rootfile.Root.Release), and returns the file hashes it lists.
+func Verify(
+	releaseKeys []hybrid.PublicKey,
+	version string,
+	checksums, envelope []byte,
+) (Sums, error) {
+	message, err := Message(version, checksums)
+	if err != nil {
+		return nil, err
+	}
+
 	keys := func(id string) (hybrid.PublicKey, bool) {
 		for _, key := range releaseKeys {
 			if key.ID() == id {
@@ -32,7 +76,7 @@ func Verify(releaseKeys []hybrid.PublicKey, checksums, envelope []byte) (Sums, e
 		return hybrid.PublicKey{}, false
 	}
 
-	_, err := hybrid.Open(keys, hybrid.ContextRelease, checksums, bytes.TrimSpace(envelope))
+	_, err = hybrid.Open(keys, hybrid.ContextRelease, message, bytes.TrimSpace(envelope))
 	if err != nil {
 		return nil, fmt.Errorf("%w: signature: %w", ErrInvalid, err)
 	}
