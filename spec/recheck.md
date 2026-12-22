@@ -16,6 +16,7 @@ package recheck
 
 const (
     KindVerdict = "recheck"
+    Method      = 2
     MaxLine     = 1048576
     TimeLayout  = "2006-01-02T15:04:05Z"
     MaxClaims   = 1000
@@ -50,7 +51,7 @@ func AllProved(props []Property) bool
 
 ## Verdict
 
-- A verdict line is the canonical JSON (`spec/canon.md`) of one object with the members `kind`, `name`, `version`, `sha256`, `compiler_hash`, `toolchain_hash`, `time`, `method` and `properties`, and no others. `method` is a non-negative integer. `properties` is an array of objects with the members `name` and `proved` (a boolean), in the order of the array. An empty array is allowed.
+- A verdict line is the canonical JSON (`spec/canon.md`) of one object with the members `kind`, `name`, `version`, `sha256`, `compiler_hash`, `toolchain_hash`, `time`, `method` and `properties`, and no others. `method` is a non-negative integer. `Method` is the one checkers use today and the lowest that counts towards a tier. It goes up when the way packages are checked changes so much that older verdicts no longer count. A verdict with a lower method still parses, so the reader has to compare it. `properties` is an array of objects with the members `name` and `proved` (a boolean), in the order of the array. An empty array is allowed.
 - A line is at most `MaxLine` bytes, which is canon's input limit. `Encode` and `ParseVerdict` use the same limit and refuse a longer line. The limit always holds a verdict that is well formed: a verdict has at most `MaxClaims` properties of at most `MaxName` bytes each, and no name byte spells as more than 2 bytes, since only `"` and `\` escape and control characters are refused. So the properties take at most 1000 x (200 x 2 + 28) = 428000 bytes, and the other members take under 1000 bytes, which is far below 1048576.
 - A verdict is well formed when all of these hold, and `Encode` and `ParseVerdict` refuse any other:
   - `kind` is `recheck`.

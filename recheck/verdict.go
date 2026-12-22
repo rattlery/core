@@ -16,6 +16,8 @@ import (
 const (
 	KindVerdict = "recheck"
 
+	Method = 2
+
 	MaxLine    = canon.MaxInput
 	TimeLayout = "2006-01-02T15:04:05Z"
 	minYear    = 1970
