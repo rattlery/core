@@ -228,7 +228,7 @@ func reachable(dir string) map[string]string {
 		rel := todo[0]
 		todo = todo[1:]
 
-		if _, seen := found[rel]; seen {
+		if _, seen := found[rel]; seen || twice(src, rel) {
 			continue
 		}
 
@@ -257,6 +257,21 @@ func plainModules(dir string) error {
 	}
 
 	return nil
+}
+
+// twice tells a module with two files, of which srcs picks the one that is built.
+func twice(src, rel string) bool {
+	stem := strings.TrimSuffix(strings.TrimSuffix(rel, path.Ext(rel)), "/mod")
+	files := 0
+
+	for _, end := range []string{".rt", ".rs", "/mod.rt", "/mod.rs"} {
+		_, err := os.Stat(filepath.Join(src, filepath.FromSlash(stem+end)))
+		if err == nil {
+			files++
+		}
+	}
+
+	return files > 1
 }
 
 type inline struct {

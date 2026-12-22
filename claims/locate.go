@@ -14,21 +14,32 @@ import (
 )
 
 const (
-	rulesFile     = "@rattle//bazel:rules.bzl"
-	rattlePrefix  = "@rattle//"
-	libraryRule   = "rattle_library"
-	testRule      = "rattle_test"
-	binaryRule    = "rattle_binary"
-	attrName      = "name"
-	attrProved    = "proved"
-	pyTrue        = "True"
-	attrSliced    = "sliced"
-	attrLarge     = "large"
-	attrDepth     = "needs_type_depth"
-	attrUsesCore  = "uses_core"
+	rulesFile    = "@rattle//bazel:rules.bzl"
+	rattlePrefix = "@rattle//"
+	libraryRule  = "rattle_library"
+	testRule     = "rattle_test"
+	binaryRule   = "rattle_binary"
+	attrName     = "name"
+	attrProved   = "proved"
+	pyTrue       = "True"
+
 	attrUnproved  = "unproved"
 	attrOpenTests = "unproved_tests"
-	defaultDepth  = 128
+	attrAxioms    = "axioms"
+
+	attrDeps     = "deps"
+	attrTestDeps = "test_deps"
+	attrSources  = "srcs"
+	attrRoot     = "root"
+	attrSpecs    = "specs"
+	attrProofs   = "proofs"
+	globbed      = "glob"
+
+	attrSliced   = "sliced"
+	attrLarge    = "large"
+	attrDepth    = "needs_type_depth"
+	attrUsesCore = "uses_core"
+	defaultDepth = 128
 )
 
 var ErrRefused = errors.New("the package could not be checked")
@@ -257,7 +268,7 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
-	if len(lib.list("axioms")) > 0 {
+	if len(lib.list(attrAxioms)) > 0 {
 		return target{}, refuse("the library %s sets axioms", want.name)
 	}
 
@@ -299,7 +310,7 @@ func (c *closure) claimed(want label) (target, error) {
 }
 
 func (c *closure) deps(lib *call, from string) error {
-	for _, dep := range slices.Concat(lib.list("deps"), lib.list("test_deps")) {
+	for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
 		if strings.HasPrefix(dep, rattlePrefix) {
 			continue
 		}
@@ -378,7 +389,7 @@ func (c *closure) node(want label) node {
 	out := node{deps: nil, open: len(lib.list(attrUnproved)) > 0}
 	listed := map[label]bool{}
 
-	for _, dep := range slices.Concat(lib.list("deps"), lib.list("test_deps")) {
+	for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
 		below, ok := parseLabel(dep, want.pkg)
 		if ok && c.claims[below] && !listed[below] {
 			listed[below] = true
@@ -392,7 +403,7 @@ func (c *closure) node(want label) node {
 }
 
 func assumesNothing(lib *call, name string) error {
-	for _, key := range []string{attrUnproved, attrOpenTests, "axioms"} {
+	for _, key := range []string{attrUnproved, attrOpenTests, attrAxioms} {
 		if len(lib.list(key)) > 0 {
 			return refuse("its dependency %s sets %s", name, key)
 		}
@@ -419,20 +430,9 @@ func (c *closure) library(want label) (call, error) {
 
 func strict(lib *call, name string) error {
 	allowed := []string{
-		attrName,
-		"deps",
-		"visibility",
-		"test_deps",
-		"crate_edition",
-		"const_eval",
-		attrProved,
-		attrUnproved,
-		attrOpenTests,
-		"axioms",
-		attrSliced,
-		attrLarge,
-		attrDepth,
-		attrUsesCore,
+		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrProved, attrUnproved, attrOpenTests, attrAxioms,
+		attrSliced, attrLarge, attrDepth, attrUsesCore,
 	}
 
 	for key := range lib.args {
@@ -526,7 +526,7 @@ func index(calls []call, pkg string) folder {
 }
 
 func noSubpackages(dir string) error {
-	for _, folder := range []string{"src", "specs", "lemmas", "proofs"} {
+	for _, folder := range []string{"src", attrSpecs, "lemmas", attrProofs} {
 		err := filepath.WalkDir(
 			filepath.Join(dir, folder),
 			func(_ string, entry fs.DirEntry, err error) error {
