@@ -125,7 +125,7 @@ The tests that run are the `rattle_test` targets of the library's folder whose `
 2. Use x86-64 Linux (the checker runs Debian 13) with `ca-certificates`, `git`, `curl`, `zstd`, `util-linux` and `iproute2`, and [Bazel 9.3.1](https://github.com/bazelbuild/bazel/releases/tag/9.3.1).
 3. Unpack the [Rattle release](https://github.com/apenugon/maraca/releases/tag/v0.1.0) (`rattle-0.1.0-x86_64-linux.tar.zst`) into the `rattle` folder and add an empty `user.bazelrc` there. Its `build/rattle` must hash to the verdict's `compiler_hash`.
 4. `Unpack` the archive, so a shipped lockfile is gone, then follow the steps above. The first run needs the network and `--lockfile_mode=update`, to fill the repository cache and write the lockfile. The checker builds with the network off and `--lockfile_mode=error`, as an unprivileged user, with the environment of `Env` and at most 32 GiB of memory, 65536 open files and 4096 processes.
-5. `Judge` the claims with `BazelStatuses` and compare `properties` and `compiler_hash` with the verdict. `time` differs on every run, and `toolchain_hash` names the antt bundle, which a Bazel build does not use.
+5. Read a claim shown as `unchecked` as `assumed`: an import shows that until a re-check matches. `Judge` the claims with `BazelStatuses` and compare `properties` and `compiler_hash` with the verdict. `time` differs on every run, and `toolchain_hash` names the antt bundle, which a Bazel build does not use.
 
 ## Report
 
