@@ -58,10 +58,12 @@ func TestSourceProperties(t *testing.T) {
 	t.Parallel()
 
 	dir := writeTree(t, map[string]string{
-		libFile:             "mod text;\n" + contractSample,
-		"src/text/mod.rt":   "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }",
-		"lemmas/Round.antt": "pub round-trip {𝓁} : ∀ x. decode (encode x) ≡ x\n  → ⊤\n\npub other : ⊤\n",
-		"proofs/Ignored.rt": "fn g() ensures { ⊥ } {}",
+		libFile:                     "mod text;\n" + contractSample,
+		"src/text/mod.rt":           "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }",
+		"lemmas/Round.antt":         "pub round-trip {𝓁} : ∀ x. decode (encode x) ≡ x\n  → ⊤\n\npub other : ⊤\n",
+		"lemmas/ForTests.antt":      "pub only-tests : ⊤\n",
+		"lemmas/ForTests/Deep.antt": "pub deeper : ⊤\n",
+		"proofs/Ignored.rt":         "fn g() ensures { ⊥ } {}",
 	})
 
 	got := claims.SourceProperties(dir, "demo", []string{"Prim.Axiom.lem"}, nil)

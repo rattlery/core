@@ -87,6 +87,11 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			continue
 		}
 
+		// The build of a library leaves out antt's ForTests modules, so it proves nothing in them.
+		if slices.Contains(strings.Split(strings.TrimSuffix(rel, ".antt"), "/"), "ForTests") {
+			continue
+		}
+
 		module := modulePath(crate, "lemmas/"+rel)
 
 		for _, lemma := range lemmas(string(raw)) {
