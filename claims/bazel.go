@@ -3,7 +3,9 @@ package claims
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,7 +58,7 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	pkg, err := parseTarget(text)
+	pkg, err := parseTarget(dir, text)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -135,7 +137,7 @@ func readBuild(dir string) (string, error) {
 	return "", fmt.Errorf("%w: no BUILD.bazel in %s", ErrBad, dir)
 }
 
-func parseTarget(text string) (target, error) {
+func parseTarget(dir, text string) (target, error) {
 	calls, err := parseBuild(text)
 	if err != nil {
 		return target{}, fmt.Errorf("%w: %w", ErrBad, err)
@@ -172,7 +174,53 @@ func parseTarget(text string) (target, error) {
 		return target{}, fmt.Errorf("%w: the rattle_library has no name", ErrBad)
 	}
 
-	return pkg, provedTrue(&lib)
+	err = provedTrue(&lib)
+	if err != nil {
+		return target{}, err
+	}
+
+	return pkg, harmless(dir, &lib)
+}
+
+// harmless refuses an attribute that could change what the rules prove, and any unknown one.
+func harmless(dir string, lib *call) error {
+	unchanging := []string{
+		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrProved, attrUnproved, attrOpenTests, attrAxioms,
+		attrSources, "large", "proof_megabytes", "threads", "fuel",
+	}
+	layout := map[string][]string{
+		attrSpecs:  {"specs/**/*.antt", "lemmas/**/*.antt"},
+		attrProofs: {"proofs/**/*.antt"},
+	}
+
+	for key, got := range lib.args {
+		if key == attrRoot && defaultRoot(dir, got) {
+			continue
+		}
+
+		patterns, laid := layout[key]
+		if laid && got.str == globbed && slices.Equal(got.list, patterns) {
+			continue
+		}
+
+		if !slices.Contains(unchanging, key) {
+			return fmt.Errorf("%w: the rattle_library sets %.40s", ErrBad, key)
+		}
+	}
+
+	return nil
+}
+
+func defaultRoot(dir string, root value) bool {
+	for stem, other := range map[string]string{"src/lib.rt": "src/lib.rs", "src/lib.rs": "src/lib.rt"} {
+		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(other)))
+		if root.kind == kindString && root.str == stem && errors.Is(err, fs.ErrNotExist) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func provedTrue(lib *call) error {

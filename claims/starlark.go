@@ -182,24 +182,34 @@ func (l *lexer) value() (value, error) {
 	}
 }
 
-// glob reads a glob of literals. No claim is read from srcs, so its files stay unlisted.
 func (l *lexer) glob() (value, error) {
-	out := value{str: "", list: []string{}, kind: kindList}
+	out := value{str: globbed, list: nil, kind: kindList}
 
 	if !l.is("(") || !l.is("[") {
 		return out, errSyntax
 	}
 
-	_, err := l.strings("]")
+	patterns, err := l.strings("]")
+	out.list = patterns
+
 	if err != nil {
 		return out, err
 	}
 
+	options, err := l.globOptions()
+	if _, excluded := options["exclude"]; excluded {
+		out.str = ""
+	}
+
+	return out, err
+}
+
+func (l *lexer) globOptions() (map[string]value, error) {
 	taken := map[string]value{}
 
 	for !l.is(")") {
 		if !l.is(",") {
-			return out, errSyntax
+			return taken, errSyntax
 		}
 
 		if l.is(")") {
@@ -208,21 +218,24 @@ func (l *lexer) glob() (value, error) {
 
 		key, err := l.keyword(taken)
 		if err != nil {
-			return out, err
+			return taken, err
 		}
 
 		taken[key], err = l.value()
 		if err != nil {
-			return out, err
+			return taken, err
 		}
 
-		want := map[string]kind{"exclude": kindList, "allow_empty": kindBool}[key]
-		if taken[key].kind != want {
-			return out, errSyntax
+		if !globKeyword(key, taken[key]) {
+			return taken, errSyntax
 		}
 	}
 
-	return out, nil
+	return taken, nil
+}
+
+func globKeyword(key string, got value) bool {
+	return got.kind == map[string]kind{"exclude": kindList, "allow_empty": kindBool}[key]
 }
 
 func (l *lexer) keyword(taken map[string]value) (string, error) {
@@ -246,7 +259,7 @@ func (l *lexer) args() (map[string]value, error) {
 		}
 
 		read := l.value
-		if key == "srcs" && l.is("glob") {
+		if slices.Contains([]string{attrSources, attrSpecs, attrProofs}, key) && l.is("glob") {
 			read = l.glob
 		}
 
@@ -286,7 +299,7 @@ func (l *lexer) load() error {
 func typed(args map[string]value) bool {
 	for key, got := range args {
 		switch key {
-		case "deps", "test_deps", "srcs", attrUnproved, attrOpenTests, attrAxioms:
+		case attrDeps, attrTestDeps, attrSources, attrUnproved, attrOpenTests, attrAxioms:
 			if got.kind != kindList {
 				return false
 			}

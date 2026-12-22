@@ -185,6 +185,38 @@ func TestBazelRefusesHiddenValues(t *testing.T) {
 	}
 }
 
+func TestBazelDefaultLayout(t *testing.T) {
+	t.Parallel()
+
+	const specs = `specs = glob(["specs/**/*.antt", "lemmas/**/*.antt"], allow_empty = True)`
+
+	for attrs, accepted := range map[string]bool{
+		specs:                                 true,
+		`proofs = glob(["proofs/**/*.antt"])`: true,
+		`root = "src/lib.rt", threads = 4, large = True`:       true,
+		`root = "src/main.rt"`:                                 false,
+		`specs = []`:                                           false,
+		`proofs = glob(["proofs/a.antt"])`:                     false,
+		`proofs = glob(["proofs/**/*.antt"], exclude = ["a"])`: false,
+		`sliced = True`:                                        false,
+		`proves_on_build = False`:                              false,
+		`needs_type_depth = 9`:                                 false,
+		`crate_features = ["weak"]`:                            false,
+		`crate_root = "src/lib.rt"`:                            false,
+	} {
+		dir := t.TempDir()
+		text := `load("@rattle//bazel:rules.bzl", "rattle_library")` + "\n" +
+			`rattle_library(name = "sha1", ` + attrs + ")\n"
+		write(t, filepath.Join(dir, "BUILD.bazel"), text)
+		write(t, filepath.Join(dir, "src", "lib.rt"), source)
+
+		_, err := claims.Bazel(dir)
+		if accepted && err != nil || !accepted && !errors.Is(err, claims.ErrBad) {
+			t.Errorf("%s: err = %v", attrs, err)
+		}
+	}
+}
+
 func TestBazelGlobSources(t *testing.T) {
 	t.Parallel()
 
