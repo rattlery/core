@@ -19,7 +19,7 @@ func partly() map[string]string {
 		rootBuild:             library(`name = "learning", proved = False, deps = ["//holdout"]`),
 		libFile:               source,
 		"holdout/BUILD.bazel": library(`name = "holdout", deps = ["//tools"]`),
-		"holdout/src/lib.rt":  strings.ReplaceAll(source, "blocks_for", "held"),
+		"holdout/src/lib.rt":  source,
 		"tools/MODULE.bazel":  "",
 		"tools/BUILD.bazel":   library(`name = "tools"`),
 		"tools/src/lib.rt":    "",
@@ -89,9 +89,15 @@ func checkedPartly(t *testing.T, bundle *claims.Bundle) {
 		forged[idx].Status, forged[idx].Scope = stateProved, ""
 	}
 
-	outcome, _, err = recheck.Check(forged, statuses)
+	outcome, checked, err = recheck.Check(forged, statuses)
 	if err != nil || outcome != recheck.Differ {
 		t.Errorf("forged: %q, %v", outcome, err)
+	}
+
+	for idx, prop := range checked {
+		if prop.Proved != strings.HasPrefix(forged[idx].Covers, "holdout") {
+			t.Errorf("forged %s: proved %v", prop.Name, prop.Proved)
+		}
 	}
 }
 
