@@ -95,7 +95,7 @@ func TestSourceProperties(t *testing.T) {
 			continue
 		}
 
-		if prop.Covers != exp[0] || prop.Statement != exp[1] || prop.Status != "proved" {
+		if prop.Covers != exp[0] || prop.Statement != exp[1] || prop.Status != stateProved {
 			t.Errorf("%q = %+v", prop.Name, prop)
 		}
 
@@ -117,7 +117,7 @@ func TestSourcePropertiesUnprovedModule(t *testing.T) {
 	)
 
 	got := claims.SourceProperties(dir, "demo", nil, []string{"io"})
-	if len(got) != 1 || got[0].Status != "assumed" {
+	if len(got) != 1 || got[0].Status != stateAssumed {
 		t.Errorf("got %+v", got)
 	}
 }

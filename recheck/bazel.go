@@ -85,6 +85,10 @@ func BazelRefused(exit int, stderr string) bool {
 func BazelStatuses(plan *claims.Plan) []Status {
 	statuses := make([]Status, 0, len(plan.Properties))
 	for _, prop := range plan.Properties {
+		if prop.Status != statusProved {
+			continue
+		}
+
 		statuses = append(statuses, Status{
 			Name: prop.Name, Status: statusAccepted, Says: prop.Says,
 			Scope: prop.Scope, Covers: prop.Covers, Statement: prop.Statement,

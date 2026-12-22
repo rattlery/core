@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -21,6 +22,11 @@ const (
 	attrName     = "name"
 	attrProved   = "proved"
 	pyTrue       = "True"
+	attrSliced   = "sliced"
+	attrLarge    = "large"
+	attrDepth    = "needs_type_depth"
+	attrUsesCore = "uses_core"
+	defaultDepth = 128
 )
 
 var ErrRefused = errors.New("the package could not be checked")
@@ -42,11 +48,11 @@ func refuse(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrRefused, fmt.Sprintf(format, args...))
 }
 
-// Library is the library that the memory safety claim covers, and the one at the root when the
-// claim covers nothing.
+// Library is the library that the first memory safety claim covers, and the one at the root when
+// no claim names one.
 func Library(root string, props []Property) (string, error) {
 	for _, prop := range props {
-		if prop.Name == memorySafe && targetName.MatchString(prop.Covers) {
+		if isMemorySafe(&prop) && targetName.MatchString(prop.Covers) {
 			return prop.Covers, nil
 		}
 	}
@@ -62,42 +68,45 @@ func Library(root string, props []Property) (string, error) {
 // Locate plans the build of one library in the Bazel workspace at root, and refuses
 // whatever could make that build pass without the Rattle rules proving the library.
 func Locate(root, library string) (Plan, error) {
-	found, err := scan(root, library)
+	found, err := scan(root)
 	if err != nil {
 		return Plan{}, err
 	}
 
-	if len(found) != 1 {
-		return Plan{}, refuse("%d packages hold a rattle_library named %.60q", len(found), library)
-	}
-
-	if found[0] != "" && !packagePath.MatchString(found[0]) {
-		return Plan{}, refuse("the library is in a folder Bazel cannot name")
-	}
-
-	walk := &closure{root: root, calls: map[string][]call{}, seen: map[label]bool{}}
-
-	pkg, err := walk.claimed(label{pkg: found[0], name: library})
+	want, err := only(found, library)
 	if err != nil {
 		return Plan{}, err
 	}
 
-	dir := filepath.Join(root, filepath.FromSlash(found[0]))
+	plan, err := newClosure(root, map[label]bool{want: true}).plan(want)
+	if err != nil {
+		return Plan{}, err
+	}
 
-	return Plan{
-		Library:    pkg.library,
-		Package:    found[0],
-		Tests:      pkg.tests,
-		Properties: properties(dir, &pkg),
-		Unproved:   pkg.unproved,
-		Axioms:     pkg.axioms,
-		dir:        dir,
-		pkg:        pkg,
-	}, nil
+	plan.Properties = properties(plan.dir, &plan.pkg)
+
+	return plan, nil
 }
 
-func scan(root, library string) ([]string, error) {
-	var found []string
+func only(found map[string][]string, library string) (label, error) {
+	folders := found[library]
+	if len(folders) != 1 {
+		return label{}, refuse(
+			"%d packages hold a rattle_library named %.60q",
+			len(folders),
+			library,
+		)
+	}
+
+	if folders[0] != "" && !packagePath.MatchString(folders[0]) {
+		return label{}, refuse("the library is in a folder Bazel cannot name")
+	}
+
+	return label{pkg: folders[0], name: library}, nil
+}
+
+func scan(root string) (map[string][]string, error) {
+	found := map[string][]string{}
 
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -115,13 +124,14 @@ func scan(root, library string) ([]string, error) {
 		}
 
 		if entry.IsDir() {
-			held, err := holds(file, library)
-			if held {
-				if rel == "." {
-					rel = ""
-				}
+			names, err := holds(file)
 
-				found = append(found, rel)
+			if rel == "." {
+				rel = ""
+			}
+
+			for _, name := range names {
+				found[name] = append(found[name], rel)
 			}
 
 			return err
@@ -137,20 +147,28 @@ func scan(root, library string) ([]string, error) {
 }
 
 // holds refuses a BUILD file that names the rule in a form that may hide which libraries it has.
-func holds(dir, library string) (bool, error) {
+func holds(dir string) ([]string, error) {
 	raw, err := rawBuild(dir)
 	if err != nil || !strings.Contains(raw, libraryRule) && !escapedLoad.MatchString(raw) {
-		return false, nil //nolint:nilerr // a folder with no BUILD file holds no library
+		return nil, nil //nolint:nilerr // a folder with no BUILD file holds no library
 	}
 
 	calls, err := parseBuild(raw)
 	if err != nil {
-		return false, refuse("a BUILD file names %s: %v", libraryRule, err)
+		return nil, refuse("a BUILD file names %s: %v", libraryRule, err)
 	}
 
-	return slices.ContainsFunc(calls, func(lib call) bool {
-		return lib.rule == libraryRule && lib.text(attrName) == library
-	}), nil
+	names := []string{}
+
+	for _, lib := range calls {
+		if lib.rule == libraryRule {
+			names = append(names, lib.text(attrName))
+		}
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names), nil
 }
 
 func macro(file, rel string) error {
@@ -183,10 +201,45 @@ func obeyed(rel string, entry fs.DirEntry) bool {
 	}
 }
 
+type folder struct {
+	libraries map[string]call
+	tests     map[label][]call
+}
+
 type closure struct {
-	calls map[string][]call
-	seen  map[label]bool
-	root  string
+	folders map[string]folder
+	claims  map[label]bool
+	seen    map[label]bool
+	root    string
+}
+
+func newClosure(root string, claimed map[label]bool) *closure {
+	return &closure{
+		root:    root,
+		folders: map[string]folder{},
+		claims:  claimed,
+		seen:    map[label]bool{},
+	}
+}
+
+func (c *closure) plan(want label) (Plan, error) {
+	clear(c.seen)
+
+	pkg, err := c.claimed(want)
+	if err != nil {
+		return Plan{}, err
+	}
+
+	return Plan{
+		Library:    pkg.library,
+		Package:    want.pkg,
+		Tests:      pkg.tests,
+		Properties: nil,
+		Unproved:   pkg.unproved,
+		Axioms:     pkg.axioms,
+		dir:        filepath.Join(c.root, filepath.FromSlash(want.pkg)),
+		pkg:        pkg,
+	}, nil
 }
 
 func (c *closure) claimed(want label) (target, error) {
@@ -195,25 +248,19 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
-	err = assumesNothing(&lib, "the library", want.name)
-	if err != nil {
-		return target{}, err
+	if len(lib.list("axioms")) > 0 {
+		return target{}, refuse("the library %s sets axioms", want.name)
 	}
 
 	pkg := target{
 		library:  want.name,
 		tests:    nil,
 		proved:   true,
-		unproved: []string{},
+		unproved: slices.Concat([]string{}, lib.list("unproved"), lib.list("unproved_tests")),
 		axioms:   []string{},
 	}
 
-	for _, test := range c.calls[want.pkg] {
-		crate, ok := parseLabel(test.text("crate"), want.pkg)
-		if test.rule != testRule || !ok || crate != want {
-			continue
-		}
-
+	for _, test := range c.folders[want.pkg].tests[want] {
 		if !targetName.MatchString(test.text(attrName)) {
 			return target{}, refuse("a test of %s has no plain name", want.name)
 		}
@@ -243,7 +290,7 @@ func (c *closure) deps(lib *call, from string) error {
 			return refuse("it depends on %.100q, which is outside the archive", dep)
 		}
 
-		if c.seen[next] {
+		if c.seen[next] || c.claims[next] {
 			continue
 		}
 
@@ -264,7 +311,7 @@ func (c *closure) dependency(want label) error {
 		return err
 	}
 
-	err = assumesNothing(&lib, "its dependency", want.name)
+	err = assumesNothing(&lib, want.name)
 	if err != nil {
 		return err
 	}
@@ -272,10 +319,10 @@ func (c *closure) dependency(want label) error {
 	return c.deps(&lib, want.pkg)
 }
 
-func assumesNothing(lib *call, what, name string) error {
+func assumesNothing(lib *call, name string) error {
 	for _, key := range []string{"unproved", "unproved_tests", "axioms"} {
 		if len(lib.list(key)) > 0 {
-			return refuse("%s %s sets %s", what, name, key)
+			return refuse("its dependency %s sets %s", name, key)
 		}
 	}
 
@@ -283,28 +330,37 @@ func assumesNothing(lib *call, what, name string) error {
 }
 
 func (c *closure) library(want label) (call, error) {
-	calls, err := c.load(want.pkg)
+	loaded, err := c.load(want.pkg)
 	if err != nil {
 		return call{}, err
 	}
 
-	for _, lib := range calls {
-		if lib.rule != libraryRule || lib.text(attrName) != want.name {
-			continue
-		}
-
-		err = strict(&lib, want.name)
-
-		return lib, err
+	lib, ok := loaded.libraries[want.name]
+	if !ok {
+		return call{}, refuse("there is no rattle_library //%.100s:%.60s", want.pkg, want.name)
 	}
 
-	return call{}, refuse("there is no rattle_library //%.100s:%.60s", want.pkg, want.name)
+	err = strict(&lib, want.name)
+
+	return lib, err
 }
 
 func strict(lib *call, name string) error {
 	allowed := []string{
-		attrName, "deps", "visibility", "test_deps", "crate_edition", "const_eval",
-		attrProved, "unproved", "unproved_tests", "axioms",
+		attrName,
+		"deps",
+		"visibility",
+		"test_deps",
+		"crate_edition",
+		"const_eval",
+		attrProved,
+		"unproved",
+		"unproved_tests",
+		"axioms",
+		attrSliced,
+		attrLarge,
+		attrDepth,
+		attrUsesCore,
 	}
 
 	for key := range lib.args {
@@ -318,34 +374,83 @@ func strict(lib *call, name string) error {
 		return refuse("%s is not proved, so building it proves nothing", name)
 	}
 
+	return buildSettings(lib, name)
+}
+
+func buildSettings(lib *call, name string) error {
+	for _, key := range []string{attrSliced, attrLarge} {
+		flag, given := lib.args[key]
+		if given && flag.kind != kindBool {
+			return refuse("the rattle_library %s sets %s to other than True or False", name, key)
+		}
+	}
+
+	// Rattle knows core by its crate name, so without the real one any crate so named stands in.
+	core, given := lib.args[attrUsesCore]
+	if given && (core.kind != kindBool || core.str != pyTrue) {
+		return refuse("the rattle_library %s does not use the real core", name)
+	}
+
+	depth, set := lib.args[attrDepth]
+	if set && !shallow(depth) {
+		return refuse("%s is proved only above the default max_type_depth", name)
+	}
+
 	return nil
 }
 
-func (c *closure) load(pkg string) ([]call, error) {
-	if calls, ok := c.calls[pkg]; ok {
-		return calls, nil
+// A theorem holds for its max_type_depth and every larger one, so none above the default is taken.
+func shallow(depth value) bool {
+	number, err := strconv.Atoi(depth.str)
+
+	return depth.kind == kindInt && err == nil && number <= defaultDepth
+}
+
+func (c *closure) load(pkg string) (folder, error) {
+	if loaded, ok := c.folders[pkg]; ok {
+		return loaded, nil
 	}
 
 	dir := filepath.Join(c.root, filepath.FromSlash(pkg))
 
 	raw, err := rawBuild(dir)
 	if err != nil {
-		return nil, refuse("//%.100s has no BUILD file", pkg)
+		return folder{}, refuse("//%.100s has no BUILD file", pkg)
 	}
 
 	calls, err := parseBuild(raw)
 	if err != nil {
-		return nil, refuse("//%.100s: %v", pkg, err)
+		return folder{}, refuse("//%.100s: %v", pkg, err)
 	}
 
 	err = noSubpackages(dir)
 	if err != nil {
-		return nil, err
+		return folder{}, err
 	}
 
-	c.calls[pkg] = calls
+	c.folders[pkg] = index(calls, pkg)
 
-	return calls, nil
+	return c.folders[pkg], nil
+}
+
+func index(calls []call, pkg string) folder {
+	out := folder{libraries: map[string]call{}, tests: map[label][]call{}}
+
+	for _, one := range calls {
+		switch one.rule {
+		case libraryRule:
+			if _, twice := out.libraries[one.text(attrName)]; !twice {
+				out.libraries[one.text(attrName)] = one
+			}
+		case testRule:
+			if crate, ok := parseLabel(one.text("crate"), pkg); ok {
+				out.tests[crate] = append(out.tests[crate], one)
+			}
+		default:
+		}
+	}
+
+	return out
 }
 
 func noSubpackages(dir string) error {

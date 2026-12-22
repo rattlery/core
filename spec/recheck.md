@@ -94,11 +94,11 @@ func AllProved(props []Property) bool
 
 A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder has no `antt-project.json`, or its own BUILD file has a `rattle_library`. A second program reproduces the verdict with these steps, and runs nothing else.
 
-1. `claims.Library` takes the library from the claim "memory safe, no undefined behaviour": its `covers`.
+1. `claims.Library` takes the library from the first claim named "memory safe, no undefined behaviour", alone or as `<library>::memory safe, no undefined behaviour`: its `covers`.
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle and `cache` is a repository cache folder.
 4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
-5. When it exits with status 0, `BazelStatuses(&plan)` is the result. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It declares only the properties the plan has as `proved`. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
 `BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
 
@@ -108,7 +108,8 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 
 - Not exactly one folder has a `rattle_library` with that name.
 - A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
-- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval` and `proved = True`, or a non-empty `unproved`, `unproved_tests` or `axioms`.
+- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved = True`, `unproved`, `unproved_tests`, `axioms`, `sliced` and `large` as `True` or `False`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`.
+- One of those libraries has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
 - A test of the library sets any argument but `name`, `crate`, `size` and `timeout`.
 - Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it.
 - A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
@@ -119,9 +120,17 @@ The tests that run are the `rattle_test` targets of the library's folder whose `
 
 `SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
 
+A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it.
+
 A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are.
 
 Claims read from a source that no build has proved give every property, memory safety included, the status `assumed`.
+
+### Several libraries
+
+`claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives. It refuses a workspace with no library, two libraries in one folder, and two folders with a library of the same name.
+
+With several libraries, `unproved_modules` are written `<library>::<module>`. Each plan of `Package` holds its own library's properties under their joined names.
 
 ### Reproducing a verdict
 

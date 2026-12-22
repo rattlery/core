@@ -130,7 +130,7 @@ func TestBazelUnbuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	proved := func(p claims.Property) bool { return p.Status != "assumed" }
+	proved := func(p claims.Property) bool { return p.Status != stateAssumed }
 	if len(got.Properties) != 4 || slices.ContainsFunc(got.Properties, proved) {
 		t.Errorf("out = %s", out)
 	}

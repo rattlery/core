@@ -3,6 +3,7 @@ package claims
 import (
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -49,6 +50,10 @@ type origin struct {
 }
 
 func SourceProperties(dir, crate string, assumed, unproved []string) []Property {
+	return qualify(sourced(dir, crate, assumed, unproved))
+}
+
+func sourced(dir, crate string, assumed, unproved []string) ([]Property, moduleNames) {
 	props := make([]Property, 0, maxName)
 	scope := ""
 
@@ -57,7 +62,9 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 	}
 
 	sources := reachable(dir)
-	modules := make([]string, 0, maxName)
+	modules := make(moduleNames, 0, maxName)
+
+	open := leftOut(sources, unproved)
 
 	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
 		text, compiles := sources[rel]
@@ -73,7 +80,7 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		}
 
 		from := origin{module: modulePath(crate, rel), status: statusProved, scope: scope}
-		if slices.Contains(unproved, strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))) {
+		if open[rel] {
 			from.status = statusAssumed
 		}
 
@@ -105,7 +112,65 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		}
 	}
 
-	return qualify(props, modules)
+	return props, modules
+}
+
+func moduleTree(sources map[string]string) modules {
+	below := make(map[string][]string, len(sources))
+	files, all := map[string]bool{"": true}, map[string]bool{}
+
+	for rel := range sources {
+		module := strings.TrimPrefix(modulePath("", rel), "::")
+		parts := strings.Split(module, "::")
+
+		for idx := range parts {
+			name := strings.Join(parts[:idx+1], "::")
+			below[rel], all[name] = append(below[rel], name), true
+		}
+
+		files[module] = true
+	}
+
+	return modules{below: below, files: files, all: all}
+}
+
+type moduleNames []string
+
+type modules struct {
+	below      map[string][]string
+	files, all map[string]bool
+}
+
+// Rattle names a module by its path with "-" between the parts.
+func leftOut(sources map[string]string, unproved []string) map[string]bool {
+	tree := moduleTree(sources)
+	whole, inline := map[string]bool{}, map[string]bool{}
+
+	for _, name := range unproved {
+		module := strings.ReplaceAll(name, "-", "::")
+		whole[module] = true
+
+		if tree.all[module] {
+			continue
+		}
+
+		for !tree.files[module] {
+			module = module[:max(strings.LastIndex(module, "::"), 0)]
+		}
+
+		inline[module] = true
+	}
+
+	out := make(map[string]bool, len(sources))
+
+	for rel, names := range tree.below {
+		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+		out[rel] = slices.Contains(unproved, stem) ||
+			inline[names[len(names)-1]] ||
+			slices.ContainsFunc(names, func(name string) bool { return whole[name] })
+	}
+
+	return out
 }
 
 // qualify drops repeated properties and puts the module before every name that two of them share.

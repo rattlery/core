@@ -92,27 +92,42 @@ func (plan *Plan) Claims(root, hash string) ([]byte, error) {
 
 // Unbuilt gives the claims of a source that no build has proved: every property is assumed.
 func (plan *Plan) Unbuilt(hash string) ([]byte, error) {
-	props := properties(plan.dir, &plan.pkg)
+	return plan.encode(hash, assume(properties(plan.dir, &plan.pkg)), 0)
+}
+
+func assume(props []Property) []Property {
 	for idx := range props {
 		props[idx].Status = statusAssumed
 	}
 
-	return plan.encode(hash, props, 0)
+	return props
 }
 
 func (plan *Plan) encode(hash string, props []Property, listed int) ([]byte, error) {
+	return encodePlan(hash, props, plan.pkg.unproved, max(len(plan.pkg.axioms), listed))
+}
+
+func encodePlan(hash string, props []Property, unproved []string, axioms int) ([]byte, error) {
 	return encode(&Claims{
 		Rattlec:         versionPrefix + strings.TrimPrefix(hash, "sha256:")[:versionDigits],
 		CompilerHash:    hash,
 		Properties:      props,
-		UnprovedModules: plan.pkg.unproved,
-		Axioms:          max(len(plan.pkg.axioms), listed),
+		UnprovedModules: unproved,
+		Axioms:          axioms,
 		Holes:           0,
 		ContractShare:   0,
 	})
 }
 
+func isMemorySafe(prop *Property) bool {
+	return prop.Name == memorySafe || prop.Name == prop.Covers+"::"+memorySafe
+}
+
 func properties(dir string, pkg *target) []Property {
+	return qualify(unqualified(dir, pkg))
+}
+
+func unqualified(dir string, pkg *target) ([]Property, moduleNames) {
 	safe := Property{
 		Name:      memorySafe,
 		Status:    statusProved,
@@ -122,7 +137,9 @@ func properties(dir string, pkg *target) []Property {
 		Statement: "",
 	}
 
-	return append([]Property{safe}, SourceProperties(dir, pkg.library, pkg.axioms, pkg.unproved)...)
+	found, from := sourced(dir, pkg.library, pkg.axioms, pkg.unproved)
+
+	return append([]Property{safe}, found...), append([]string{pkg.library}, from...)
 }
 
 func readBuild(dir string) (string, error) {
@@ -290,18 +307,22 @@ func CompilerHash(root string) (string, error) {
 }
 
 func countAxioms(path string) int {
+	return len(axiomLines(path))
+}
+
+func axiomLines(path string) []string {
 	raw, err := os.ReadFile(path) //nolint:gosec // a build output
 	if err != nil {
-		return 0
+		return nil
 	}
 
-	count := 0
+	var lines []string
 
 	for line := range strings.Lines(string(raw)) {
 		if strings.HasPrefix(line, "axiom ") {
-			count++
+			lines = append(lines, strings.TrimSpace(line))
 		}
 	}
 
-	return count
+	return lines
 }
