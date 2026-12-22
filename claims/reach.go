@@ -13,6 +13,7 @@ import (
 var (
 	cfgOuter   = regexp.MustCompile(`#\s*\[\s*cfg`)
 	cfgInner   = regexp.MustCompile(`#\s*!\s*\[\s*cfg`)
+	cfgIdle    = regexp.MustCompile(`^#\s*\[\s*cfg_attr\s*\(\s*feature\s*=\s*"[^"\\]*"\s*,`)
 	macroOpen  = regexp.MustCompile(`\w!\s*(?:\w+\s*)?[({\[]`)
 	modDecl    = regexp.MustCompile(`\bmod\s+(?:r#)?(\w+)\s*([;{])`)
 	clauseNext = regexp.MustCompile(
@@ -134,7 +135,13 @@ func compiled(raw string) string {
 	}
 
 	for _, loc := range cfgOuter.FindAllIndex(text, -1) {
-		blankRange(text, loc[0], itemEnd(string(text), loc[0]))
+		end := itemEnd(string(text), loc[0])
+		// Locate refuses a library with crate_features, so the feature is off and only the attribute goes.
+		if cfgIdle.MatchString(raw[loc[0]:]) {
+			end = groupEnd(string(text), loc[0])
+		}
+
+		blankRange(text, loc[0], end)
 	}
 
 	for _, loc := range macroOpen.FindAllIndex(text, -1) {
