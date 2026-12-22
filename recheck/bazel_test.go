@@ -64,7 +64,7 @@ func TestBazelRecipe(t *testing.T) {
 
 	want2 := recheck.Status{
 		Name:      "safe",
-		Status:    "accepted",
+		Status:    acceptedState,
 		Says:      "s",
 		Scope:     "sc",
 		Covers:    bazelCrate,

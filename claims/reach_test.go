@@ -12,7 +12,8 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 
 	bad := func(name string) string { return "pub fn " + name + "() -> u8 ensures { ⊥ } { 1 }\n" }
 	dir := writeTree(t, map[string]string{
-		libFile: "mod io;\nmod outer {\n    mod deep;\n}\n/* /* */\n" + bad(
+		libFile: "#[cfg_attr(feature = \"compat\", path = \"other.rs\")]\n" +
+			"mod featured;\nmod io;\nmod outer {\n    mod deep;\n}\n/* /* */\n" + bad(
 			"nested",
 		) + "*/\n" +
 			"#[cfg(nope)]\n" + bad(
@@ -31,6 +32,7 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 		),
 		"src/outer/deep.rt": bad("deep"),
 		"src/hidden.rt":     bad("hidden"),
+		"src/featured.rt":   bad("featured"),
 		"src/unused.rt":     bad("dead"),
 		"lemmas/X.antt":     "{-\n{- -}\npub falsity : ⊥\n-}\npub real : ⊤ -- note\n",
 	})
@@ -44,7 +46,7 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 
 	slices.Sort(got)
 
-	want := []string{"after", "deep", "next", "ok", "real"}
+	want := []string{"after", "deep", "featured", "next", "ok", "real"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

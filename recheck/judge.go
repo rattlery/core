@@ -78,7 +78,8 @@ func validateClaims(claimed []claims.Property) error {
 }
 
 // Judge gives one property per claimed one, in claim order, proved when the compiler admitted or
-// accepted a declaration and every text the claim shows is that declaration's.
+// accepted a declaration and every text the claim shows is that declaration's. A claim that no
+// declaration of its name meets is matched by what it covers to a name that gained a module.
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 	err := validateClaims(claimed)
 	if err != nil {
@@ -86,6 +87,7 @@ func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 	}
 
 	declared := make(map[string]Status, len(statuses))
+	covering := make(map[string][]Status, len(statuses))
 
 	for _, stat := range statuses {
 		_, dup := declared[stat.Name]
@@ -94,12 +96,14 @@ func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 		}
 
 		declared[stat.Name] = stat
+		covering[stat.Covers] = append(covering[stat.Covers], stat)
 	}
 
 	props := make([]Property, 0, len(claimed))
 	for _, prop := range claimed {
 		stat := declared[prop.Name]
-		props = append(props, Property{Name: prop.Name, Proved: proves(&stat, &prop)})
+		proved := proves(&stat, &prop) || renamed(covering[prop.Covers], &prop)
+		props = append(props, Property{Name: prop.Name, Proved: proved})
 	}
 
 	return props, nil
@@ -109,6 +113,26 @@ func proves(stat *Status, prop *claims.Property) bool {
 	return (stat.Status == statusAdmitted || stat.Status == statusAccepted) &&
 		same(prop.Says, stat.Says) && same(prop.Scope, stat.Scope) &&
 		same(prop.Covers, stat.Covers) && same(prop.Statement, stat.Statement)
+}
+
+// renamed holds when exactly one declaration is the claim under a longer name, and it is proved.
+// Its scope has to be the claim's own, so that no new assumption passes unsaid.
+func renamed(covered []Status, prop *claims.Property) bool {
+	if prop.Covers == "" {
+		return false
+	}
+
+	found, proved := 0, false
+
+	for idx := range covered {
+		stat := &covered[idx]
+		if strings.HasSuffix(stat.Name, "::"+prop.Name) && stat.Scope == prop.Scope &&
+			same(prop.Says, stat.Says) && same(prop.Statement, stat.Statement) {
+			found, proved = found+1, proves(stat, prop)
+		}
+	}
+
+	return found == 1 && proved
 }
 
 // same holds when a claim gives no text to show, or the source's own.

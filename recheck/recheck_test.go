@@ -305,7 +305,7 @@ func TestCheckMatchWhenAllProved(t *testing.T) {
 
 	run := fixed{
 		{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
-		{Name: "b", Status: "accepted", Says: "", Scope: "", Covers: "", Statement: ""},
+		{Name: "b", Status: acceptedState, Says: "", Scope: "", Covers: "", Statement: ""},
 	}
 
 	out, props, err := check(t, run, claimed("a", "b"))
