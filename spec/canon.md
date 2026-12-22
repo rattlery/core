@@ -8,7 +8,7 @@ Version 1. This is the contract for `core/canon`. A hash of canonical bytes name
 package canon
 
 const (
-    MaxInput  = 1048576
+    MaxInput  = 5242880
     MaxDepth  = 8
     MaxNumber = 9007199254740991
 )
@@ -94,7 +94,7 @@ The rest is prose, and the prose is binding.
 - A string holds every scalar value except U+0000, and holds each as raw UTF-8, with these exceptions. U+0022 is `\"` and U+005C is `\\`. U+0008, U+0009, U+000A, U+000C and U+000D are `\b`, `\t`, `\n`, `\f` and `\r`. The other controls U+0001 to U+001F are `\u00` and two lowercase hex digits. Nothing else is escaped. U+007F, U+002F, U+2028, U+2029, U+FEFF and non-characters stay raw. A string is never normalised, and two strings are equal only when their bytes are.
 - Object keys follow the string rule. Keys are compared by the bytes of their UTF-8 form after unescaping, never by the escaped text and never by UTF-16 units. Each key must be greater than the one before it. The empty key sorts first, and a key sorts after its own prefix.
 - Nesting is at most 8 containers deep. The outermost object or array is level 1. A scalar adds no level.
-- The input is at most 1048576 bytes.
+- The input is at most 5242880 bytes.
 
 ## Errors
 
@@ -178,7 +178,7 @@ All files are in `testdata/canon`. The bytes of an input file are the input, wit
 | `encode.tsv` | Lines of cap, value text and result for `Encode`. |
 | `base64.tsv` | Lines `ok`, bytes in hex, text: both directions must hold. Lines `refuse`, the text in hex, a note: `DecodeBase64` gives `BASE64`. The first vectors are those of RFC 4648 section 10. |
 
-The file column of one line of `refuse.tsv` is `repeat:20:1048577`: a hex byte and a count, meaning that many copies of the byte. The reader columns say whether Go `encoding/json` 1.27.5, Python `json` 3.15.3 and Node `JSON.parse` 26.15.1 accept the file (`ok` or `err`). Python gets the bytes, Node gets the file read as UTF-8, and Go unmarshals into `any`. Where a column is `ok`, a standard parser takes bytes that this contract refuses. Where the columns or the values differ, the parsers read the same bytes differently: the note says how.
+The file column of one line of `refuse.tsv` is `repeat:20:5242881`: a hex byte and a count, meaning that many copies of the byte. The reader columns say whether Go `encoding/json` 1.27.5, Python `json` 3.15.3 and Node `JSON.parse` 26.15.1 accept the file (`ok` or `err`). Python gets the bytes, Node gets the file read as UTF-8, and Go unmarshals into `any`. Where a column is `ok`, a standard parser takes bytes that this contract refuses. Where the columns or the values differ, the parsers read the same bytes differently: the note says how.
 
 ## Other contracts
 

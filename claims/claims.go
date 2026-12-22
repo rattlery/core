@@ -11,7 +11,11 @@ import (
 const (
 	statusProved  = "proved"
 	statusAssumed = "assumed"
-	maxClaim      = 64 << 10
+)
+
+const (
+	MaxProperties = 10000
+	MaxBytes      = 8 << 20
 )
 
 var (
@@ -145,13 +149,17 @@ func encode(claims *Claims) ([]byte, error) {
 		return nil, fmt.Errorf("%w: no antt version in the report", ErrBad)
 	}
 
+	if len(claims.Properties) > MaxProperties {
+		return nil, fmt.Errorf("%w: more than %d properties", ErrBad, MaxProperties)
+	}
+
 	out, err := json.Marshal(claims)
 	if err != nil {
 		return nil, fmt.Errorf("encode claims: %w", err)
 	}
 
-	if len(out) > maxClaim {
-		return nil, fmt.Errorf("%w: over 64 KiB", ErrBad)
+	if len(out) > MaxBytes {
+		return nil, fmt.Errorf("%w: over %d bytes", ErrBad, MaxBytes)
 	}
 
 	return out, nil

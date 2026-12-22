@@ -1,0 +1,67 @@
+package claims_test
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/core/claims"
+)
+
+func convertNames(names []string) ([]byte, error) {
+	decls := make([]string, 0, len(names))
+	for _, name := range names {
+		decls = append(decls, `{"name":"`+name+`","status":"admitted"}`)
+	}
+
+	report := `{"antt":"1","declarations":[` + strings.Join(decls, ",") + `]}`
+
+	out, err := claims.Convert([]byte(report), "sha256:ab")
+	if err != nil {
+		return nil, fmt.Errorf("convert: %w", err)
+	}
+
+	return out, nil
+}
+
+func TestConvertLimitsProperties(t *testing.T) {
+	t.Parallel()
+
+	names := make([]string, 0, claims.MaxProperties+1)
+	for i := range claims.MaxProperties + 1 {
+		names = append(names, strconv.Itoa(i))
+	}
+
+	_, err := convertNames(names[:claims.MaxProperties])
+	if err != nil {
+		t.Errorf("at the limit: %v", err)
+	}
+
+	_, err = convertNames(names)
+	if !errors.Is(err, claims.ErrBad) {
+		t.Errorf("over the limit: %v", err)
+	}
+}
+
+func TestConvertLimitsBytes(t *testing.T) {
+	t.Parallel()
+
+	small, err := convertNames([]string{"a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	longest := claims.MaxBytes - len(small) + 1
+
+	out, err := convertNames([]string{strings.Repeat("a", longest)})
+	if err != nil || len(out) != claims.MaxBytes {
+		t.Errorf("at the limit: %d bytes, %v", len(out), err)
+	}
+
+	_, err = convertNames([]string{strings.Repeat("a", longest+1)})
+	if !errors.Is(err, claims.ErrBad) {
+		t.Errorf("over the limit: %v", err)
+	}
+}

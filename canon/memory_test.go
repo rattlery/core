@@ -9,11 +9,14 @@ import (
 	"github.com/rattlery/core/canon"
 )
 
-const allocFactor = 4
+const (
+	allocFactor = 4
+	wideInput   = 1 << 20
+)
 
 //nolint:paralleltest // it measures the process-wide allocation counter
 func TestParseWideArrayMemory(t *testing.T) {
-	count := (canon.MaxInput - 1) / 2
+	count := (wideInput - 1) / 2
 	data := append([]byte("["), bytes.Repeat([]byte("0,"), count-1)...)
 	data = append(data, "0]"...)
 

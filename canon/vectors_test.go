@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxInput    = 1048576
+	maxInput    = 5242880
 	listColumns = 6
 	capColumns  = 3
 	bomText     = "\xef\xbb\xbf"

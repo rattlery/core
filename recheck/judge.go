@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	MaxClaims = 1000
+	MaxClaims = claims.MaxProperties
 	MaxName   = 200
 	MaxDepth  = 64
 )
