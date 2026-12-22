@@ -502,7 +502,7 @@ func (c *closure) below(want label, picked func(node) bool) []string {
 	return out
 }
 
-// node reads a claimed library's claimed dependencies once, each named once.
+// node reads a library's dependencies once, each named once.
 func (c *closure) node(want label) node {
 	if known, ok := c.nodes[want]; ok {
 		return known
@@ -514,7 +514,7 @@ func (c *closure) node(want label) node {
 
 	for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
 		below, ok := parseLabel(dep, want.pkg)
-		if ok && c.claims[below] && !listed[below] {
+		if ok && !listed[below] {
 			listed[below] = true
 			out.deps = append(out.deps, below)
 		}
