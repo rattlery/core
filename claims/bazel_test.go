@@ -153,7 +153,9 @@ func TestBazelRefusesHiddenValues(t *testing.T) {
 		"not a list":            library(`unproved_tests = "bad"`),
 		"axioms":                library("axioms = AXIOMS"),
 		"deps":                  library(`deps = select({})`),
-		"srcs":                  library(`srcs = glob(["*.rt"])`),
+		"computed srcs":         library(`srcs = glob(["*.rt"], exclude = CLI)`),
+		"added to a glob":       library(`srcs = glob(["*.rt"]) + SRCS`),
+		"glob in unproved":      library(`unproved = glob(["bad*"])`),
 		"twice":                 library(`unproved = [], unproved = ["bad"]`),
 		"kwargs":                library("**MORE"),
 		"macro":                 "def lib():\n    pass\n" + library(""),
@@ -180,6 +182,30 @@ func TestBazelRefusesHiddenValues(t *testing.T) {
 	if err != nil || !slices.Equal(plan.Unproved, []string{"bad"}) ||
 		!slices.Equal(plan.Axioms, []string{"ax"}) {
 		t.Errorf("plan %+v, %v", plan, err)
+	}
+}
+
+func TestBazelGlobSources(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "BUILD.bazel"), `load("@rattle//bazel:rules.bzl", "rattle_library")
+rattle_library(
+    name = "sha1",
+    srcs = glob(["src/**"], exclude = ["src/twin.rt"], allow_empty = True),
+)
+`)
+	write(t, filepath.Join(dir, "src", "lib.rt"), "mod twin;\n")
+	write(t, filepath.Join(dir, "src", "twin.rt"), source)
+	write(t, filepath.Join(dir, "src", "twin", "mod.rt"), "")
+
+	plan, err := claims.Bazel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(plan.Properties) != 1 {
+		t.Errorf("a file that may not be built is claimed: %v", plan.Properties)
 	}
 }
 

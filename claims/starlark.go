@@ -182,6 +182,49 @@ func (l *lexer) value() (value, error) {
 	}
 }
 
+// glob reads a glob of literals. No claim is read from srcs, so its files stay unlisted.
+func (l *lexer) glob() (value, error) {
+	out := value{str: "", list: []string{}, kind: kindList}
+
+	if !l.is("(") || !l.is("[") {
+		return out, errSyntax
+	}
+
+	_, err := l.strings("]")
+	if err != nil {
+		return out, err
+	}
+
+	taken := map[string]value{}
+
+	for !l.is(")") {
+		if !l.is(",") {
+			return out, errSyntax
+		}
+
+		if l.is(")") {
+			break
+		}
+
+		key, err := l.keyword(taken)
+		if err != nil {
+			return out, err
+		}
+
+		taken[key], err = l.value()
+		if err != nil {
+			return out, err
+		}
+
+		want := map[string]kind{"exclude": kindList, "allow_empty": kindBool}[key]
+		if taken[key].kind != want {
+			return out, errSyntax
+		}
+	}
+
+	return out, nil
+}
+
 func (l *lexer) keyword(taken map[string]value) (string, error) {
 	key, err := l.next()
 
@@ -202,7 +245,12 @@ func (l *lexer) args() (map[string]value, error) {
 			return nil, err
 		}
 
-		args[key], err = l.value()
+		read := l.value
+		if key == "srcs" && l.is("glob") {
+			read = l.glob
+		}
+
+		args[key], err = read()
 		if err != nil {
 			return nil, err
 		}
