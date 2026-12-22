@@ -368,9 +368,12 @@ func (e *expression) dict() value {
 			return e.fail()
 		}
 
-		if item := e.read(0); key.kind != kindString || item.kind != kindString {
+		item := e.read(0)
+		if key.kind != kindString || item.kind != kindString {
 			out.kind = kindOther
 		}
+
+		out.list = append(out.list, key.str+"\x00"+item.str)
 
 		if !e.is(",") {
 			if !e.is("}") {
@@ -381,6 +384,9 @@ func (e *expression) dict() value {
 		}
 	}
 
+	// Sorted, so that equal dictionaries compare equal.
+	slices.Sort(out.list)
+
 	return out
 }
 
@@ -388,7 +394,7 @@ func (e *expression) named(word string) value {
 	switch {
 	case word == pyTrue || word == pyFalse:
 		return value{str: word, list: nil, kind: kindBool}
-	case word == "None":
+	case word == pyNone:
 		return value{str: "", list: nil, kind: kindOther}
 	case strings.Trim(word, "0123456789") == "":
 		return value{str: word, list: nil, kind: kindInt}
@@ -507,6 +513,9 @@ func plainRules() map[string]bool {
 func reserved(name string) bool {
 	return slices.Contains(
 		[]string{
+			pyTrue,
+			pyFalse,
+			pyNone,
 			libraryRule,
 			testRule,
 			binaryRule,
@@ -519,6 +528,20 @@ func reserved(name string) bool {
 	)
 }
 
+const pyNone = "None"
+
+// loneReturn gives the line of the first carriage return that no line feed follows, or 0. Bazel
+// does not end a line or a comment there.
+func loneReturn(text string) int {
+	for at := range len(text) {
+		if text[at] == '\r' && !strings.HasPrefix(text[at+1:], "\n") {
+			return 1 + strings.Count(text[:at], "\n")
+		}
+	}
+
+	return 0
+}
+
 func parseBuild(text string) parsed {
 	out := parsed{
 		vars:    map[string]value{},
@@ -528,6 +551,10 @@ func parseBuild(text string) parsed {
 		names:   nil,
 		macros:  nil,
 		line:    0,
+	}
+
+	if line := loneReturn(text); line > 0 {
+		out.doubtf(line, "it has a carriage return without a line feed")
 	}
 
 	scan := tokens(text)
@@ -631,6 +658,12 @@ func (p *parsed) load(words []lexeme) {
 		}
 
 		p.bind(line, module, alias, symbol)
+	}
+
+	expr.is(")")
+
+	if expr.at != len(words) {
+		p.doubtf(line, "it has a load that cannot be read")
 	}
 }
 
@@ -765,7 +798,7 @@ func (p *parsed) outputs(head lexeme, args map[string]value) {
 			continue
 		}
 
-		if got.kind != kindString && got.kind != kindList {
+		if unreadable(got) {
 			p.doubtf(head.line, "%.40q has outputs that cannot be read", head.text)
 		}
 
@@ -780,6 +813,17 @@ func (p *parsed) outputs(head lexeme, args map[string]value) {
 			}
 		}
 	}
+}
+
+// unreadable tells a name of an output that is not the text Bazel reads: a glob, or one with an
+// escape, such as "\163rc" for "src".
+func unreadable(got value) bool {
+	escaped := func(out string) bool { return strings.Contains(out, "\\") }
+	if got.kind == kindString {
+		return escaped(got.str)
+	}
+
+	return got.kind != kindList || got.str != "" || slices.ContainsFunc(got.list, escaped)
 }
 
 func shadows(out string) bool {

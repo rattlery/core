@@ -528,33 +528,27 @@ func harmlessOnTest(test *call, key string) bool {
 	}
 }
 
-func bothDicts(a, b value) bool { return a.kind == kindDict && b.kind == kindDict }
+// same tells that a test gives the value its library gives.
+func same(set value, lib *call, key string) bool {
+	return set.kind == lib.args[key].kind && set.str == lib.text(key) &&
+		slices.Equal(set.list, lib.list(key))
+}
 
-// repeats tells a setting of a test that says again what its library says.
+// repeats tells a setting of a test that leaves its library's proofs as they are.
 func repeats(test, lib *call, key string) bool {
 	set := test.args[key]
 
 	switch key {
 	case attrProved:
-		return set.kind == kindBool && repeatsProved(set.str == pyFalse, lib)
+		// The library is built and proved as a target of its own, whatever a test of it sets.
+		return set.kind == kindBool && (set.str == pyFalse || !unprovedLibrary(lib))
 	case attrAxioms:
-		return unprovedLibrary(lib) && set.kind == kindList && slices.Equal(set.list, lib.list(key))
-	case attrEnv:
-		return bothDicts(set, lib.args[key])
-	case attrLogic:
-		return set.kind == kindString && set.str == lib.text(key)
+		return unprovedLibrary(lib) && same(set, lib, key)
+	case attrEnv, attrLogic:
+		return same(set, lib, key)
 	default:
 		return false
 	}
-}
-
-// Rattle asks for proved = False on the test of a library that leaves a test unproved.
-func repeatsProved(unproved bool, lib *call) bool {
-	if unprovedLibrary(lib) {
-		return unproved
-	}
-
-	return !unproved || len(lib.list(attrUnproved))+len(lib.list(attrOpenTests)) > 0
 }
 
 func (c *closure) deps(lib *call, from string) error {
@@ -744,6 +738,10 @@ func buildSettings(lib *call, name string) error {
 		}
 	}
 
+	return proofSettings(lib, name)
+}
+
+func proofSettings(lib *call, name string) error {
 	// Rattle knows core by its crate name, so without the real one any crate so named stands in.
 	core, given := lib.args[attrUsesCore]
 	if given && (core.kind != kindBool || core.str != pyTrue) {

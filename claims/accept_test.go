@@ -104,6 +104,56 @@ rattle_test(name = "o", crate = ":other", proved = False)
 	}
 }
 
+func TestPackageTakesAnUnprovedTestOfAProvedLibrary(t *testing.T) {
+	t.Parallel()
+
+	all := partly()
+	all["tools/BUILD.bazel"] = rulesLoad + `rattle_library(name = "tools")
+rattle_test(name = "t", crate = ":tools", proved = False)`
+
+	bundle, err := claims.Package(files(t, all))
+	if err != nil || len(bundle.Warnings) > 0 {
+		t.Fatal(err, bundle.Warnings)
+	}
+}
+
+func TestPackageRefusesWhatBazelReadsDifferently(t *testing.T) {
+	t.Parallel()
+
+	const (
+		library = `rattle_library(name = "a")` + "\n"
+		withEnv = `rattle_library(name = "a", crate_env = {"A": "1", "B": "2"})` + "\n" +
+			`rattle_test(name = "t", crate = ":a", crate_env = `
+	)
+
+	for name, build := range map[string]string{
+		"octal escape":    library + `genrule(name = "g", outs = ["\163rc/lib.rt"], cmd = "")`,
+		"escaped name":    library + `alias(name = "lib\x2ert", actual = ":a")`,
+		"globbed outputs": library + `genrule(name = "g", outs = glob(["x"]), cmd = "")`,
+		"True is set":     "True = False\n" + library,
+		"None is set":     "None = 1\n" + library,
+		"lone return":     "# c\rTrue = 0\n" + library,
+		"after a load":    `load("@rules_cc//cc:x.bzl", "cc_library") glob = 1` + "\n" + library,
+		"other env":       withEnv + `{"A": "1", "B": "3"})`,
+		"less env":        withEnv + `{"A": "1"})`,
+	} {
+		_, err := claims.Package(files(t, map[string]string{
+			aBuild: rulesLoad + build, aSource: source,
+		}))
+		if !errors.Is(err, claims.ErrRefused) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+
+	_, err := claims.Package(files(t, map[string]string{
+		aBuild:  rulesLoad + withEnv + `{"B": "2", "A": "1"})` + "\r\n",
+		aSource: source,
+	}))
+	if err != nil {
+		t.Errorf("the same env: %v", err)
+	}
+}
+
 func TestPackageTakesATestThatRepeatsTheAxioms(t *testing.T) {
 	t.Parallel()
 
