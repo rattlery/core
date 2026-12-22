@@ -110,123 +110,15 @@ func Judge(claimed []claims.Property, statuses []Status) ([]Property, []string, 
 	}
 
 	shared := Duplicates(claimed)
-	among := newRepeats(claimed, shared, statuses)
 	props := make([]Property, 0, len(claimed))
 
 	for _, prop := range claimed {
-		var proved bool
-
-		if among.holds(prop.Name) {
-			proved = among.proved(&prop)
-		} else {
-			stat := declared[prop.Name]
-			proved = proves(&stat, &prop) || renamed(covering[prop.Covers], &prop)
-		}
-
+		stat := declared[prop.Name]
+		proved := proves(&stat, &prop) || renamed(covering[prop.Covers], &prop)
 		props = append(props, Property{Name: prop.Name, Proved: proved})
 	}
 
 	return props, shared, nil
-}
-
-// repeats judges the claims that share a name, so that none of them hides behind another: there
-// must be a declaration for each, and every declaration that could be a claim must be proved.
-type repeats struct {
-	claims   map[string]int
-	alike    map[claims.Property]int
-	declared map[string][]Status
-}
-
-func newRepeats(claimed []claims.Property, shared []string, statuses []Status) repeats {
-	out := repeats{
-		claims:   make(map[string]int, len(shared)),
-		alike:    map[claims.Property]int{},
-		declared: make(map[string][]Status, len(shared)),
-	}
-
-	for _, name := range shared {
-		out.claims[name] = 0
-	}
-
-	for _, prop := range claimed {
-		if out.holds(prop.Name) {
-			out.claims[prop.Name]++
-			out.alike[identity(&prop)]++
-		}
-	}
-
-	for _, stat := range statuses {
-		for _, name := range shortNames(stat.Name) {
-			if out.holds(name) {
-				out.declared[name] = append(out.declared[name], stat)
-			}
-		}
-	}
-
-	return out
-}
-
-func (r *repeats) holds(name string) bool {
-	_, ok := r.claims[name]
-
-	return ok
-}
-
-func (r *repeats) proved(prop *claims.Property) bool {
-	all := r.declared[prop.Name]
-	if len(all) < r.claims[prop.Name] {
-		return false
-	}
-
-	found := 0
-
-	for idx := range all {
-		stat := &all[idx]
-		if stat.Scope != prop.Scope || !same(prop.Says, stat.Says) ||
-			!same(prop.Covers, stat.Covers) || !same(prop.Statement, stat.Statement) {
-			continue
-		}
-
-		if !proves(stat, prop) {
-			return false
-		}
-
-		found++
-	}
-
-	return found >= r.alike[identity(prop)]
-}
-
-// identity is what tells two claims apart. Their status does not.
-func identity(prop *claims.Property) claims.Property {
-	out := *prop
-	out.Status = ""
-
-	return out
-}
-
-// shortNames gives the claim names a declaration can stand for: its own, without the modules in
-// front, and without the number that told it from a twin.
-func shortNames(name string) []string {
-	names := []string{name}
-
-	stem := strings.TrimRight(name, "0123456789")
-	if len(stem) < len(name) && strings.HasSuffix(stem, ".") {
-		names = append(names, strings.TrimSuffix(stem, "."))
-	}
-
-	for _, full := range names {
-		for {
-			_, rest, ok := strings.Cut(full, "::")
-			if !ok {
-				break
-			}
-
-			names, full = append(names, rest), rest
-		}
-	}
-
-	return names
 }
 
 func proves(stat *Status, prop *claims.Property) bool {

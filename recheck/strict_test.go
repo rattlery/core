@@ -130,13 +130,15 @@ func TestCheckJoinsANameClaimedTwice(t *testing.T) {
 	for label, one := range map[string]twinCase{
 		"one failed":    {both, []recheck.Status{lz4, compact}, []bool{true, false}},
 		"reordered":     {[]claims.Property{both[1], both[0]}, []recheck.Status{compact, lz4}, []bool{false, true}},
-		"one dropped":   {both, []recheck.Status{lz4}, []bool{false, false}},
+		"one dropped":   {both, []recheck.Status{lz4}, []bool{true, false}},
 		"no covers":     {claimed(name, name), []recheck.Status{lz4, compact}, []bool{false, false}},
-		"one for twins": {twins, []recheck.Status{found(name, admitted, "lz4::take")}, []bool{false, false}},
+		"one for twins": {twins, []recheck.Status{found(name, admitted, "lz4::take")}, []bool{true, true}},
 		"twins":         {twins, []recheck.Status{lz4, found("lz4::"+name+".2", admitted, "lz4::take")}, []bool{true, true}},
-		"failed twin": {
-			twins,
-			[]recheck.Status{lz4, found("lz4::"+name+".2", holeStatus, "lz4::take")},
+		"clause numbers": {
+			claimed(name, name),
+			[]recheck.Status{
+				found("a::"+name+".1", admitted, "a::f"), found("a::"+name+".2", admitted, "a::f"),
+			},
 			[]bool{false, false},
 		},
 	} {
