@@ -36,17 +36,22 @@ func Package(root string) (Bundle, error) {
 	out := Bundle{Libraries: nil, Properties: nil, Unproved: []string{}, root: root}
 	walk := newClosure(root, claimed)
 
-	var modules []string
-
 	for _, want := range wanted {
 		plan, err := walk.plan(want)
 		if err != nil {
 			return Bundle{}, err
 		}
 
-		props, from := unqualified(plan.dir, &plan.pkg)
-		out.Properties, modules = append(out.Properties, props...), append(modules, from...)
 		out.Libraries = append(out.Libraries, plan)
+	}
+
+	var modules []string
+
+	for idx, want := range wanted {
+		plan := &out.Libraries[idx]
+		props, from := unqualified(plan.dir, &plan.pkg)
+		relyOn(props, walk.openBelow(want))
+		out.Properties, modules = append(out.Properties, props...), append(modules, from...)
 
 		for _, module := range plan.Unproved {
 			if len(wanted) > 1 {
@@ -61,6 +66,17 @@ func Package(root string) (Bundle, error) {
 	share(out.Libraries, out.Properties)
 
 	return out, nil
+}
+
+func relyOn(props []Property, open []string) {
+	if len(open) == 0 {
+		return
+	}
+
+	scope := clip("assumes the unproved modules of "+strings.Join(open, ", "), maxName)
+	for idx := range props {
+		props[idx].Scope = scope
+	}
 }
 
 func everyLibrary(found map[string][]string) ([]label, error) {

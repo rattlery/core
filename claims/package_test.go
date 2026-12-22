@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	hash     = "sha256:309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d"
-	stdBuild = "std/BUILD.bazel"
-	stdLib   = "std/src/lib.rt"
+	hash      = "sha256:309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d"
+	rootBuild = "BUILD.bazel"
+	stdBuild  = "std/BUILD.bazel"
+	stdLib    = "std/src/lib.rt"
 
 	stateProved  = "proved"
 	stateAssumed = "assumed"
@@ -54,10 +55,10 @@ func TestPackageOfOneLibraryIsUnchanged(t *testing.T) {
 	t.Parallel()
 
 	dir := files(t, map[string]string{
-		"BUILD.bazel": rulesLoad + `rattle_library(name = "sha1", unproved = ["extra"])
+		rootBuild: rulesLoad + `rattle_library(name = "sha1", unproved = ["extra"])
 rattle_test(name = "sha1_test", crate = ":sha1")
 `,
-		"src/lib.rt":                    source + "mod extra;\nmod two;\n",
+		libFile:                         source + "mod extra;\nmod two;\n",
 		"src/extra.rt":                  source,
 		"src/two.rt":                    source,
 		"lemmas/Round.antt":             "pub other : x\n",
@@ -109,7 +110,7 @@ func TestPackageQualifiesWhatLibrariesShare(t *testing.T) {
 	const safe = "::memory safe, no undefined behaviour"
 
 	want := map[string]string{
-		"core" + safe:            stateProved,
+		"core" + safe:            stateAssumed,
 		"other" + safe:           stateProved,
 		"std" + safe:             stateProved,
 		"core::blocks_for":       stateProved,
@@ -128,6 +129,13 @@ func TestPackageQualifiesWhatLibrariesShare(t *testing.T) {
 	for name, state := range want {
 		if status[name] != state {
 			t.Errorf("%q is %q in %v", name, status[name], status)
+		}
+	}
+
+	for _, prop := range got.Properties {
+		leans := strings.HasPrefix(prop.Covers, "std")
+		if leans != (prop.Scope == "assumes the unproved modules of core") {
+			t.Errorf("%q has the scope %q", prop.Name, prop.Scope)
 		}
 	}
 
@@ -185,7 +193,7 @@ func TestUnprovedModulesByTheirRattleNames(t *testing.T) {
 
 	renamed := func(name string) string { return strings.ReplaceAll(source, "blocks_for", name) }
 	dir := files(t, map[string]string{
-		"src/lib.rt":     renamed("root") + "mod a;\nmod b;\nmod c;\n",
+		libFile:          renamed("root") + "mod a;\nmod b;\nmod c;\n",
 		"src/a.rt":       "mod under;\n" + renamed("whole"),
 		"src/a/under.rt": renamed("below"),
 		"src/b.rt":       renamed("holds_inline"),
@@ -205,6 +213,89 @@ func TestUnprovedModulesByTheirRattleNames(t *testing.T) {
 		if status[name] != want {
 			t.Errorf("%s is %q in %v", name, status[name], status)
 		}
+	}
+}
+
+func TestAnUnprovedModuleLeavesTheWholeCrateAssumed(t *testing.T) {
+	t.Parallel()
+
+	for attr, want := range map[string]string{"unproved": stateAssumed, "unproved_tests": stateProved} {
+		dir := files(t, map[string]string{
+			rootBuild:    rulesLoad + "rattle_library(name = \"sha1\", " + attr + " = [\"bad\"])\n",
+			libFile:      "#![never_panics]\nmod bad;\n" + source,
+			"src/bad.rt": strings.ReplaceAll(source, "blocks_for", "bad"),
+		})
+
+		one, err := claims.Bazel(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		all, err := claims.Package(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, props := range [][]claims.Property{one.Properties, all.Properties} {
+			for _, prop := range props {
+				state := want
+
+				switch {
+				case strings.HasPrefix(prop.Name, "bad"):
+					state = stateAssumed
+				case strings.HasPrefix(prop.Name, "blocks_for"):
+					state = stateProved
+				default:
+				}
+
+				if prop.Status != state {
+					t.Errorf("%s: %q is %q", attr, prop.Name, prop.Status)
+				}
+			}
+		}
+	}
+}
+
+func TestAnUnprovedInlineModuleWithAChildFile(t *testing.T) {
+	t.Parallel()
+
+	dir := files(t, map[string]string{
+		libFile:              "mod outer {\n    pub mod inner;\n" + source + "}\nmod kept;\n",
+		"src/outer/inner.rt": strings.ReplaceAll(source, "blocks_for", "inner"),
+		"src/kept.rt":        strings.ReplaceAll(source, "blocks_for", "kept"),
+	})
+
+	props := claims.SourceProperties(dir, "m", nil, []string{"outer"})
+	if len(props) == 0 {
+		t.Fatal("no properties")
+	}
+
+	for _, prop := range props {
+		if kept := strings.HasPrefix(prop.Name, "kept"); kept != (prop.Status == stateProved) {
+			t.Errorf("%q is %q", prop.Name, prop.Status)
+		}
+	}
+}
+
+func TestAnUnprovedNameTooLongToBeAModule(t *testing.T) {
+	t.Parallel()
+
+	dir := files(t, map[string]string{
+		rootBuild: rulesLoad + "rattle_library(name = \"sha1\", unproved = [\"" + strings.Repeat(
+			"-",
+			201,
+		) + "\"])\n",
+		libFile: source,
+	})
+
+	_, err := claims.Package(dir)
+	if !errors.Is(err, claims.ErrRefused) {
+		t.Errorf("package: %v", err)
+	}
+
+	_, err = claims.Bazel(dir)
+	if !errors.Is(err, claims.ErrBad) {
+		t.Errorf("bazel: %v", err)
 	}
 }
 

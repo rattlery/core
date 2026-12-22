@@ -14,19 +14,21 @@ import (
 )
 
 const (
-	rulesFile    = "@rattle//bazel:rules.bzl"
-	rattlePrefix = "@rattle//"
-	libraryRule  = "rattle_library"
-	testRule     = "rattle_test"
-	binaryRule   = "rattle_binary"
-	attrName     = "name"
-	attrProved   = "proved"
-	pyTrue       = "True"
-	attrSliced   = "sliced"
-	attrLarge    = "large"
-	attrDepth    = "needs_type_depth"
-	attrUsesCore = "uses_core"
-	defaultDepth = 128
+	rulesFile     = "@rattle//bazel:rules.bzl"
+	rattlePrefix  = "@rattle//"
+	libraryRule   = "rattle_library"
+	testRule      = "rattle_test"
+	binaryRule    = "rattle_binary"
+	attrName      = "name"
+	attrProved    = "proved"
+	pyTrue        = "True"
+	attrSliced    = "sliced"
+	attrLarge     = "large"
+	attrDepth     = "needs_type_depth"
+	attrUsesCore  = "uses_core"
+	attrUnproved  = "unproved"
+	attrOpenTests = "unproved_tests"
+	defaultDepth  = 128
 )
 
 var ErrRefused = errors.New("the package could not be checked")
@@ -256,8 +258,13 @@ func (c *closure) claimed(want label) (target, error) {
 		library:  want.name,
 		tests:    nil,
 		proved:   true,
-		unproved: slices.Concat([]string{}, lib.list("unproved"), lib.list("unproved_tests")),
+		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
+		open:     lib.list(attrUnproved),
 		axioms:   []string{},
+	}
+
+	if tooLong(pkg.unproved) {
+		return target{}, refuse("%s names an unproved module too long to be one", want.name)
 	}
 
 	for _, test := range c.folders[want.pkg].tests[want] {
@@ -319,8 +326,39 @@ func (c *closure) dependency(want label) error {
 	return c.deps(&lib, want.pkg)
 }
 
+func tooLong(names []string) bool {
+	return slices.ContainsFunc(names, func(name string) bool { return len(name) > maxName })
+}
+
+// openBelow names the claimed libraries under want whose unproved modules its proofs rely on.
+func (c *closure) openBelow(want label) []string {
+	seen, queue, open := map[label]bool{want: true}, []label{want}, []string{}
+
+	for len(queue) > 0 {
+		next := queue[0]
+		queue = queue[1:]
+		lib := c.folders[next.pkg].libraries[next.name]
+
+		if next != want && len(lib.list(attrUnproved)) > 0 {
+			open = append(open, next.name)
+		}
+
+		for _, dep := range slices.Concat(lib.list("deps"), lib.list("test_deps")) {
+			below, ok := parseLabel(dep, next.pkg)
+			if ok && c.claims[below] && !seen[below] {
+				seen[below] = true
+				queue = append(queue, below)
+			}
+		}
+	}
+
+	slices.Sort(open)
+
+	return open
+}
+
 func assumesNothing(lib *call, name string) error {
-	for _, key := range []string{"unproved", "unproved_tests", "axioms"} {
+	for _, key := range []string{attrUnproved, attrOpenTests, "axioms"} {
 		if len(lib.list(key)) > 0 {
 			return refuse("its dependency %s sets %s", name, key)
 		}
@@ -354,8 +392,8 @@ func strict(lib *call, name string) error {
 		"crate_edition",
 		"const_eval",
 		attrProved,
-		"unproved",
-		"unproved_tests",
+		attrUnproved,
+		attrOpenTests,
 		"axioms",
 		attrSliced,
 		attrLarge,

@@ -46,25 +46,38 @@ type function struct {
 type origin struct {
 	module string
 	status string
+	marks  string
 	scope  string
 }
 
 func SourceProperties(dir, crate string, assumed, unproved []string) []Property {
-	return qualify(sourced(dir, crate, assumed, unproved))
+	return qualify(sourced(dir, &target{
+		library:  crate,
+		tests:    nil,
+		unproved: unproved,
+		open:     unproved,
+		axioms:   assumed,
+		proved:   true,
+	}))
 }
 
-func sourced(dir, crate string, assumed, unproved []string) ([]Property, moduleNames) {
-	props := make([]Property, 0, maxName)
+func sourced(dir string, pkg *target) ([]Property, moduleNames) {
 	scope := ""
 
-	if len(assumed) > 0 {
-		scope = "assumes " + strings.Join(assumed, ", ")
+	if len(pkg.axioms) > 0 {
+		scope = "assumes " + strings.Join(pkg.axioms, ", ")
 	}
 
-	sources := reachable(dir)
-	modules := make(moduleNames, 0, maxName)
+	props, modules := fromCode(dir, scope, pkg)
+	found, from := fromLemmas(dir, scope, pkg.library)
 
-	open := leftOut(sources, unproved)
+	return append(props, found...), append(modules, from...)
+}
+
+func fromCode(dir, scope string, pkg *target) ([]Property, moduleNames) {
+	props, modules := make([]Property, 0, maxName), make(moduleNames, 0, maxName)
+	sources := reachable(dir)
+	open := leftOut(sources, pkg.unproved)
 
 	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
 		text, compiles := sources[rel]
@@ -79,7 +92,19 @@ func sourced(dir, crate string, assumed, unproved []string) ([]Property, moduleN
 			continue
 		}
 
-		from := origin{module: modulePath(crate, rel), status: statusProved, scope: scope}
+		from := origin{
+			module: modulePath(
+				pkg.library,
+				rel,
+			),
+			status: statusProved,
+			marks:  statusProved,
+			scope:  scope,
+		}
+		if len(pkg.open) > 0 || open[rel] {
+			from.marks = statusAssumed
+		}
+
 		if open[rel] {
 			from.status = statusAssumed
 		}
@@ -88,6 +113,15 @@ func sourced(dir, crate string, assumed, unproved []string) ([]Property, moduleN
 		props = append(props, found...)
 		modules = append(modules, slices.Repeat([]string{from.module}, len(found))...)
 	}
+
+	return props, modules
+}
+
+func fromLemmas(dir, scope, crate string) ([]Property, moduleNames) {
+	var (
+		props   []Property
+		modules moduleNames
+	)
 
 	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
 		raw, err := os.ReadFile( //nolint:gosec // the package folder
@@ -117,7 +151,7 @@ func sourced(dir, crate string, assumed, unproved []string) ([]Property, moduleN
 
 func moduleTree(sources map[string]string) modules {
 	below := make(map[string][]string, len(sources))
-	files, all := map[string]bool{"": true}, map[string]bool{}
+	files := map[string]bool{"": true}
 
 	for rel := range sources {
 		module := strings.TrimPrefix(modulePath("", rel), "::")
@@ -125,32 +159,32 @@ func moduleTree(sources map[string]string) modules {
 
 		for idx := range parts {
 			name := strings.Join(parts[:idx+1], "::")
-			below[rel], all[name] = append(below[rel], name), true
+			below[rel] = append(below[rel], name)
 		}
 
 		files[module] = true
 	}
 
-	return modules{below: below, files: files, all: all}
+	return modules{below: below, files: files}
 }
 
 type moduleNames []string
 
 type modules struct {
-	below      map[string][]string
-	files, all map[string]bool
+	below map[string][]string
+	files map[string]bool
 }
 
 // Rattle names a module by its path with "-" between the parts.
 func leftOut(sources map[string]string, unproved []string) map[string]bool {
 	tree := moduleTree(sources)
-	whole, inline := map[string]bool{}, map[string]bool{}
+	whole, inline, stems := map[string]bool{}, map[string]bool{}, map[string]bool{}
 
 	for _, name := range unproved {
 		module := strings.ReplaceAll(name, "-", "::")
-		whole[module] = true
+		whole[module], stems[name] = true, true
 
-		if tree.all[module] {
+		if tree.files[module] {
 			continue
 		}
 
@@ -165,7 +199,7 @@ func leftOut(sources map[string]string, unproved []string) map[string]bool {
 
 	for rel, names := range tree.below {
 		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
-		out[rel] = slices.Contains(unproved, stem) ||
+		out[rel] = stems[stem] ||
 			inline[names[len(names)-1]] ||
 			slices.ContainsFunc(names, func(name string) bool { return whole[name] })
 	}
@@ -208,8 +242,11 @@ func fileProperties(text, raw string, from origin) []Property {
 	marks := crateMark.FindAllStringSubmatch(text, -1)
 	props := make([]Property, 0, len(marks))
 
+	whole := from
+	whole.status = from.marks
+
 	for _, mark := range marks {
-		props = append(props, markProperty("crate", mark[1], from))
+		props = append(props, markProperty("crate", mark[1], whole))
 	}
 
 	for _, found := range functions(text, raw) {

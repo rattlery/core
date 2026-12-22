@@ -27,8 +27,10 @@ type target struct {
 	library  string
 	tests    []string
 	unproved []string
-	axioms   []string
-	proved   bool
+	// open leaves out unproved_tests, which only the test build has.
+	open   []string
+	axioms []string
+	proved bool
 }
 
 func IsBazel(dir string) bool {
@@ -137,7 +139,11 @@ func unqualified(dir string, pkg *target) ([]Property, moduleNames) {
 		Statement: "",
 	}
 
-	found, from := sourced(dir, pkg.library, pkg.axioms, pkg.unproved)
+	if len(pkg.open) > 0 {
+		safe.Status = statusAssumed
+	}
+
+	found, from := sourced(dir, pkg)
 
 	return append([]Property{safe}, found...), append([]string{pkg.library}, from...)
 }
@@ -163,12 +169,17 @@ func parseTarget(text string) (target, error) {
 		library:  stringAttr(libs[0], "name"),
 		tests:    nil,
 		proved:   true,
-		unproved: append(listAttr(libs[0], "unproved"), listAttr(libs[0], "unproved_tests")...),
+		unproved: append(listAttr(libs[0], attrUnproved), listAttr(libs[0], attrOpenTests)...),
+		open:     listAttr(libs[0], attrUnproved),
 		axioms:   listAttr(libs[0], "axioms"),
 	}
 
 	if pkg.library == "" {
 		return target{}, fmt.Errorf("%w: the rattle_library has no name", ErrBad)
+	}
+
+	if tooLong(pkg.unproved) {
+		return target{}, fmt.Errorf("%w: an unproved module has too long a name", ErrBad)
 	}
 
 	match := provedAttr.FindStringSubmatch(libs[0])

@@ -120,7 +120,9 @@ The tests that run are the `rattle_test` targets of the library's folder whose `
 
 `SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
 
-A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it.
+A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files. Such a name is at most 200 bytes, and a longer one is refused.
+
+A library with a non-empty `unproved` is not proved memory safe as a whole, so its memory safety and every `#![total]` or `#![never_panics]` mark are `assumed` too. `unproved_tests` only leaves out modules of the test build and does not do this.
 
 A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are.
 
@@ -130,7 +132,11 @@ Claims read from a source that no build has proved give every property, memory s
 
 `claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives. It refuses a workspace with no library, two libraries in one folder, and two folders with a library of the same name.
 
+A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
+
 With several libraries, `unproved_modules` are written `<library>::<module>`. Each plan of `Package` holds its own library's properties under their joined names.
+
+To re-check such a package, plan it with `Package` in place of steps 1 and 2, write the files of step 3 once, and run steps 4 and 5 for each plan, a library after those it depends on and with the same `out`. The statuses of all plans, joined, are the result. A refused proof gives an empty list for that library alone. Any other failure makes no verdict for the package.
 
 ### Reproducing a verdict
 
