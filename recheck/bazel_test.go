@@ -44,7 +44,10 @@ func TestBazelRecipe(t *testing.T) {
 		},
 		Unproved: nil, Axioms: nil,
 	}
-	command := recheck.BazelCommand("/out", "test", recheck.BazelTargets(&plan)...)
+	command := recheck.BazelCommand(
+		"/out",
+		recheck.BazelVerb(&plan),
+		recheck.BazelTargets(&plan)...)
 	want := []string{
 		"bazel", "--batch", "--nohome_rc", "--nosystem_rc", "--output_user_root=/out", "test",
 		"//coilcsv:csv", "//coilcsv:csv_test",
@@ -173,5 +176,13 @@ func TestBazelRefused(t *testing.T) {
 		if got := recheck.BazelRefused(test.exit, test.stderr); got != test.want {
 			t.Errorf("%s: BazelRefused = %t", name, got)
 		}
+	}
+}
+
+func TestBazelBuildsAPackageWithoutTests(t *testing.T) {
+	t.Parallel()
+
+	if got := recheck.BazelVerb(new(claims.Plan)); got != "build" {
+		t.Fatalf("verb %q", got)
 	}
 }
