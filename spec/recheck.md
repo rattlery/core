@@ -119,6 +119,10 @@ The tests that run are the `rattle_test` targets of the library's folder whose `
 
 `SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
 
+A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are.
+
+Claims read from a source that no build has proved give every property, memory safety included, the status `assumed`.
+
 ### Reproducing a verdict
 
 1. Read the version from `https://rattlery.dev/v0/packages/{owner}/{name}/{version}`, which holds the claims, and its verdict from the same address with `/recheck` added. Fetch the archive from `https://rattlery.dev/v0/archive/{sha256}`.

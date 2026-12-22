@@ -1,6 +1,7 @@
 package claims_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,6 +99,39 @@ func TestBazelClaims(t *testing.T) {
 		`{"name":"memory safe, no undefined behaviour","status":"proved","covers":"sha1"}],` +
 		`"unproved_modules":["extra"],"axioms":1,"holes":0,"contract_share":0}`
 	if string(out) != want {
+		t.Errorf("out = %s", out)
+	}
+}
+
+func TestBazelUnbuilt(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "BUILD.bazel"), build)
+	write(t, filepath.Join(dir, "src", "lib.rt"), source)
+	write(t, filepath.Join(dir, "lemmas", "Round.antt"), "pub other : ⊤\n")
+
+	plan, err := claims.Bazel(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := plan.Unbuilt(
+		"sha256:309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got claims.Claims
+
+	err = json.Unmarshal(out, &got)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	proved := func(p claims.Property) bool { return p.Status != "assumed" }
+	if len(got.Properties) != 4 || slices.ContainsFunc(got.Properties, proved) {
 		t.Errorf("out = %s", out)
 	}
 }

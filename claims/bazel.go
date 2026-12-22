@@ -86,14 +86,27 @@ func (plan *Plan) Claims(root, hash string) ([]byte, error) {
 		filepath.FromSlash(rel),
 		plan.Library+".verdict.axioms",
 	)
-	axioms := max(len(plan.pkg.axioms), countAxioms(listed))
 
+	return plan.encode(hash, properties(plan.dir, &plan.pkg), countAxioms(listed))
+}
+
+// Unbuilt gives the claims of a source that no build has proved: every property is assumed.
+func (plan *Plan) Unbuilt(hash string) ([]byte, error) {
+	props := properties(plan.dir, &plan.pkg)
+	for idx := range props {
+		props[idx].Status = statusAssumed
+	}
+
+	return plan.encode(hash, props, 0)
+}
+
+func (plan *Plan) encode(hash string, props []Property, listed int) ([]byte, error) {
 	return encode(&Claims{
 		Rattlec:         versionPrefix + strings.TrimPrefix(hash, "sha256:")[:versionDigits],
 		CompilerHash:    hash,
-		Properties:      properties(plan.dir, &plan.pkg),
+		Properties:      props,
 		UnprovedModules: plan.pkg.unproved,
-		Axioms:          axioms,
+		Axioms:          max(len(plan.pkg.axioms), listed),
 		Holes:           0,
 		ContractShare:   0,
 	})
