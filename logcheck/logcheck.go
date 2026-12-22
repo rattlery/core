@@ -45,6 +45,8 @@ var (
 type Keys struct {
 	Note   note.Verifier
 	Hybrid hybrid.PublicKey
+	// Below is set for a retired key: it verifies only entries under this log index.
+	Below int64
 }
 
 type Checkpoint struct {
@@ -72,7 +74,7 @@ func NoteKey(pub hybrid.PublicKey) (string, error) {
 
 // NewKeys builds the checkpoint keys of a hub from its hybrid key.
 func NewKeys(pub hybrid.PublicKey) (Keys, error) {
-	none := Keys{Note: nil, Hybrid: hybrid.PublicKey{}}
+	none := Keys{Note: nil, Hybrid: hybrid.PublicKey{}, Below: 0}
 
 	text, err := NoteKey(pub)
 	if err != nil {
@@ -84,7 +86,7 @@ func NewKeys(pub hybrid.PublicKey) (Keys, error) {
 		return none, fmt.Errorf("%w: hub log key: %w", ErrInvalid, err)
 	}
 
-	return Keys{Note: verifier, Hybrid: pub}, nil
+	return Keys{Note: verifier, Hybrid: pub, Below: 0}, nil
 }
 
 // Open checks a checkpoint note: the classical signature, the hybrid line when there is one,
@@ -111,7 +113,29 @@ func Open(body []byte, keys Keys, policy witness.Policy) (Checkpoint, error) {
 		return none, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
-	return parseText(signed.Text)
+	point, err := parseText(signed.Text)
+	if err != nil {
+		return none, err
+	}
+
+	if keys.Below > 0 && point.Size > keys.Below {
+		return none, fmt.Errorf(
+			"%w: the hub key is retired at log index %d",
+			ErrInvalid,
+			keys.Below,
+		)
+	}
+
+	return point, nil
+}
+
+// OpenRecord checks the signature on the record at index, which a retired key may not reach.
+func (k Keys) OpenRecord(record []byte, index int64) ([]byte, error) {
+	if k.Below > 0 && index >= k.Below {
+		return nil, fmt.Errorf("%w: the hub key is retired at log index %d", ErrInvalid, k.Below)
+	}
+
+	return OpenRecord(record, k.Hybrid)
 }
 
 func parseText(text string) (Checkpoint, error) {

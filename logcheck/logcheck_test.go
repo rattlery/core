@@ -240,7 +240,11 @@ func TestNoteKeyOfTheZeroKey(t *testing.T) {
 		t.Fatalf("zero key: %v", err)
 	}
 
-	_, err = logcheck.Open(nil, logcheck.Keys{Note: nil, Hybrid: hybrid.PublicKey{}}, noPolicy)
+	_, err = logcheck.Open(
+		nil,
+		logcheck.Keys{Note: nil, Hybrid: hybrid.PublicKey{}, Below: 0},
+		noPolicy,
+	)
 	if !errors.Is(err, logcheck.ErrNoKey) {
 		t.Fatalf("empty keys: %v", err)
 	}
@@ -469,5 +473,40 @@ func TestPinRoundTrip(t *testing.T) {
 		if !errors.Is(err, logcheck.ErrInvalid) {
 			t.Errorf("%q: %v", bad, err)
 		}
+	}
+}
+
+func TestARetiredKeyStopsAtItsLimit(t *testing.T) {
+	t.Parallel()
+
+	hub := filled(t, 3)
+	old := hub.keys
+	old.Below = 2
+
+	_, err := logcheck.Open(hub.checkpoint(t, 2, "good"), old, noPolicy)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = logcheck.Open(hub.checkpoint(t, 3, "good"), old, noPolicy)
+	if !errors.Is(err, logcheck.ErrInvalid) {
+		t.Errorf("checkpoint above the limit: %v", err)
+	}
+
+	record := hub.record(t, entryLine)
+
+	_, err = old.OpenRecord(record, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = old.OpenRecord(record, 2)
+	if !errors.Is(err, logcheck.ErrInvalid) {
+		t.Errorf("entry at the limit: %v", err)
+	}
+
+	_, err = hub.keys.OpenRecord(record, 2)
+	if err != nil {
+		t.Fatal(err)
 	}
 }

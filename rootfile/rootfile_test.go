@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -79,6 +80,35 @@ func trusted(pairs ...keyPair) []hybrid.PublicKey {
 	return out
 }
 
+func retired(doc, key string, below int) string {
+	return strings.Replace(doc, `"origin":`,
+		`"retired":[{"key":"`+key+`","below":`+strconv.Itoa(below)+`}],"origin":`, 1)
+}
+
+// A rotation file: a signature by the new root key first, then one by the key the reader knows.
+func TestARotationFileWithNewFieldsIsRead(t *testing.T) {
+	t.Parallel()
+
+	oldRoot, newRoot, hub, former := newPair(t), newPair(t), newPair(t), newPair(t)
+	doc := retired(document(newRoot, hub, newRoot, nil), former.text, 5)
+	doc = strings.Replace(doc, `"format":1,`, `"format":1,"added later":true,`, 1)
+
+	_, second, _ := strings.Cut(sign(t, oldRoot, hybrid.ContextRoot, doc), "\n")
+
+	parsed, err := rootfile.Parse(
+		[]byte(sign(t, newRoot, hybrid.ContextRoot, doc)+second),
+		trusted(oldRoot),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(parsed.Hub) != 1 || len(parsed.Retired) != 1 || parsed.Retired[0].Below != 5 ||
+		parsed.Retired[0].Key.ID() != former.signer.Public().ID() {
+		t.Fatalf("parsed: %+v", parsed)
+	}
+}
+
 func TestOneKeyMayHoldTwoRoles(t *testing.T) {
 	t.Parallel()
 
@@ -125,14 +155,11 @@ func TestParseRefusals(t *testing.T) { //nolint:funlen // a table of cases
 		},
 		"no signature line": {good + "\n", trusted(root)},
 		"extra line":        {sign(t, root, hybrid.ContextRoot, good) + "x\n", trusted(root)},
-		"unknown field": {
-			sign(
-				t,
-				root,
-				hybrid.ContextRoot,
-				strings.Replace(good, `"format":1,`, `"format":1,"extra":1,`, 1),
-			),
-			trusted(root),
+		"a retired key with no limit": {
+			sign(t, root, hybrid.ContextRoot, retired(good, other.text, 0)), trusted(root),
+		},
+		"a key both current and retired": {
+			sign(t, root, hybrid.ContextRoot, retired(good, hub.text, 5)), trusted(root),
 		},
 		"format 2": {
 			sign(t, root, hybrid.ContextRoot, strings.Replace(good, `"format":1`, `"format":2`, 1)),
