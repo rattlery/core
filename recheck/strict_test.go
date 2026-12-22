@@ -51,17 +51,12 @@ func TestCheckRefusesUnknownClaimStatus(t *testing.T) {
 func TestCheckRefusesDuplicates(t *testing.T) {
 	t.Parallel()
 
-	err := recheck.CheckUnique(claimed("a", "b", "a"))
-	if !errors.Is(err, recheck.ErrDuplicate) {
-		t.Errorf("claims: got %v", err)
+	names := recheck.Duplicates(claimed("a", "b", "a", "b", "a", "c"))
+	if !slices.Equal(names, []string{"a", "b"}) {
+		t.Errorf("claims: got %v", names)
 	}
 
-	err = recheck.CheckUnique(claimed("a", "b"))
-	if err != nil {
-		t.Errorf("distinct claims: got %v", err)
-	}
-
-	_, _, err = recheck.Check(claimed("a"), []recheck.Status{
+	_, _, err := recheck.Check(claimed("a"), []recheck.Status{
 		{
 			Name:      "a",
 			Status:    holeStatus,
@@ -79,46 +74,78 @@ func TestCheckRefusesDuplicates(t *testing.T) {
 	_, err = recheck.Compare(claimed("a", "b"), []recheck.Property{
 		{Name: "a", Proved: true}, {Name: "a", Proved: false},
 	})
-	if !errors.Is(err, recheck.ErrDuplicate) {
+	if !errors.Is(err, recheck.ErrVerdict) {
 		t.Errorf("checked: got %v", err)
+	}
+}
+
+type twinCase struct {
+	claimed  []claims.Property
+	declared []recheck.Status
+	proved   []bool
+}
+
+func judgeTwins(t *testing.T, label, name string, one *twinCase) {
+	t.Helper()
+
+	props, shared, err := recheck.Judge(one.claimed, one.declared)
+	if err != nil || !slices.Equal(shared, []string{name}) || len(props) != len(one.proved) {
+		t.Fatalf("%s: got %+v %v %v", label, props, shared, err)
+	}
+
+	for idx, want := range one.proved {
+		if props[idx].Proved != want {
+			t.Errorf("%s: got %+v", label, props)
+		}
+	}
+
+	differing, err := recheck.Differing(one.claimed, props)
+	if err != nil || (len(differing) == 0) != !slices.Contains(one.proved, false) ||
+		len(differing) > 1 {
+		t.Errorf("%s: differing %v %v", label, differing, err)
 	}
 }
 
 func TestCheckJoinsANameClaimedTwice(t *testing.T) {
 	t.Parallel()
 
-	const truth, lie = "true", "false"
+	const name = "take.read"
 
-	stated := func(name, statement string) claims.Property {
+	stated := func(covers string) claims.Property {
 		prop := claim(name, provedStatus)
-		prop.Statement = statement
+		prop.Covers = covers
 
 		return prop
 	}
-	declared := []recheck.Status{
-		{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: truth},
-		{Name: "b", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
+	found := func(full, status, covers string) recheck.Status {
+		return recheck.Status{
+			Name: full, Status: status, Says: "", Scope: "", Covers: covers, Statement: "",
+		}
+	}
+	lz4 := found("lz4::"+name, admitted, "lz4::take")
+	compact := found("compact::"+name, holeStatus, "compact::take")
+	both := []claims.Property{stated("lz4::take"), stated("compact::take")}
+	twins := []claims.Property{stated("lz4::take"), stated("lz4::take")}
+
+	for label, one := range map[string]twinCase{
+		"one failed":    {both, []recheck.Status{lz4, compact}, []bool{true, false}},
+		"reordered":     {[]claims.Property{both[1], both[0]}, []recheck.Status{compact, lz4}, []bool{false, true}},
+		"one dropped":   {both, []recheck.Status{lz4}, []bool{false, false}},
+		"no covers":     {claimed(name, name), []recheck.Status{lz4, compact}, []bool{false, false}},
+		"one for twins": {twins, []recheck.Status{found(name, admitted, "lz4::take")}, []bool{false, false}},
+		"twins":         {twins, []recheck.Status{lz4, found("lz4::"+name+".2", admitted, "lz4::take")}, []bool{true, true}},
+		"failed twin": {
+			twins,
+			[]recheck.Status{lz4, found("lz4::"+name+".2", holeStatus, "lz4::take")},
+			[]bool{false, false},
+		},
+	} {
+		judgeTwins(t, label, name, &one)
 	}
 
-	for _, pair := range [][2]string{
-		{truth, truth}, {truth, lie}, {lie, truth}, {lie, lie},
-	} {
-		asked := []claims.Property{
-			stated("a", pair[0]), claim("b", provedStatus), stated("a", pair[1]),
-		}
-		met := pair == [2]string{truth, truth}
-
-		_, props, err := recheck.Check(asked, declared)
-		if err != nil || !slices.Equal(props, []recheck.Property{
-			{Name: "a", Proved: met}, {Name: "b", Proved: true},
-		}) {
-			t.Errorf("%v: got %+v %v", pair, props, err)
-		}
-
-		names, err := recheck.Differing(asked, props)
-		if err != nil || (len(names) == 0) != met || len(names) > 1 {
-			t.Errorf("%v: differing %v %v", pair, names, err)
-		}
+	_, err := recheck.Compare(claimed(name, name), []recheck.Property{{Name: name, Proved: true}})
+	if !errors.Is(err, recheck.ErrVerdict) {
+		t.Errorf("dropped from the verdict: got %v", err)
 	}
 }
 
@@ -246,7 +273,6 @@ func TestParseVerdictRefusesMalformed(t *testing.T) {
 	t.Parallel()
 
 	good := goodLine(t)
-	oneProp := `{"name":"sorted","proved":true}`
 	cases := map[string]string{
 		"bad time":       strings.Replace(good, "2026-01-02T03:04:05Z", "not a time", 1),
 		"impossible day": strings.Replace(good, "2026-01-02T03:04:05Z", "2026-02-30T03:04:05Z", 1),
@@ -254,7 +280,6 @@ func TestParseVerdictRefusesMalformed(t *testing.T) {
 		"bad name":       strings.Replace(good, `"name":"acme/lib"`, `"name":"Acme"`, 1),
 		"empty version":  strings.Replace(good, `"version":"1.0.0"`, `"version":""`, 1),
 		"bad version":    strings.Replace(good, `"version":"1.0.0"`, `"version":"one"`, 1),
-		"duplicate prop": strings.Replace(good, oneProp, oneProp+","+oneProp, 1),
 		"empty prop":     strings.Replace(good, `"name":"sorted"`, `"name":""`, 1),
 		"too long":       good + strings.Repeat(" ", recheck.MaxLine),
 	}
@@ -275,7 +300,7 @@ func TestEncodeRefusesMalformed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	verdict.Properties = append(verdict.Properties, verdict.Properties[0])
+	verdict.Properties[0].Name = ""
 
 	_, err = verdict.Encode()
 	if !errors.Is(err, recheck.ErrVerdict) {
