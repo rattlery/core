@@ -135,7 +135,7 @@ Rattlery uses only these eight contexts. A signature made under one fails under 
 | `rattlery.dev/queue-request/v1` | The transport key | A request in the queue |
 | `rattlery.dev/queue-answer/v1` | The server key | An answer in the queue |
 | `rattlery.dev/root/v1` | Root keys | The root file |
-| `rattlery.dev/release/v1` | Root keys | The checksums.txt of a release |
+| `rattlery.dev/release/v1` | Root keys | The statement of a release, in [release.md](release.md) |
 
 In Go the constants are `ContextStatement`, `ContextCheckpoint`, `ContextCosignature`, `ContextTUF`, `ContextQueueRequest`, `ContextQueueAnswer`, `ContextRoot` and `ContextRelease`, in the order of the table. They are the contexts' only definition in code.
 
