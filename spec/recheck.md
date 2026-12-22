@@ -111,8 +111,9 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 
 - Not exactly one folder has a `rattle_library` with that name.
 - A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
-- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved = True`, `unproved`, `unproved_tests`, `axioms`, `sliced` and `large` as `True` or `False`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`.
+- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved`, `unproved`, `unproved_tests`, `axioms`, `sliced` and `large` as `True` or `False`, `uses_core = True`, `logic = "@rattle//compiler:front_logic"`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`. That logic is the pinned Rattle's own lemma libraries, checked with no hole and no axiom, so it adds nothing a proof has to trust.
 - One of those libraries has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
+- The library `Locate` plans sets `proved = False`, or one that is proved depends on one that does. Only `Package` takes such a library, beside a proved one.
 - A test of the library sets any argument but `name`, `crate`, `size` and `timeout`.
 - Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it. A BUILD file under a folder named `test`, `tests` or `testdata` is left out instead when another folder has a `rattle_library` that can be read.
 - A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
@@ -137,6 +138,12 @@ Claims read from a source that no build has proved give every property, memory s
 `claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives. It refuses a workspace with no library, two libraries in one folder, and two folders with a library of the same name.
 
 A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
+
+#### Partly proved packages
+
+`Package` takes a library that sets `proved = False`, when at least one other claimed library is proved. Every property of such a library, memory safety and lemmas included, is `assumed` with the `scope` `not proved: <library> sets proved = False`, and `unproved_modules` holds `<library>::*`. So its claims never count as proved, `AllProved` is false for the package and it never reaches the re-checked tier. A dependency of such a library may set `proved = False` too. A proved library may not depend on one, since Rattle cannot build that. A package whose libraries all set `proved = False` is refused.
+
+`claims.Library` passes over a memory safety claim whose `scope` starts with `not proved:`.
 
 With several libraries, `unproved_modules` are written `<library>::<module>`. Each plan of `Package` holds its own library's properties under their joined names.
 

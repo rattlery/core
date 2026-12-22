@@ -119,6 +119,8 @@ rattle_library(name = "csv")`,
 		"no proof build": {libPath: lib(", proves_on_build = False")},
 		"own specs":      {libPath: lib(", specs = []")},
 		"own logic":      {libPath: lib(`, logic = ":mine"`)},
+		"wider logic":    {libPath: lib(`, logic = "@rattle//compiler:logic"`)},
+		"listed logic":   {libPath: lib(`, logic = ["@rattle//compiler:front_logic"]`)},
 		"foreign code":   {libPath: lib(`, cc_deps = [":c"]`)},
 		"outside dep": {
 			libPath: rulesLoad + `rattle_library(name = "csv", deps = ["@other//:x"])`,

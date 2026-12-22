@@ -220,7 +220,7 @@ func harmless(dir string, lib *call) error {
 	unchanging := []string{
 		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
-		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore,
+		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel",
 	}
 	layout := map[string][]string{
@@ -239,7 +239,10 @@ func harmless(dir string, lib *call) error {
 		}
 
 		if !slices.Contains(unchanging, key) {
-			return fmt.Errorf("%w: the rattle_library sets %.40s", ErrBad, key)
+			return fmt.Errorf(
+				"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
+				ErrBad, key,
+			)
 		}
 	}
 
@@ -265,7 +268,10 @@ func defaultRoot(dir string, root value) bool {
 func provedTrue(lib *call) error {
 	proved, set := lib.args[attrProved]
 	if set && (proved.kind != kindBool || proved.str != pyTrue) {
-		return fmt.Errorf("%w: proved is not True, so building it proves nothing", ErrBuild)
+		return fmt.Errorf(
+			"%w: proved is not True, so building it proves nothing: set proved = True",
+			ErrBuild,
+		)
 	}
 
 	return nil
@@ -384,7 +390,11 @@ func rattlePath(text string) (string, error) {
 	}
 
 	if len(paths) != 1 {
-		return "", fmt.Errorf("%w: MODULE.bazel needs one local_path_override for rattle", ErrBad)
+		return "", fmt.Errorf(
+			"%w: MODULE.bazel has %d local_path_override lines for rattle and needs one: add "+
+				`local_path_override(module_name = "rattle", path = "<your Rattle folder>")`,
+			ErrBad, len(paths),
+		)
 	}
 
 	return paths[0], nil
