@@ -21,6 +21,10 @@ const (
 	attrName     = "name"
 	attrProved   = "proved"
 	pyTrue       = "True"
+
+	attrUnproved  = "unproved"
+	attrOpenTests = "unproved_tests"
+	attrAxioms    = "axioms"
 )
 
 var ErrRefused = errors.New("the package could not be checked")
@@ -273,7 +277,7 @@ func (c *closure) dependency(want label) error {
 }
 
 func assumesNothing(lib *call, what, name string) error {
-	for _, key := range []string{"unproved", "unproved_tests", "axioms"} {
+	for _, key := range []string{attrUnproved, attrOpenTests, attrAxioms} {
 		if len(lib.list(key)) > 0 {
 			return refuse("%s %s sets %s", what, name, key)
 		}
@@ -304,7 +308,7 @@ func (c *closure) library(want label) (call, error) {
 func strict(lib *call, name string) error {
 	allowed := []string{
 		attrName, "deps", "visibility", "test_deps", "crate_edition", "const_eval",
-		attrProved, "unproved", "unproved_tests", "axioms",
+		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 	}
 
 	for key := range lib.args {

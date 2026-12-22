@@ -234,14 +234,33 @@ func (l *lexer) load() error {
 	return nil
 }
 
+// typed refuses a value that Bazel reads and this parser would take for empty.
+func typed(args map[string]value) bool {
+	for key, got := range args {
+		switch key {
+		case "deps", "test_deps", "srcs", attrUnproved, attrOpenTests, attrAxioms:
+			if got.kind != kindList {
+				return false
+			}
+		case attrName, "crate":
+			if got.kind != kindString {
+				return false
+			}
+		default:
+		}
+	}
+
+	return true
+}
+
 func (l *lexer) statement(rule string) ([]call, error) {
 	switch rule {
 	case "load":
 		return nil, l.load()
 	case libraryRule, testRule, binaryRule, "package":
 		args, err := l.args()
-		if err != nil {
-			return nil, err
+		if err != nil || !typed(args) {
+			return nil, errSyntax
 		}
 
 		_, visibility := args["default_visibility"]

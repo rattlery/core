@@ -2,6 +2,7 @@ package claims_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -133,6 +134,52 @@ func TestBazelUnbuilt(t *testing.T) {
 	proved := func(p claims.Property) bool { return p.Status != "assumed" }
 	if len(got.Properties) != 4 || slices.ContainsFunc(got.Properties, proved) {
 		t.Errorf("out = %s", out)
+	}
+}
+
+func TestBazelRefusesHiddenValues(t *testing.T) {
+	t.Parallel()
+
+	const loaded = `load("@rattle//bazel:rules.bzl", "rattle_library")` + "\n"
+
+	library := func(attrs string) string {
+		return loaded + `rattle_library(name = "sha1", ` + attrs + ")\n"
+	}
+
+	for name, text := range map[string]string{
+		"single quoted unknown": library("unproved = ['bad'] + MORE"),
+		"name":                  library("unproved = OPEN"),
+		"concatenation":         library(`unproved = [] + ["bad"]`),
+		"not a list":            library(`unproved_tests = "bad"`),
+		"axioms":                library("axioms = AXIOMS"),
+		"deps":                  library(`deps = select({})`),
+		"srcs":                  library(`srcs = glob(["*.rt"])`),
+		"twice":                 library(`unproved = [], unproved = ["bad"]`),
+		"kwargs":                library("**MORE"),
+		"macro":                 "def lib():\n    pass\n" + library(""),
+		"renamed load": `load("@rattle//bazel:rules.bzl", rattle_library = "rattle_binary")` +
+			"\n" + `rattle_library(name = "sha1")`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			write(t, filepath.Join(dir, "BUILD.bazel"), text)
+
+			_, err := claims.Bazel(dir)
+			if !errors.Is(err, claims.ErrBad) {
+				t.Errorf("err = %v", err)
+			}
+		})
+	}
+
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "BUILD.bazel"), library("unproved = ['bad'], axioms = ['ax']"))
+
+	plan, err := claims.Bazel(dir)
+	if err != nil || !slices.Equal(plan.Unproved, []string{"bad"}) ||
+		!slices.Equal(plan.Axioms, []string{"ax"}) {
+		t.Errorf("plan %+v, %v", plan, err)
 	}
 }
 

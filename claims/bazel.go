@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,10 +18,8 @@ const (
 )
 
 var (
-	comment    = regexp.MustCompile(`(?m)#.*$`)
-	quoted     = regexp.MustCompile(`"([^"]*)"`)
-	provedAttr = regexp.MustCompile(`\bproved\s*=\s*(\w+)`)
-	pathAttr   = regexp.MustCompile(`\bpath\s*=\s*"([^"]*)"`)
+	comment  = regexp.MustCompile(`(?m)#.*$`)
+	override = regexp.MustCompile(`\blocal_path_override\s*\(`)
 )
 
 type target struct {
@@ -52,7 +51,7 @@ type Plan struct {
 }
 
 func Bazel(dir string) (Plan, error) {
-	text, err := readBuild(dir)
+	text, err := rawBuild(dir)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -137,36 +136,52 @@ func readBuild(dir string) (string, error) {
 }
 
 func parseTarget(text string) (target, error) {
-	libs := callBodies(text, "rattle_library")
+	calls, err := parseBuild(text)
+	if err != nil {
+		return target{}, fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	var libs []call
+
+	var tests []string
+
+	for _, one := range calls {
+		switch one.rule {
+		case libraryRule:
+			libs = append(libs, one)
+		case testRule:
+			tests = append(tests, one.text(attrName))
+		default:
+		}
+	}
+
 	if len(libs) != 1 {
 		return target{}, fmt.Errorf("%w: expected one rattle_library, found %d", ErrBad, len(libs))
 	}
 
+	lib := libs[0]
 	pkg := target{
-		library:  stringAttr(libs[0], "name"),
-		tests:    nil,
+		library:  lib.text(attrName),
+		tests:    tests,
 		proved:   true,
-		unproved: append(listAttr(libs[0], "unproved"), listAttr(libs[0], "unproved_tests")...),
-		axioms:   listAttr(libs[0], "axioms"),
+		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
+		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
 	}
 
 	if pkg.library == "" {
 		return target{}, fmt.Errorf("%w: the rattle_library has no name", ErrBad)
 	}
 
-	match := provedAttr.FindStringSubmatch(libs[0])
-	if len(match) > 0 && match[1] != pyTrue {
-		return target{}, fmt.Errorf(
-			"%w: proved is not True, so building it proves nothing",
-			ErrBuild,
-		)
+	return pkg, provedTrue(&lib)
+}
+
+func provedTrue(lib *call) error {
+	proved, set := lib.args[attrProved]
+	if set && (proved.kind != kindBool || proved.str != pyTrue) {
+		return fmt.Errorf("%w: proved is not True, so building it proves nothing", ErrBuild)
 	}
 
-	for _, body := range callBodies(text, "rattle_test") {
-		pkg.tests = append(pkg.tests, stringAttr(body, "name"))
-	}
-
-	return pkg, nil
+	return nil
 }
 
 func callBodies(text, name string) []string {
@@ -224,29 +239,6 @@ func nesting(char byte) int {
 	}
 }
 
-func stringAttr(body, key string) string {
-	match := regexp.MustCompile(`\b` + key + `\s*=\s*"([^"]*)"`).FindStringSubmatch(body)
-	if match == nil {
-		return ""
-	}
-
-	return match[1]
-}
-
-func listAttr(body, key string) []string {
-	match := regexp.MustCompile(`\b` + key + `\s*=\s*\[([^\]]*)\]`).FindStringSubmatch(body)
-	if match == nil {
-		return []string{}
-	}
-
-	items := []string{}
-	for _, item := range quoted.FindAllStringSubmatch(match[1], -1) {
-		items = append(items, item[1])
-	}
-
-	return items
-}
-
 func Workspace(dir string) (string, error) {
 	for cur := dir; ; cur = filepath.Dir(cur) {
 		_, err := os.Stat(filepath.Join(cur, "MODULE.bazel"))
@@ -268,25 +260,42 @@ func CompilerHash(root string) (string, error) {
 		return "", fmt.Errorf("%w: %w", ErrBad, err)
 	}
 
-	for _, body := range callBodies(comment.ReplaceAllString(string(raw), ""), "local_path_override") {
-		match := pathAttr.FindStringSubmatch(body)
-		if match == nil || stringAttr(body, "module_name") != "rattle" {
-			continue
-		}
-
-		binary, readErr := os.ReadFile( //nolint:gosec // the toolchain the workspace names
-			filepath.Join(root, filepath.FromSlash(match[1]), "build", "rattle"),
-		)
-		if readErr != nil {
-			return "", fmt.Errorf("hash rattle: %w", readErr)
-		}
-
-		sum := sha256.Sum256(binary)
-
-		return "sha256:" + hex.EncodeToString(sum[:]), nil
+	path, err := rattlePath(comment.ReplaceAllString(string(raw), ""))
+	if err != nil {
+		return "", err
 	}
 
-	return "", fmt.Errorf("%w: MODULE.bazel has no local_path_override for rattle", ErrBad)
+	binary, err := os.ReadFile( //nolint:gosec // the toolchain the workspace names
+		filepath.Join(root, filepath.FromSlash(path), "build", "rattle"),
+	)
+	if err != nil {
+		return "", fmt.Errorf("hash rattle: %w", err)
+	}
+
+	sum := sha256.Sum256(binary)
+
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
+func rattlePath(text string) (string, error) {
+	var paths []string
+
+	for _, loc := range override.FindAllStringIndex(text, -1) {
+		args, err := (&lexer{text: text, at: loc[1]}).args()
+		if err != nil {
+			return "", fmt.Errorf("%w: local_path_override takes other than plain values", ErrBad)
+		}
+
+		if args["module_name"].str == "rattle" && args["path"].kind == kindString {
+			paths = append(paths, args["path"].str)
+		}
+	}
+
+	if len(paths) != 1 {
+		return "", fmt.Errorf("%w: MODULE.bazel needs one local_path_override for rattle", ErrBad)
+	}
+
+	return paths[0], nil
 }
 
 func countAxioms(path string) int {
