@@ -12,6 +12,7 @@ import (
 const (
 	covered       = "one"
 	acceptedState = "accepted"
+	coveredName   = "one::f"
 )
 
 // oldAndNew gives what one library claimed when it was planned alone, and the plans of both.
@@ -84,21 +85,21 @@ func TestAnOldNameIsNeverGuessed(t *testing.T) {
 	t.Parallel()
 
 	declared := func(name, scope string) recheck.Status {
-		return recheck.Status{Name: name, Status: acceptedState, Covers: "one::f", Scope: scope}
+		return recheck.Status{Name: name, Status: acceptedState, Covers: coveredName, Scope: scope}
 	}
 
 	for name, one := range map[string]struct {
 		covers   string
 		statuses []recheck.Status
 	}{
-		"no covers": {covers: "", statuses: []recheck.Status{declared("one::f", "")}},
+		"no covers": {covers: "", statuses: []recheck.Status{declared(coveredName, "")}},
 		"two fit": {
-			covers:   "one::f",
-			statuses: []recheck.Status{declared("one::f", ""), declared("two::f", "")},
+			covers:   coveredName,
+			statuses: []recheck.Status{declared(coveredName, ""), declared("two::f", "")},
 		},
 		"a new assumption": {
-			covers:   "one::f",
-			statuses: []recheck.Status{declared("one::f", "assumes x")},
+			covers:   coveredName,
+			statuses: []recheck.Status{declared(coveredName, "assumes x")},
 		},
 	} {
 		got, err := recheck.Judge(
