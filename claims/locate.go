@@ -381,19 +381,9 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, refuse("%s names an unproved module too long to be one", want.name)
 	}
 
-	for _, test := range c.folders[want.pkg].tests[want] {
-		if !targetName.MatchString(test.text(attrName)) {
-			return target{}, refuse("a test of %s has no plain name", want.name)
-		}
-
-		for key := range test.args {
-			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) &&
-				!repeats(&test, &lib, key) {
-				return target{}, refuse("a test of %s sets %.40s", want.name, key)
-			}
-		}
-
-		pkg.tests = append(pkg.tests, test.text(attrName))
+	pkg.tests, err = c.tests(want, &lib)
+	if err != nil {
+		return target{}, err
 	}
 
 	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)))
@@ -405,6 +395,27 @@ func (c *closure) claimed(want label) (target, error) {
 	c.loose = !pkg.proved
 
 	return pkg, c.deps(&lib, want.pkg)
+}
+
+func (c *closure) tests(want label, lib *call) ([]string, error) {
+	var out []string
+
+	for _, test := range c.folders[want.pkg].tests[want] {
+		if !targetName.MatchString(test.text(attrName)) {
+			return nil, refuse("a test of %s has no plain name", want.name)
+		}
+
+		for key := range test.args {
+			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) &&
+				!repeats(&test, lib, key) {
+				return nil, refuse("a test of %s sets %.40s", want.name, key)
+			}
+		}
+
+		out = append(out, test.text(attrName))
+	}
+
+	return out, nil
 }
 
 func repeats(test, lib *call, key string) bool {
@@ -593,6 +604,10 @@ func buildSettings(lib *call, name string) error {
 		}
 	}
 
+	return proofSettings(lib, name)
+}
+
+func proofSettings(lib *call, name string) error {
 	// Rattle knows core by its crate name, so without the real one any crate so named stands in.
 	core, given := lib.args[attrUsesCore]
 	if given && (core.kind != kindBool || core.str != pyTrue) {

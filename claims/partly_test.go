@@ -39,9 +39,25 @@ func TestPackagePartlyProved(t *testing.T) {
 		t.Errorf("unproved %q", bundle.Unproved)
 	}
 
+	proved := onlyHoldoutProved(t, bundle.Properties)
+	if proved == 0 || proved == len(bundle.Properties) {
+		t.Fatalf("%d of %d proved", proved, len(bundle.Properties))
+	}
+
+	library, err := claims.Library(t.TempDir(), bundle.Properties)
+	if err != nil || library != "holdout" {
+		t.Errorf("library %q, %v", library, err)
+	}
+
+	checkedPartly(t, &bundle)
+}
+
+func onlyHoldoutProved(t *testing.T, props []claims.Property) int {
+	t.Helper()
+
 	proved := 0
 
-	for _, prop := range bundle.Properties {
+	for _, prop := range props {
 		if strings.HasPrefix(prop.Covers, "holdout") {
 			if prop.Status != stateProved || prop.Scope != "" {
 				t.Errorf("holdout: %+v", prop)
@@ -57,23 +73,14 @@ func TestPackagePartlyProved(t *testing.T) {
 		}
 	}
 
-	if proved == 0 || proved == len(bundle.Properties) {
-		t.Fatalf("%d of %d proved", proved, len(bundle.Properties))
-	}
-
-	library, err := claims.Library(t.TempDir(), bundle.Properties)
-	if err != nil || library != "holdout" {
-		t.Errorf("library %q, %v", library, err)
-	}
-
-	checkedPartly(t, &bundle)
+	return proved
 }
 
 // A claim that says an unproved library is proved differs from the check.
 func checkedPartly(t *testing.T, bundle *claims.Bundle) {
 	t.Helper()
 
-	var statuses []recheck.Status
+	statuses := make([]recheck.Status, 0, len(bundle.Libraries))
 
 	for idx := range bundle.Libraries {
 		statuses = append(statuses, recheck.BazelStatuses(&bundle.Libraries[idx])...)
