@@ -3,6 +3,7 @@ package claims_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/rattlery/core/claims"
@@ -118,5 +119,33 @@ func TestSourcePropertiesUnprovedModule(t *testing.T) {
 	got := claims.SourceProperties(dir, "demo", nil, []string{"io"})
 	if len(got) != 1 || got[0].Status != "assumed" {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestSourcePropertiesSharedNames(t *testing.T) {
+	t.Parallel()
+
+	const contract = "#[total]\n#[total]\npub fn f() -> u8 ensures { result ≡ 1 } { 1 }\n"
+
+	dir := writeTree(t, map[string]string{
+		libFile:    "mod a;\nmod b;\npub fn g() -> u8 ensures { result ≡ 2 } { 2 }\n",
+		"src/a.rt": contract,
+		"src/b.rt": contract,
+	})
+
+	got := claims.SourceProperties(dir, "demo", nil, nil)
+
+	names := make([]string, 0, len(got))
+	for _, prop := range got {
+		names = append(names, prop.Name)
+	}
+
+	want := []string{"demo::a::f total", "demo::a::f", "demo::b::f total", "demo::b::f", "g"}
+
+	slices.Sort(names)
+	slices.Sort(want)
+
+	if !slices.Equal(names, want) {
+		t.Errorf("names = %q", names)
 	}
 }

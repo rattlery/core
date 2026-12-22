@@ -57,6 +57,7 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 	}
 
 	sources := reachable(dir)
+	modules := make([]string, 0, maxName)
 
 	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
 		text, compiles := sources[rel]
@@ -76,7 +77,9 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			from.status = statusAssumed
 		}
 
-		props = append(props, fileProperties(text, string(raw), from)...)
+		found := fileProperties(text, string(raw), from)
+		props = append(props, found...)
+		modules = append(modules, slices.Repeat([]string{from.module}, len(found))...)
 	}
 
 	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
@@ -98,11 +101,42 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			lemma.Covers = clip(module+"::"+lemma.Name, maxName)
 			lemma.Status = statusProved
 			lemma.Scope = scope
-			props = append(props, lemma)
+			props, modules = append(props, lemma), append(modules, module)
 		}
 	}
 
-	return props
+	return qualify(props, modules)
+}
+
+// qualify drops repeated properties and puts the module before every name that two of them share.
+func qualify(props []Property, modules []string) []Property {
+	seen := make(map[Property]bool, len(props))
+	uses := make(map[string]int, len(props))
+
+	for _, prop := range props {
+		if !seen[prop] {
+			seen[prop] = true
+			uses[prop.Name]++
+		}
+	}
+
+	out := make([]Property, 0, len(seen))
+
+	for idx, prop := range props {
+		if !seen[prop] {
+			continue
+		}
+
+		seen[prop] = false
+
+		if uses[prop.Name] > 1 {
+			prop.Name = clip(modules[idx]+"::"+prop.Name, maxName)
+		}
+
+		out = append(out, prop)
+	}
+
+	return out
 }
 
 func fileProperties(text, raw string, from origin) []Property {

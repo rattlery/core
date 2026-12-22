@@ -66,6 +66,38 @@ func TestDiffering(t *testing.T) {
 	}
 }
 
+func TestDifferingWhenNothingIsClaimedProved(t *testing.T) {
+	t.Parallel()
+
+	want := []claims.Property{claim("a", "assumed"), claim("b", "assumed")}
+	status := func(name, word string) recheck.Status {
+		return recheck.Status{
+			Name:      name,
+			Status:    word,
+			Says:      "",
+			Scope:     "",
+			Covers:    "",
+			Statement: "",
+		}
+	}
+
+	for _, row := range []struct {
+		name     string
+		outcome  recheck.Outcome
+		statuses []recheck.Status
+	}{
+		{"all proved", recheck.Match, []recheck.Status{status("a", "accepted"), status("b", "admitted")}},
+		{"one refused", recheck.Differ, []recheck.Status{status("a", "accepted"), status("b", "failed")}},
+		{"one missing", recheck.Differ, []recheck.Status{status("a", "accepted")}},
+		{"proof refused", recheck.Differ, nil},
+	} {
+		out, _, err := recheck.Check(want, row.statuses)
+		if err != nil || out != row.outcome {
+			t.Errorf("%s: got %v %v, want %v", row.name, out, err, row.outcome)
+		}
+	}
+}
+
 func TestDifferingErrorsLikeCompare(t *testing.T) {
 	t.Parallel()
 

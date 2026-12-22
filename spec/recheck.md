@@ -73,8 +73,8 @@ func AllProved(props []Property) bool
 - `Judge`, `Compare` and `Check` refuse the claims with `ErrNoClaims` when there are none, `ErrClaim` when a claim has an empty name or a status other than `proved`, `assumed` or `failed` (matched exactly, case included), and `ErrDuplicate` when a name appears twice. A version that claims no property is never re-checked. More than `MaxClaims` claims is `ErrClaim`.
 - A valid property name is non-empty, at most `MaxName` bytes, valid UTF-8, and holds no control character: none of U+0000 to U+001F and U+007F. A name that breaks this is `ErrClaim` for a claim and refuses the verdict.
 - `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and sets `proved` when the declaration of that name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A name that is not declared is not proved. A declaration that no claim names is ignored.
-- `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when a claim with the status `proved` is not proved in the checked list, and `match` otherwise. A claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`.
-- `Differing` takes the same arguments and refuses them with the same errors as `Compare`. It gives the names of the claims with the status `proved` that are not proved in the checked list, in claim order, and an empty list when there are none. `Compare` is `differs` exactly when this list is not empty. The `differs` count of a re-check log entry is the length of this list.
+- `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when a claim with the status `proved` is not proved in the checked list, and `match` otherwise. Beside a claim with the status `proved`, a claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`. When no claim has the status `proved`, as for a source that no build has proved, it is `differs` when any claim is not proved in the checked list, so `match` then means every property was proved.
+- `Differing` takes the same arguments and refuses them with the same errors as `Compare`. It gives the names of the claims that make `Compare` differ, in claim order, and an empty list when there are none. `Compare` is `differs` exactly when this list is not empty. The `differs` count of a re-check log entry is the length of this list.
 - `Check` is `Judge` then `Compare`. `AllProved` is true when the list is non-empty and every property is proved. Only `AllProved` of the checked properties decides the tier, never the outcome.
 
 ## Unpack
@@ -119,6 +119,10 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
 
 `SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
+
+A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are.
+
+Claims read from a source that no build has proved give every property, memory safety included, the status `assumed`.
 
 ### Reproducing a verdict
 
