@@ -19,6 +19,9 @@ const (
 	stdBuild  = "std/BUILD.bazel"
 	stdLib    = "std/src/lib.rt"
 
+	fileA = "src/a.rt"
+	fileB = "src/b.rt"
+
 	stateProved  = "proved"
 	stateAssumed = "assumed"
 )
@@ -194,9 +197,9 @@ func TestUnprovedModulesByTheirRattleNames(t *testing.T) {
 	renamed := func(name string) string { return strings.ReplaceAll(source, "blocks_for", name) }
 	dir := files(t, map[string]string{
 		libFile:          renamed("root") + "mod a;\nmod b;\nmod c;\n",
-		"src/a.rt":       "mod under;\n" + renamed("whole"),
+		fileA:            "mod under;\n" + renamed("whole"),
 		"src/a/under.rt": renamed("below"),
-		"src/b.rt":       renamed("holds_inline"),
+		fileB:            renamed("holds_inline"),
 		"src/c/mod.rt":   "mod d;\n" + renamed("kept"),
 		"src/c/d.rt":     renamed("deep"),
 	})
@@ -213,6 +216,45 @@ func TestUnprovedModulesByTheirRattleNames(t *testing.T) {
 		if status[name] != want {
 			t.Errorf("%s is %q in %v", name, status[name], status)
 		}
+	}
+}
+
+func TestAnUnprovedNameIsNoFileNameAtDepth(t *testing.T) {
+	t.Parallel()
+
+	dir := files(t, map[string]string{
+		libFile:      "mod a;\nmod b;\n",
+		fileA:        source,
+		fileB:        "mod a;\n",
+		"src/b/a.rt": strings.ReplaceAll(source, "blocks_for", "deep"),
+	})
+
+	for _, prop := range claims.SourceProperties(dir, "m", nil, []string{"a"}) {
+		if deep := strings.HasPrefix(prop.Name, "deep"); deep != (prop.Status == stateProved) {
+			t.Errorf("%q is %q", prop.Name, prop.Status)
+		}
+	}
+}
+
+func TestAModuleBelowANestedLibFileIsRefused(t *testing.T) {
+	t.Parallel()
+
+	dir := files(t, map[string]string{
+		rootBuild:      rulesLoad + "rattle_library(name = \"sha1\")\n",
+		libFile:        "mod a;\n",
+		fileA:          "mod lib;\n",
+		"src/a/lib.rt": "mod c;\n",
+		"src/a/c.rt":   source,
+	})
+
+	_, err := claims.Bazel(dir)
+	if !errors.Is(err, claims.ErrRefused) {
+		t.Errorf("bazel: %v", err)
+	}
+
+	_, err = claims.Package(dir)
+	if !errors.Is(err, claims.ErrRefused) {
+		t.Errorf("package: %v", err)
 	}
 }
 

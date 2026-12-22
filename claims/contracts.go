@@ -3,7 +3,6 @@ package claims
 import (
 	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -178,11 +177,11 @@ type modules struct {
 // Rattle names a module by its path with "-" between the parts.
 func leftOut(sources map[string]string, unproved []string) map[string]bool {
 	tree := moduleTree(sources)
-	whole, inline, stems := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	whole, inline := map[string]bool{}, map[string]bool{}
 
 	for _, name := range unproved {
 		module := strings.ReplaceAll(name, "-", "::")
-		whole[module], stems[name] = true, true
+		whole[module] = true
 
 		if tree.files[module] {
 			continue
@@ -198,16 +197,14 @@ func leftOut(sources map[string]string, unproved []string) map[string]bool {
 	out := make(map[string]bool, len(sources))
 
 	for rel, names := range tree.below {
-		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
-		out[rel] = stems[stem] ||
-			inline[names[len(names)-1]] ||
+		out[rel] = inline[names[len(names)-1]] ||
 			slices.ContainsFunc(names, func(name string) bool { return whole[name] })
 	}
 
 	return out
 }
 
-// qualify drops repeated properties and puts the module before every name that two of them share.
+// qualify drops repeated properties and tells apart the names that two of them share.
 func qualify(props []Property, modules []string) []Property {
 	seen := make(map[Property]bool, len(props))
 	uses := make(map[string]int, len(props))
@@ -235,7 +232,40 @@ func qualify(props []Property, modules []string) []Property {
 		out = append(out, prop)
 	}
 
+	number(out)
+
 	return out
+}
+
+// number gives .2, .3 and so on to the names that a module could not tell apart.
+func number(props []Property) {
+	taken := make(map[string]bool, len(props))
+	for _, prop := range props {
+		taken[prop.Name] = true
+	}
+
+	used := make(map[string]bool, len(props))
+	last := map[string]int{}
+
+	for idx := range props {
+		name := props[idx].Name
+		if !used[name] {
+			used[name] = true
+
+			continue
+		}
+
+		for count := max(last[name], 1) + 1; ; count++ {
+			suffix := "." + strconv.Itoa(count)
+
+			next := clip(name, maxName-len(suffix)) + suffix
+			if !taken[next] {
+				taken[next], last[name], props[idx].Name = true, count, next
+
+				break
+			}
+		}
+	}
 }
 
 func fileProperties(text, raw string, from origin) []Property {

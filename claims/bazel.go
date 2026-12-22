@@ -64,6 +64,11 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
+	err = plainModules(dir)
+	if err != nil {
+		return Plan{}, err
+	}
+
 	return Plan{
 		Library:    pkg.library,
 		Package:    "",

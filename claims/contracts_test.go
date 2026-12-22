@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/core/claims"
@@ -122,15 +123,45 @@ func TestSourcePropertiesUnprovedModule(t *testing.T) {
 	}
 }
 
+func TestNamesThatAModuleCannotTellApart(t *testing.T) {
+	t.Parallel()
+
+	contract := func(name, result string) string {
+		return "pub fn " + name + "() -> u8 ensures { result ≡ " + result + " } { " + result + " }\n"
+	}
+	long := strings.Repeat("x", 210)
+	dir := writeTree(t, map[string]string{
+		libFile: "mod c;\n",
+		"src/c.rt": "impl A { " + contract("new", "1") + "}\n" +
+			"impl B { " + contract("new", "2") + "}\n" +
+			contract(long+"a", "3") + contract(long+"b", "4"),
+	})
+
+	got := claims.SourceProperties(dir, "demo", nil, nil)
+
+	names := make([]string, 0, len(got))
+	for _, prop := range got {
+		names = append(names, prop.Name)
+	}
+
+	cut := "demo::c::" + strings.Repeat("x", 188) + "..."
+	second := "demo::c::" + strings.Repeat("x", 186) + "....2"
+
+	want := []string{"demo::c::new", "demo::c::new.2", cut, second}
+	if !slices.Equal(names, want) {
+		t.Errorf("names = %q", names)
+	}
+}
+
 func TestSourcePropertiesSharedNames(t *testing.T) {
 	t.Parallel()
 
 	const contract = "#[total]\n#[total]\npub fn f() -> u8 ensures { result ≡ 1 } { 1 }\n"
 
 	dir := writeTree(t, map[string]string{
-		libFile:    "mod a;\nmod b;\npub fn g() -> u8 ensures { result ≡ 2 } { 2 }\n",
-		"src/a.rt": contract,
-		"src/b.rt": contract,
+		libFile: "mod a;\nmod b;\npub fn g() -> u8 ensures { result ≡ 2 } { 2 }\n",
+		fileA:   contract,
+		fileB:   contract,
 	})
 
 	got := claims.SourceProperties(dir, "demo", nil, nil)

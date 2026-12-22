@@ -208,8 +208,14 @@ type folder struct {
 	tests     map[label][]call
 }
 
+type node struct {
+	deps []label
+	open bool
+}
+
 type closure struct {
 	folders map[string]folder
+	nodes   map[label]node
 	claims  map[label]bool
 	seen    map[label]bool
 	root    string
@@ -219,6 +225,7 @@ func newClosure(root string, claimed map[label]bool) *closure {
 	return &closure{
 		root:    root,
 		folders: map[string]folder{},
+		nodes:   map[label]node{},
 		claims:  claimed,
 		seen:    map[label]bool{},
 	}
@@ -281,6 +288,11 @@ func (c *closure) claimed(want label) (target, error) {
 		pkg.tests = append(pkg.tests, test.text(attrName))
 	}
 
+	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)))
+	if err != nil {
+		return target{}, err
+	}
+
 	c.seen[want] = true
 
 	return pkg, c.deps(&lib, want.pkg)
@@ -337,15 +349,14 @@ func (c *closure) openBelow(want label) []string {
 	for len(queue) > 0 {
 		next := queue[0]
 		queue = queue[1:]
-		lib := c.folders[next.pkg].libraries[next.name]
+		lib := c.node(next)
 
-		if next != want && len(lib.list(attrUnproved)) > 0 {
+		if next != want && lib.open {
 			open = append(open, next.name)
 		}
 
-		for _, dep := range slices.Concat(lib.list("deps"), lib.list("test_deps")) {
-			below, ok := parseLabel(dep, next.pkg)
-			if ok && c.claims[below] && !seen[below] {
+		for _, below := range lib.deps {
+			if !seen[below] {
 				seen[below] = true
 				queue = append(queue, below)
 			}
@@ -355,6 +366,29 @@ func (c *closure) openBelow(want label) []string {
 	slices.Sort(open)
 
 	return open
+}
+
+// node reads a claimed library's claimed dependencies once, each named once.
+func (c *closure) node(want label) node {
+	if known, ok := c.nodes[want]; ok {
+		return known
+	}
+
+	lib := c.folders[want.pkg].libraries[want.name]
+	out := node{deps: nil, open: len(lib.list(attrUnproved)) > 0}
+	listed := map[label]bool{}
+
+	for _, dep := range slices.Concat(lib.list("deps"), lib.list("test_deps")) {
+		below, ok := parseLabel(dep, want.pkg)
+		if ok && c.claims[below] && !listed[below] {
+			listed[below] = true
+			out.deps = append(out.deps, below)
+		}
+	}
+
+	c.nodes[want] = out
+
+	return out
 }
 
 func assumesNothing(lib *call, name string) error {

@@ -112,6 +112,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 - One of those libraries has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
 - A test of the library sets any argument but `name`, `crate`, `size` and `timeout`.
 - Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it.
+- A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
 - A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
@@ -124,7 +125,7 @@ A module in `unproved` or `unproved_tests`, written with `-` between its parts, 
 
 A library with a non-empty `unproved` is not proved memory safe as a whole, so its memory safety and every `#![total]` or `#![never_panics]` mark are `assumed` too. `unproved_tests` only leaves out modules of the test build and does not do this.
 
-A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are.
+A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are. A name still taken after that gets `.2`, `.3` and so on, in claim order, skipping a name in use, and is cut so that the whole stays within 200 bytes.
 
 Claims read from a source that no build has proved give every property, memory safety included, the status `assumed`.
 

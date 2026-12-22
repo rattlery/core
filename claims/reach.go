@@ -238,6 +238,19 @@ func reachable(dir string) map[string]string {
 	return found
 }
 
+// plainModules refuses a lib file below the root that declares a module in a file of its own, since
+// nothing says whether that file sits beside it or in a lib folder.
+func plainModules(dir string) error {
+	for rel, text := range reachable(dir) {
+		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
+		if stem == rootModule && path.Dir(rel) != "." && len(declared(rel, text)) > 0 {
+			return refuse("src/%.100q declares a module in a file of its own", rel)
+		}
+	}
+
+	return nil
+}
+
 type inline struct {
 	name string
 	from int
