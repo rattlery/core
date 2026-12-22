@@ -12,6 +12,7 @@ import (
 const (
 	aBuild  = "a/BUILD.bazel"
 	aSource = "a/src/lib.rt"
+	bBuild  = "b/BUILD.bazel"
 )
 
 func TestPackageTakesATestThatRepeatsItsLibrary(t *testing.T) {
@@ -133,7 +134,7 @@ func TestPackageRefusesWhatBazelReadsDifferently(t *testing.T) {
 		"True is set":     "True = False\n" + library,
 		"None is set":     "None = 1\n" + library,
 		"lone return":     "# c\rTrue = 0\n" + library,
-		"after a load":    `load("@rules_cc//cc:x.bzl", "cc_library") glob = 1` + "\n" + library,
+		"after a load":    `load("@bazel_tools//x.bzl", "cc_library") glob = 1` + "\n" + library,
 		"other env":       withEnv + `{"A": "1", "B": "3"})`,
 		"less env":        withEnv + `{"A": "1"})`,
 	} {
@@ -173,7 +174,6 @@ func TestPackageTakesWhatLeavesTheProofAlone(t *testing.T) {
 
 	dir := files(t, map[string]string{
 		rootBuild: `load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
-load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 """A docstring."""
 
@@ -225,10 +225,10 @@ func TestPackageLeavesOnlyTheUnreadableLibraryUnclaimed(t *testing.T) {
 		"sets srcs":             rulesLoad + `rattle_library(name = "b", srcs = ["//x:y.rt"])`,
 	} {
 		bundle, err := claims.Package(files(t, map[string]string{
-			aBuild:          rulesLoad + `rattle_library(name = "a")`,
-			aSource:         source,
-			"b/BUILD.bazel": text,
-			"b/src/lib.rt":  source,
+			aBuild:         rulesLoad + `rattle_library(name = "a")`,
+			aSource:        source,
+			bBuild:         text,
+			"b/src/lib.rt": source,
 		}))
 		if err != nil || len(bundle.Libraries) != 1 || bundle.Libraries[0].Library != "a" {
 			t.Errorf("%s: %+v, %v", why, bundle.Libraries, err)

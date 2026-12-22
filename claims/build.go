@@ -476,25 +476,27 @@ func (e *expression) keyword() string {
 
 // parsed is what one BUILD file declares.
 type parsed struct {
+	dir     string
 	vars    map[string]value
 	builtin map[string]bool
 	why     string
 	calls   []call
-	// names and macros are what an unread rattle_library and a call of another kind give as name.
-	names  []string
-	macros []string
+	// names and macros are what a rattle_library and a macro that may declare one give as name.
+	names   []string
+	macros  []string
+	aliases []alias
+	// loads maps a loaded word to its module.
+	loads  map[string]string
+	unread []loaded
 	line   int
+	// hidden is the line where a library may be declared under a name that cannot be read.
+	hidden int
 }
 
 func (p *parsed) doubtf(line int, format string, args ...any) {
 	if p.why == "" {
 		p.why, p.line = fmt.Sprintf(format, args...), line
 	}
-}
-
-// ruleModules hold the other rules that a BUILD file may call beside the Rattle ones.
-func ruleModules() []string {
-	return []string{"@rules_cc//", "@rules_python//", "@rules_shell//"}
 }
 
 func plainRules() map[string]bool {
@@ -542,15 +544,21 @@ func loneReturn(text string) int {
 	return 0
 }
 
-func parseBuild(text string) parsed {
+// parseBuild reads the BUILD file of the folder dir.
+func parseBuild(dir, text string) parsed {
 	out := parsed{
+		dir:     dir,
 		vars:    map[string]value{},
 		builtin: plainRules(),
 		why:     "",
 		calls:   nil,
 		names:   nil,
 		macros:  nil,
+		aliases: nil,
+		loads:   map[string]string{},
+		unread:  nil,
 		line:    0,
+		hidden:  0,
 	}
 
 	if line := loneReturn(text); line > 0 {
@@ -560,6 +568,10 @@ func parseBuild(text string) parsed {
 	scan := tokens(text)
 	if scan.broken > 0 {
 		out.doubtf(scan.broken, "a string does not end")
+
+		if strings.Contains(text, libraryRule) {
+			out.hide(scan.broken)
+		}
 	}
 
 	words := scan.words
@@ -571,6 +583,7 @@ func parseBuild(text string) parsed {
 		}
 
 		out.statement(words[start:end])
+		out.sight(words[start:end])
 		start = end
 	}
 
@@ -594,7 +607,6 @@ func secondSign(words []lexeme) string {
 
 func (p *parsed) statement(words []lexeme) {
 	head, second := words[0], secondSign(words)
-
 	switch {
 	case head.quoted && len(words) == 1:
 	case head.quoted || head.text == "" || !wordByte(head.text[0]):
@@ -603,7 +615,7 @@ func (p *parsed) statement(words []lexeme) {
 		p.assign(head, words[2:])
 	case second != "(":
 		p.doubtf(head.line, "it has a statement that begins with %.40q", head.text)
-	case head.text == "load":
+	case head.text == loadStatement:
 		p.load(words[2:])
 	default:
 		p.call(head, words[2:])
@@ -674,13 +686,19 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 		p.doubtf(line, "it loads %.40q from %.100q", alias, module.text)
 	}
 
-	trusted := slices.ContainsFunc(ruleModules(), func(prefix string) bool {
-		return strings.HasPrefix(module.text, prefix)
-	})
-	if !trusted || alias != symbol {
-		delete(p.builtin, alias)
+	if symbol == libraryRule && alias != symbol {
+		p.hide(line)
 	}
 
+	if external(module.text) {
+		p.doubtf(
+			line, "it loads from %.100q, which the checker does not have, as it has only rattle",
+			module.text,
+		)
+	}
+
+	p.loads[alias] = module.text
+	delete(p.builtin, alias)
 	delete(p.vars, alias)
 }
 
@@ -731,7 +749,6 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 
 	if expr.failed || expr.at < len(words) {
 		p.doubtf(head.line, "the call of %.40q holds more than plain values", head.text)
-		p.unread(head.text, words)
 
 		return
 	}
@@ -748,33 +765,7 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 			head.line, "it calls %.40q, which can declare targets and files that it does not show",
 			head.text,
 		)
-		p.unread(head.text, words)
 	}
-}
-
-// unread keeps the name that a call which was not taken gives, which may be that of a library.
-func (p *parsed) unread(rule string, words []lexeme) {
-	switch {
-	case rule == libraryRule:
-		p.names = append(p.names, named(words)...)
-	case !rattleRule(rule) && rule != packageRule && !p.builtin[rule]:
-		p.macros = append(p.macros, named(words)...)
-	default:
-	}
-}
-
-// named gives the literal names among the arguments of a call that was not taken.
-func named(words []lexeme) []string {
-	var out []string
-
-	for idx := 0; idx+2 < len(words); idx++ {
-		if words[idx].text == attrName && !words[idx].quoted && words[idx+1].text == "=" &&
-			words[idx+2].quoted {
-			out = append(out, words[idx+2].text)
-		}
-	}
-
-	return out
 }
 
 func (p *parsed) settings(head lexeme, args map[string]value, positional int) {
@@ -803,7 +794,7 @@ func (p *parsed) outputs(head lexeme, args map[string]value) {
 		}
 
 		for _, out := range append([]string{got.str}, got.list...) {
-			if shadows(out) {
+			if shadows(out) || p.standsIn(ownName(out)) {
 				p.doubtf(
 					head.line,
 					"%.40q makes %.100q, which would stand in for a source",
@@ -826,8 +817,11 @@ func unreadable(got value) bool {
 	return got.kind != kindList || got.str != "" || slices.ContainsFunc(got.list, escaped)
 }
 
+// ownName drops what precedes the ":" of a label of an output, which names the package itself.
+func ownName(out string) string { return out[strings.LastIndexByte(out, ':')+1:] }
+
 func shadows(out string) bool {
-	out = strings.TrimPrefix(out, ":")
+	out = ownName(out)
 
 	return strings.HasSuffix(out, ".rt") || strings.HasSuffix(out, ".rs") ||
 		strings.HasSuffix(out, ".antt") ||

@@ -330,7 +330,7 @@ func (l *lexer) statement(rule string) ([]call, error) {
 	}
 
 	switch rule {
-	case "load":
+	case loadStatement:
 		return nil, l.load()
 	case libraryRule, testRule, binaryRule, packageRule:
 		return l.declaration(rule)

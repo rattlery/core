@@ -150,18 +150,8 @@ func (l *libraries) want(library string) (label, error) {
 // pick claims the one declaration of a name that is nearest to the root, so that a copy kept
 // deeper in the folders neither blocks it nor takes its place.
 func (l *libraries) pick(name string, all []candidate) {
-	depth := func(one candidate) int {
-		if one.pkg == "" {
-			return 0
-		}
-
-		return 1 + strings.Count(one.pkg, "/")
-	}
-
-	slices.SortStableFunc(all, func(a, b candidate) int { return depth(a) - depth(b) })
-
 	first := all[0]
-	tied := len(all) > 1 && depth(all[1]) == depth(first)
+	tied := len(all) > 1 && depth(all[1].pkg) == depth(first.pkg)
 
 	if why := unclaimable(name, all, tied); why != "" {
 		l.refused[name] = why
@@ -180,6 +170,103 @@ func (l *libraries) pick(name string, all []candidate) {
 			other.place(), name, first.place(),
 		))
 	}
+}
+
+func depth(pkg string) int {
+	if pkg == "" {
+		return 0
+	}
+
+	return 1 + strings.Count(pkg, "/")
+}
+
+// shadowed tells why the declaration of a name nearest to the root may not be what that name
+// means: a file above it may declare a library whose name cannot be read, or an alias above it
+// takes the name elsewhere.
+func (l *libraries) shadowed(name string, first candidate, over overhead) bool {
+	if over.hidden != nil && depth(over.hidden.pkg) < depth(first.pkg) {
+		why := over.hidden.place() + ": " + unreadName
+		if l.refused[""] == "" {
+			l.refused[""] = why
+			l.warnings = append(l.warnings, why)
+		}
+
+		l.refused[name] = why
+
+		return true
+	}
+
+	for _, one := range over.aliases[name] {
+		to, ok := parseLabel(one.said.actual, one.pkg)
+		if depth(one.pkg) >= depth(first.pkg) || ok && to == (label{pkg: first.pkg, name: name}) {
+			continue
+		}
+
+		why := fmt.Sprintf(
+			"%.100q line %d: an alias of this name leads elsewhere",
+			one.file,
+			one.said.line,
+		)
+		l.refused[name] = why
+		l.warnings = append(l.warnings, fmt.Sprintf(
+			"the rattle_library %.60q is not claimed: %s", name, why,
+		))
+
+		return true
+	}
+
+	return false
+}
+
+const unreadName = "a library may be declared here under a name that cannot be read, so none " +
+	"in a deeper folder is claimed: to be claimed, give each rattle_library its own call " +
+	"with its name written out"
+
+// overhead is what BUILD files say about names beside their libraries.
+type overhead struct {
+	// hidden is the file nearest to the root that may declare a library under an unread name.
+	hidden  *candidate
+	aliases map[string][]aliased
+}
+
+type aliased struct {
+	pkg  string
+	file string
+	said alias
+}
+
+func (o *overhead) add(one *held, declaring []string) {
+	line := one.build.hidden
+	for _, use := range one.build.unread {
+		base := use.module[strings.LastIndexAny(use.module, ":/")+1:]
+		if line == 0 && slices.Contains(declaring, base) {
+			line = use.line
+		}
+	}
+
+	if line > 0 && (o.hidden == nil || depth(one.rel) < depth(o.hidden.pkg)) {
+		o.hidden = &candidate{pkg: one.rel, file: one.file, why: "", line: line}
+	}
+
+	for _, each := range one.build.aliases {
+		o.aliases[each.name] = append(
+			o.aliases[each.name], aliased{said: each, pkg: one.rel, file: one.file},
+		)
+	}
+}
+
+// settle picks the declaration of each name that stands for it.
+func (l *libraries) settle(found map[string][]candidate, over overhead) {
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		all := found[name]
+		slices.SortStableFunc(all, func(a, b candidate) int { return depth(a.pkg) - depth(b.pkg) })
+
+		if !l.shadowed(name, all[0], over) {
+			l.pick(name, all)
+		}
+	}
+
+	delete(l.refused, "")
 }
 
 func unclaimable(name string, all []candidate, tied bool) string {
@@ -246,12 +333,11 @@ type held struct {
 }
 
 type shipped struct {
+	others  map[string]string
 	modules []string
 	held    []held
-	// macros are the .bzl files that may declare a library which no BUILD file shows.
-	macros []string
-	// main tells that a library outside the sample folders exists, so theirs are not claimed.
-	main bool
+	macros  []string
+	main    bool
 }
 
 func (s *shipped) inModule(rel string) bool {
@@ -284,7 +370,7 @@ func (s *shipped) visit(dir, rel string) {
 	s.held = append(s.held, held{
 		rel:      rel,
 		file:     path.Join(rel, file),
-		build:    parseBuild(raw),
+		build:    parseBuild(dir, raw),
 		mentions: strings.Contains(raw, libraryRule) || escapedLoad.MatchString(raw),
 		sample:   sample,
 	})
@@ -293,6 +379,8 @@ func (s *shipped) visit(dir, rel string) {
 func (s *shipped) claimable() libraries {
 	out := libraries{chosen: map[string]candidate{}, refused: map[string]string{}, warnings: nil}
 	found := map[string][]candidate{}
+	over := overhead{hidden: nil, aliases: map[string][]aliased{}}
+	declaring := s.declaring()
 
 	for idx := range s.held {
 		one := &s.held[idx]
@@ -307,14 +395,16 @@ func (s *shipped) claimable() libraries {
 			))
 		}
 
+		if !one.sample {
+			over.add(one, declaring)
+		}
+
 		for name, from := range s.declared(one) {
 			found[name] = append(found[name], from)
 		}
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(found)) {
-		out.pick(name, found[name])
-	}
+	out.settle(found, over)
 
 	for _, file := range s.macros {
 		out.warnings = append(out.warnings, fmt.Sprintf(
@@ -377,9 +467,42 @@ func (s *shipped) macro(file, rel string) error {
 
 	if strings.Contains(string(raw), libraryRule) || escapedLoad.Match(raw) {
 		s.macros = append(s.macros, rel)
+
+		return nil
 	}
 
+	if s.others == nil {
+		s.others = map[string]string{}
+	}
+
+	s.others[rel] = string(raw)
+
 	return nil
+}
+
+// declaring gives the names of the .bzl files that may declare a library, by themselves or
+// through one they load.
+func (s *shipped) declaring() []string {
+	var out []string
+
+	for _, rel := range s.macros {
+		out = append(out, path.Base(rel))
+	}
+
+	for added := true; added; {
+		added = false
+
+		for _, rel := range slices.Sorted(maps.Keys(s.others)) {
+			base := path.Base(rel)
+			if !slices.Contains(out, base) && slices.ContainsFunc(out, func(name string) bool {
+				return strings.Contains(s.others[rel], name)
+			}) {
+				out, added = append(out, base), true
+			}
+		}
+	}
+
+	return out
 }
 
 func obeyed(rel string, entry fs.DirEntry) bool {
@@ -785,7 +908,7 @@ func (c *closure) load(pkg string) (folder, error) {
 
 	file := path.Join(pkg, found.name)
 
-	calls, err := c.parse(found.text)
+	calls, err := c.parse(dir, found.text)
 	if err != nil {
 		return folder{}, refuse("%.100q: %v", file, err)
 	}
@@ -802,9 +925,9 @@ func (c *closure) load(pkg string) (folder, error) {
 	return c.folders[pkg], nil
 }
 
-func (c *closure) parse(raw string) ([]call, error) {
+func (c *closure) parse(dir, raw string) ([]call, error) {
 	if !c.standard {
-		build := parseBuild(raw)
+		build := parseBuild(dir, raw)
 		if build.why != "" {
 			return nil, fmt.Errorf("line %d: %w: %s", build.line, errSyntax, build.why)
 		}

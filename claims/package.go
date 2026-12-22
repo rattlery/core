@@ -156,7 +156,8 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 
 	if !slices.ContainsFunc(out.Libraries, func(plan Plan) bool { return plan.pkg.proved }) {
 		return Bundle{}, refuse(
-			"every rattle_library sets proved = False, so nothing is proved: set proved = True on one",
+			"every rattle_library that can be claimed sets proved = False, so nothing is proved: " +
+				"set proved = True on one",
 		)
 	}
 

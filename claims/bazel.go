@@ -190,7 +190,7 @@ func splitCalls(calls []call) ([]call, []string, error) {
 }
 
 func parseTarget(dir, text string) (target, error) {
-	build := parseBuild(text)
+	build := parseBuild(dir, text)
 	if build.why != "" {
 		return target{}, fmt.Errorf("%w: BUILD line %d: %s", ErrBad, build.line, build.why)
 	}

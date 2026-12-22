@@ -130,11 +130,15 @@ A BUILD file may hold:
 - Variables set to strings, numbers, booleans, lists, dictionaries and tuples, joined with `+`, or for numbers `-`, `*` and `<<`. `glob`, `select` and `Label`.
 - `package()` with `default_visibility`, `default_testonly`, `default_deprecation`, `default_applicable_licenses` and `default_package_metadata`.
 - `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments.
-- `alias`, `config_setting`, `exports_files`, `filegroup`, `genrule`, `licenses`, `package_group`, `test_suite`, the `cc_`, `py_` and `sh_` rules, and those loaded from `@rules_cc`, `@rules_python` and `@rules_shell`.
+- `alias`, `config_setting`, `exports_files`, `filegroup`, `genrule`, `licenses`, `package_group`, `test_suite`, and the `cc_`, `py_` and `sh_` rules.
 
 `crate_env` is only what `env!` and `option_env!` find in the crate: the Rattle rules pass it to the compiler as `--env <crate>/<name>=<value>` and never as the environment of the process. So no name in it can change the compiler, the logic or the machine, and any name is taken. It is part of the archive, so a re-check proves the same code. A test need not set it, since the library is built as a target of its own.
 
 A carriage return that no line feed follows, anywhere in the file, and a `load` with more after it leave every library of the file unclaimed. So does a `name`, `out` or `outs` of a target that is a `glob` or holds a backslash, since an escape such as `\163` spells a letter.
+
+A `load` from a repository other than `@rattle`, `@bazel_tools` and the workspace itself, such as `@rules_cc`, leaves every library of that file unclaimed: the checker's workspace names only `rattle`, so Bazel could not load the file.
+
+An output is read without what precedes its `:`, and no `name`, `out` or `outs` may be that of a file in the archive.
 
 No target may make a file that ends in `.rt`, `.rs` or `.antt`, or sits under `src/`, `specs/`, `lemmas/` or `proofs/`. Anything else, such as a macro, another function or a string that does not end, leaves every library of that file unclaimed, since what the file declares cannot be told.
 
@@ -151,6 +155,8 @@ Claims read from a source that no build has proved give every property, memory s
 ### Several libraries
 
 `claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives.
+
+The shallowest library of a name is claimed, so a BUILD file that may declare a library under a name that cannot be read leaves every library in a deeper folder unclaimed, with one warning. A name is read from a string, from strings joined with `+`, and in a plain call from a variable. It cannot be read from any other expression, from `rattle_library` under another name or passed around, or from a call without `name` of a macro that may declare one: a macro of another repository, or of a `.bzl` file that names `rattle_library` or loads one that does. An `alias` above a library, with its name and another `actual`, leaves it unclaimed too. BUILD files in the sample folders block nothing.
 
 A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
 
