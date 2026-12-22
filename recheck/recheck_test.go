@@ -202,19 +202,28 @@ func TestUnpackRefusesWrongHash(t *testing.T) {
 	}
 }
 
-func TestUnpackDropsTheLockfile(t *testing.T) {
+func TestUnpackDropsBuildFiles(t *testing.T) {
 	t.Parallel()
 
 	source := t.TempDir()
 
-	err := os.WriteFile(filepath.Join(source, "MODULE.bazel.lock"), []byte("{}"), 0o600)
-	if err != nil {
-		t.Fatal(err)
+	for _, name := range []string{
+		buildFile, "MODULE.bazel.lock", "WORKSPACE", "WORKSPACE.bazel", "REPO.bazel", "x.bazelrc",
+		".bazelrc", "BUILD.bazel", "sub/MODULE.bazel",
+	} {
+		path := filepath.Join(source, filepath.FromSlash(name))
+
+		err := errors.Join(
+			os.MkdirAll(filepath.Dir(path), 0o750), os.WriteFile(path, []byte("x"), 0o600),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	var data bytes.Buffer
 
-	err = archive.Write(&data, os.DirFS(source))
+	err := archive.Write(&data, os.DirFS(source))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,22 +235,15 @@ func TestUnpackDropsTheLockfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = os.Stat(filepath.Join(dir, "MODULE.bazel.lock"))
-	if !errors.Is(err, os.ErrNotExist) {
-		t.Fatal(err)
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 2 || entries[0].Name() != "BUILD.bazel" ||
+		entries[1].Name() != "sub" {
+		t.Fatalf("got %v %v", entries, err)
 	}
-}
 
-func TestUnpackRefusesBuildFiles(t *testing.T) {
-	t.Parallel()
-
-	for _, name := range []string{buildFile, "WORKSPACE", "WORKSPACE.bazel", "REPO.bazel", "x.bazelrc"} {
-		data := packageTar(t, map[string]string{name: "x"})
-
-		err := recheck.Unpack(data, manifest.Hash(data), filepath.Join(t.TempDir(), "pkg"))
-		if !errors.Is(err, recheck.ErrBuildFile) {
-			t.Errorf("%s: got %v", name, err)
-		}
+	_, err = os.Stat(filepath.Join(dir, "sub", buildFile))
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

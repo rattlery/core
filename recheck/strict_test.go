@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
 	"github.com/rattlery/core/recheck"
@@ -234,8 +235,8 @@ func TestUnpackLeavesNothingBehindOnRefusal(t *testing.T) {
 	data := packageTar(t, map[string]string{aFile: "x", buildFile: "y"})
 	root := t.TempDir()
 
-	err := recheck.Unpack(data, manifest.Hash(data), filepath.Join(root, "pkg"))
-	if !errors.Is(err, recheck.ErrBuildFile) {
+	err := recheck.Unpack(data, manifest.Hash([]byte("other")), filepath.Join(root, "pkg"))
+	if !errors.Is(err, archive.CodeHashMismatch) {
 		t.Fatalf("got %v", err)
 	}
 
@@ -264,9 +265,12 @@ func TestBuildFilesAreMatchedWithoutCase(t *testing.T) {
 	} {
 		data := packageTar(t, map[string]string{name: "x"})
 
-		err := recheck.Unpack(data, manifest.Hash(data), filepath.Join(t.TempDir(), "pkg"))
-		if !errors.Is(err, recheck.ErrBuildFile) {
-			t.Errorf("%s: got %v", name, err)
+		dir := filepath.Join(t.TempDir(), "pkg")
+		err := recheck.Unpack(data, manifest.Hash(data), dir)
+
+		entries, readErr := os.ReadDir(dir)
+		if err != nil || readErr != nil || len(entries) != 0 {
+			t.Errorf("%s: got %v %v %v", name, entries, err, readErr)
 		}
 	}
 }
