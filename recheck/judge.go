@@ -78,31 +78,41 @@ func validateClaims(claimed []claims.Property) error {
 }
 
 // Judge gives one property per claimed one, in claim order, proved when the compiler admitted or
-// accepted it.
+// accepted a declaration and every text the claim shows is that declaration's.
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, error) {
 	err := validateClaims(claimed)
 	if err != nil {
 		return nil, err
 	}
 
-	proved := make(map[string]bool, len(statuses))
+	declared := make(map[string]Status, len(statuses))
 
 	for _, stat := range statuses {
-		_, dup := proved[stat.Name]
+		_, dup := declared[stat.Name]
 		if dup {
 			return nil, fmt.Errorf("%w: declaration %q", ErrDuplicate, stat.Name)
 		}
 
-		proved[stat.Name] = stat.Status == statusAdmitted || stat.Status == statusAccepted
+		declared[stat.Name] = stat
 	}
 
 	props := make([]Property, 0, len(claimed))
 	for _, prop := range claimed {
-		props = append(props, Property{Name: prop.Name, Proved: proved[prop.Name]})
+		stat := declared[prop.Name]
+		props = append(props, Property{Name: prop.Name, Proved: proves(&stat, &prop)})
 	}
 
 	return props, nil
 }
+
+func proves(stat *Status, prop *claims.Property) bool {
+	return (stat.Status == statusAdmitted || stat.Status == statusAccepted) &&
+		same(prop.Says, stat.Says) && same(prop.Scope, stat.Scope) &&
+		same(prop.Covers, stat.Covers) && same(prop.Statement, stat.Statement)
+}
+
+// same holds when a claim gives no text to show, or the source's own.
+func same(claimed, declared string) bool { return claimed == "" || claimed == declared }
 
 func AllProved(props []Property) bool {
 	return len(props) > 0 && !slices.ContainsFunc(props, func(prop Property) bool {

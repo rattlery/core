@@ -66,8 +66,11 @@ func TestBazelPlan(t *testing.T) {
 	}
 
 	for _, want := range []string{"memory safe, no undefined behaviour", "blocks_for"} {
-		if !slices.Contains(plan.Names, want) {
-			t.Errorf("missing %q in %q", want, plan.Names)
+		if !slices.ContainsFunc(
+			plan.Properties,
+			func(p claims.Property) bool { return p.Name == want },
+		) {
+			t.Errorf("missing %q in %v", want, plan.Properties)
 		}
 	}
 }

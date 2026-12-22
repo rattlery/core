@@ -30,6 +30,7 @@ var (
 	packagePath = regexp.MustCompile(
 		`^[A-Za-z0-9_+-][A-Za-z0-9_.+-]*(/[A-Za-z0-9_+-][A-Za-z0-9_.+-]*)*$`,
 	)
+	escapedLoad = regexp.MustCompile(`\bload\s*\([^)]*\\`)
 )
 
 type label struct {
@@ -41,15 +42,21 @@ func refuse(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrRefused, fmt.Sprintf(format, args...))
 }
 
-// Library is the library that the memory safety claim covers.
-func Library(props []Property) (string, error) {
+// Library is the library that the memory safety claim covers, and the one at the root when the
+// claim covers nothing.
+func Library(root string, props []Property) (string, error) {
 	for _, prop := range props {
 		if prop.Name == memorySafe && targetName.MatchString(prop.Covers) {
 			return prop.Covers, nil
 		}
 	}
 
-	return "", refuse("the claims name no library")
+	plan, err := Bazel(root)
+	if err != nil || !targetName.MatchString(plan.Library) {
+		return "", refuse("the claims name no library")
+	}
+
+	return plan.Library, nil
 }
 
 // Locate plans the build of one library in the Bazel workspace at root, and refuses
@@ -76,22 +83,16 @@ func Locate(root, library string) (Plan, error) {
 	}
 
 	dir := filepath.Join(root, filepath.FromSlash(found[0]))
-	props := properties(dir, &pkg)
-	names := make([]string, 0, len(props))
-
-	for _, prop := range props {
-		names = append(names, prop.Name)
-	}
 
 	return Plan{
-		Library:  pkg.library,
-		Package:  found[0],
-		Tests:    pkg.tests,
-		Names:    names,
-		Unproved: pkg.unproved,
-		Axioms:   pkg.axioms,
-		dir:      dir,
-		pkg:      pkg,
+		Library:    pkg.library,
+		Package:    found[0],
+		Tests:      pkg.tests,
+		Properties: properties(dir, &pkg),
+		Unproved:   pkg.unproved,
+		Axioms:     pkg.axioms,
+		dir:        dir,
+		pkg:        pkg,
 	}, nil
 }
 
@@ -113,15 +114,20 @@ func scan(root, library string) ([]string, error) {
 			return refuse("Bazel would obey the file %.100q", rel)
 		}
 
-		if entry.IsDir() && holds(file, library) {
-			if rel == "." {
-				rel = ""
+		if entry.IsDir() {
+			held, err := holds(file, library)
+			if held {
+				if rel == "." {
+					rel = ""
+				}
+
+				found = append(found, rel)
 			}
 
-			found = append(found, rel)
+			return err
 		}
 
-		return nil
+		return macro(file, rel)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("look for the library: %w", err)
@@ -130,15 +136,38 @@ func scan(root, library string) ([]string, error) {
 	return found, nil
 }
 
-func holds(dir, library string) bool {
-	text, err := readBuild(dir)
-	if err != nil {
-		return false
+// holds refuses a BUILD file that names the rule in a form that may hide which libraries it has.
+func holds(dir, library string) (bool, error) {
+	raw, err := rawBuild(dir)
+	if err != nil || !strings.Contains(raw, libraryRule) && !escapedLoad.MatchString(raw) {
+		return false, nil //nolint:nilerr // a folder with no BUILD file holds no library
 	}
 
-	return slices.ContainsFunc(callBodies(text, libraryRule), func(body string) bool {
-		return stringAttr(body, attrName) == library
-	})
+	calls, err := parseBuild(raw)
+	if err != nil {
+		return false, refuse("a BUILD file names %s: %v", libraryRule, err)
+	}
+
+	return slices.ContainsFunc(calls, func(lib call) bool {
+		return lib.rule == libraryRule && lib.text(attrName) == library
+	}), nil
+}
+
+func macro(file, rel string) error {
+	if filepath.Ext(file) != ".bzl" {
+		return nil
+	}
+
+	raw, err := os.ReadFile(file) //nolint:gosec // the package folder
+	if err != nil {
+		return fmt.Errorf("read %s: %w", rel, err)
+	}
+
+	if strings.Contains(string(raw), libraryRule) || escapedLoad.Match(raw) {
+		return refuse("%.100q can declare a %s that no BUILD file shows", rel, libraryRule)
+	}
+
+	return nil
 }
 
 func obeyed(rel string, entry fs.DirEntry) bool {
@@ -166,14 +195,17 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
+	err = assumesNothing(&lib, "the library", want.name)
+	if err != nil {
+		return target{}, err
+	}
+
 	pkg := target{
-		library: want.name,
-		tests:   nil,
-		proved:  true,
-		unproved: append(
-			append([]string{}, lib.list("unproved")...),
-			lib.list("unproved_tests")...),
-		axioms: append([]string{}, lib.list("axioms")...),
+		library:  want.name,
+		tests:    nil,
+		proved:   true,
+		unproved: []string{},
+		axioms:   []string{},
 	}
 
 	for _, test := range c.calls[want.pkg] {
@@ -184,6 +216,12 @@ func (c *closure) claimed(want label) (target, error) {
 
 		if !targetName.MatchString(test.text(attrName)) {
 			return target{}, refuse("a test of %s has no plain name", want.name)
+		}
+
+		for key := range test.args {
+			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) {
+				return target{}, refuse("a test of %s sets %.40s", want.name, key)
+			}
 		}
 
 		pkg.tests = append(pkg.tests, test.text(attrName))
@@ -226,13 +264,22 @@ func (c *closure) dependency(want label) error {
 		return err
 	}
 
-	for _, key := range []string{"unproved", "unproved_tests", "axioms"} {
-		if len(lib.list(key)) > 0 {
-			return refuse("its dependency %s sets %s", want.name, key)
-		}
+	err = assumesNothing(&lib, "its dependency", want.name)
+	if err != nil {
+		return err
 	}
 
 	return c.deps(&lib, want.pkg)
+}
+
+func assumesNothing(lib *call, what, name string) error {
+	for _, key := range []string{"unproved", "unproved_tests", "axioms"} {
+		if len(lib.list(key)) > 0 {
+			return refuse("%s %s sets %s", what, name, key)
+		}
+	}
+
+	return nil
 }
 
 func (c *closure) library(want label) (call, error) {

@@ -10,6 +10,11 @@ import (
 	"github.com/rattlery/core/recheck"
 )
 
+const (
+	bazelCrate   = "csv"
+	provedStatus = "proved"
+)
+
 func TestBazelRecipe(t *testing.T) {
 	t.Parallel()
 
@@ -26,7 +31,17 @@ func TestBazelRecipe(t *testing.T) {
 	}
 
 	plan := claims.Plan{
-		Library: "csv", Package: "coilcsv", Tests: []string{"csv_test"}, Names: []string{"safe"},
+		Library: bazelCrate, Package: "coilcsv", Tests: []string{"csv_test"},
+		Properties: []claims.Property{
+			{
+				Name:      "safe",
+				Status:    provedStatus,
+				Says:      "s",
+				Scope:     "sc",
+				Covers:    bazelCrate,
+				Statement: "st",
+			},
+		},
 		Unproved: nil, Axioms: nil,
 	}
 	command := recheck.BazelCommand("/out", "test", recheck.BazelTargets(&plan)...)
@@ -40,8 +55,49 @@ func TestBazelRecipe(t *testing.T) {
 	}
 
 	statuses := recheck.BazelStatuses(&plan)
-	if !slices.Equal(statuses, []recheck.Status{{Name: "safe", Status: "accepted"}}) {
+
+	want2 := recheck.Status{
+		Name:      "safe",
+		Status:    "accepted",
+		Says:      "s",
+		Scope:     "sc",
+		Covers:    bazelCrate,
+		Statement: "st",
+	}
+	if !slices.Equal(statuses, []recheck.Status{want2}) {
 		t.Fatalf("statuses %v", statuses)
+	}
+}
+
+func TestJudgeWantsWhatTheSourceSays(t *testing.T) {
+	t.Parallel()
+
+	source := claims.Property{
+		Name: "f", Status: provedStatus, Says: "s", Scope: "", Covers: "csv::f",
+		Statement: "ensures { result }",
+	}
+	statuses := recheck.BazelStatuses(&claims.Plan{
+		Library: bazelCrate, Package: "", Tests: nil, Properties: []claims.Property{source},
+		Unproved: nil, Axioms: nil,
+	})
+
+	for name, change := range map[string]func(*claims.Property){
+		"covers":    func(p *claims.Property) { p.Covers = "csv::anything" },
+		"statement": func(p *claims.Property) { p.Statement = "ensures { the_moon }" },
+		"scope":     func(p *claims.Property) { p.Scope = "assumes nothing" },
+		"says":      func(p *claims.Property) { p.Says = "Never leaks" },
+		"nothing":   func(*claims.Property) {},
+		"no text": func(p *claims.Property) {
+			p.Says, p.Covers, p.Statement = "", "", ""
+		},
+	} {
+		claim := source
+		change(&claim)
+
+		props, err := recheck.Judge([]claims.Property{claim}, statuses)
+		if err != nil || props[0].Proved != (name == "nothing" || name == "no text") {
+			t.Errorf("%s: %v %v", name, props, err)
+		}
 	}
 }
 

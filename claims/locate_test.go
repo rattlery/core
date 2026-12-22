@@ -30,6 +30,7 @@ rattle_library(name = "common", deps = [])
 	csv        = "csv"
 	libPath    = "coilcsv/BUILD.bazel"
 	commonPath = "common/BUILD.bazel"
+	copyPath   = "copy/BUILD.bazel"
 )
 
 func workspace(t *testing.T, files map[string]string) string {
@@ -83,7 +84,7 @@ rattle_test(name = "ascii_test", size = "small", crate = ":ascii")`,
 		t.Fatal(err)
 	}
 
-	if got.Package != "" || !slices.Equal(got.Names, want.Names) ||
+	if got.Package != "" || !slices.Equal(got.Properties, want.Properties) ||
 		!slices.Equal(got.Tests, want.Tests) {
 		t.Fatalf("got %+v want %+v", got, want)
 	}
@@ -125,7 +126,14 @@ rattle_library(name = "csv")`,
 		"main repo dep": {
 			libPath: rulesLoad + `rattle_library(name = "csv", deps = ["@//common"])`,
 		},
-		"two libraries": {"copy/BUILD.bazel": plain},
+		"two libraries": {copyPath: plain},
+		"test tags": {libPath: plain + "\n" +
+			`rattle_test(name = "t", crate = ":csv", tags = ["local", "no-sandbox"])`},
+		"test cc deps": {libPath: plain + "\n" +
+			`rattle_test(name = "t", crate = ":csv", cc_deps = ["//evil:c"])`},
+		"claimed unproved module": {libPath: lib(`, unproved = ["io"]`)},
+		"claimed unproved tests":  {libPath: lib(`, unproved_tests = ["io"]`)},
+		"claimed axioms":          {libPath: lib(`, axioms = ["Prim.Axiom.lem"]`)},
 		"fake dep": {commonPath: `load(":fake.bzl", "rattle_library")
 rattle_library(name = "common")`},
 		"unproved dep": {commonPath: dep(", proved = False")},
@@ -141,10 +149,37 @@ rattle_library(name = "common")`},
 	}
 }
 
+func decoyed() map[string]map[string]string {
+	plain := rulesLoad + `rattle_library(name = "csv", deps = ["//common"])`
+
+	return map[string]map[string]string{
+		"joined name beside a decoy": {
+			libPath:  rulesLoad + `rattle_library(name = "cs" + "v")`,
+			copyPath: plain,
+		},
+		"spaced call beside a decoy": {
+			libPath:  rulesLoad + `rattle_library (name = "csv")`,
+			copyPath: plain,
+		},
+		"macro beside a decoy": {
+			libPath:  `load("//:d.bzl", "lib")` + "\n" + `lib(name = "csv")`,
+			"d.bzl":  `load("@rattle//bazel:rules.bzl", "rattle_library")`,
+			copyPath: plain,
+		},
+		"escaped macro": {
+			"d.bzl":  `load("@rattle//bazel:rules.bzl", "rattle_libr\x61ry")`,
+			copyPath: plain,
+		},
+	}
+}
+
 func TestLocateRefuses(t *testing.T) {
 	t.Parallel()
 
-	for name, files := range hostile() {
+	cases := hostile()
+	maps.Copy(cases, decoyed())
+
+	for name, files := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
@@ -159,7 +194,9 @@ func TestLocateRefuses(t *testing.T) {
 func TestLibraryIsWhatMemorySafetyCovers(t *testing.T) {
 	t.Parallel()
 
-	got, err := claims.Library([]claims.Property{
+	root := workspace(t, nil)
+
+	got, err := claims.Library(root, []claims.Property{
 		{
 			Name: "memory safe, no undefined behaviour", Status: "proved",
 			Says: "", Scope: "", Covers: csv, Statement: "",
@@ -169,8 +206,15 @@ func TestLibraryIsWhatMemorySafetyCovers(t *testing.T) {
 		t.Fatal(got, err)
 	}
 
-	_, err = claims.Library(nil)
+	_, err = claims.Library(root, nil)
 	if !errors.Is(err, claims.ErrRefused) {
 		t.Fatal(err)
+	}
+
+	write(t, root+"/BUILD.bazel", rulesLoad+`rattle_library(name = "hex")`)
+
+	got, err = claims.Library(root, nil)
+	if err != nil || got != "hex" {
+		t.Fatal(got, err)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"github.com/rattlery/core/claims"
 )
 
+const libFile = "src/lib.rt"
+
 const contractSample = `#![dialect(Rust)]
 
 // ensures { fake } in a comment
@@ -56,7 +58,7 @@ func TestSourceProperties(t *testing.T) {
 	t.Parallel()
 
 	dir := writeTree(t, map[string]string{
-		"src/lib.rt":        contractSample,
+		libFile:             "mod text;\n" + contractSample,
 		"src/text/mod.rt":   "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }",
 		"lemmas/Round.antt": "pub round-trip {𝓁} : ∀ x. decode (encode x) ≡ x\n  → ⊤\n\npub other : ⊤\n",
 		"proofs/Ignored.rt": "fn g() ensures { ⊥ } {}",
@@ -105,7 +107,10 @@ func TestSourcePropertiesUnprovedModule(t *testing.T) {
 
 	dir := writeTree(
 		t,
-		map[string]string{"src/io.rt": "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }"},
+		map[string]string{
+			libFile:     "mod io;\n",
+			"src/io.rt": "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }",
+		},
 	)
 
 	got := claims.SourceProperties(dir, "demo", nil, []string{"io"})

@@ -57,9 +57,12 @@ func BazelTargets(plan *claims.Plan) []string {
 
 // BazelStatuses is the result of a test of the BazelTargets that passed.
 func BazelStatuses(plan *claims.Plan) []Status {
-	statuses := make([]Status, 0, len(plan.Names))
-	for _, name := range plan.Names {
-		statuses = append(statuses, Status{Name: name, Status: statusAccepted})
+	statuses := make([]Status, 0, len(plan.Properties))
+	for _, prop := range plan.Properties {
+		statuses = append(statuses, Status{
+			Name: prop.Name, Status: statusAccepted, Says: prop.Says,
+			Scope: prop.Scope, Covers: prop.Covers, Statement: prop.Statement,
+		})
 	}
 
 	return statuses
