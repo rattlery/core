@@ -181,13 +181,12 @@ func depth(pkg string) int {
 }
 
 // shadowed tells why the declaration of a name nearest to the root may not be what that name
-// means: a file above it may declare a library whose name cannot be read, or an alias above it
-// takes the name elsewhere.
-func (l *libraries) shadowed(name string, first candidate, over overhead) bool {
-	if over.hidden != nil && depth(over.hidden.pkg) < depth(first.pkg) {
-		why := over.hidden.place() + ": " + unreadName
-		if l.refused[""] == "" {
-			l.refused[""] = why
+// means: a file in a folder above it may declare a library whose name cannot be read, or an alias
+// nearer to the root takes the name elsewhere.
+func (l *libraries) shadowed(name string, first candidate, over *overhead) bool {
+	if why := over.above(first.pkg); why != "" {
+		if !over.told[why] {
+			over.told[why] = true
 			l.warnings = append(l.warnings, why)
 		}
 
@@ -218,14 +217,15 @@ func (l *libraries) shadowed(name string, first candidate, over overhead) bool {
 	return false
 }
 
-const unreadName = "a library may be declared here under a name that cannot be read, so none " +
-	"in a deeper folder is claimed: to be claimed, give each rattle_library its own call " +
-	"with its name written out"
+const unreadName = "a macro, or a name that cannot be read, may declare any library here, so " +
+	"none in the folders below this one is claimed (call rattle_library itself, with the name " +
+	"written out)"
 
 // overhead is what BUILD files say about names beside their libraries.
 type overhead struct {
-	// hidden is the file nearest to the root that may declare a library under an unread name.
-	hidden  *candidate
+	// hidden is the line of each folder where a library may be declared under an unread name.
+	hidden  map[string]candidate
+	told    map[string]bool
 	aliases map[string][]aliased
 }
 
@@ -235,17 +235,9 @@ type aliased struct {
 	said alias
 }
 
-func (o *overhead) add(one *held, declaring []string) {
-	line := one.build.hidden
-	for _, use := range one.build.unread {
-		base := use.module[strings.LastIndexAny(use.module, ":/")+1:]
-		if line == 0 && slices.Contains(declaring, base) {
-			line = use.line
-		}
-	}
-
-	if line > 0 && (o.hidden == nil || depth(one.rel) < depth(o.hidden.pkg)) {
-		o.hidden = &candidate{pkg: one.rel, file: one.file, why: "", line: line}
+func (o *overhead) add(one *held, line int) {
+	if line > 0 {
+		o.hidden[one.rel] = candidate{pkg: one.rel, file: one.file, why: "", line: line}
 	}
 
 	for _, each := range one.build.aliases {
@@ -255,8 +247,21 @@ func (o *overhead) add(one *held, declaring []string) {
 	}
 }
 
+// above tells of a library that may be hidden in a folder above pkg. One hidden beside pkg has a
+// label of its own, and only the libraries of the root have one that names no folder.
+func (o *overhead) above(pkg string) string {
+	for pkg != "" {
+		pkg = above(pkg)
+		if from, ok := o.hidden[pkg]; ok {
+			return from.place() + ": " + unreadName
+		}
+	}
+
+	return ""
+}
+
 // settle picks the declaration of each name that stands for it.
-func (l *libraries) settle(found map[string][]candidate, over overhead) {
+func (l *libraries) settle(found map[string][]candidate, over *overhead) {
 	for _, name := range slices.Sorted(maps.Keys(found)) {
 		all := found[name]
 		slices.SortStableFunc(all, func(a, b candidate) int { return depth(a.pkg) - depth(b.pkg) })
@@ -265,8 +270,6 @@ func (l *libraries) settle(found map[string][]candidate, over overhead) {
 			l.pick(name, all)
 		}
 	}
-
-	delete(l.refused, "")
 }
 
 func unclaimable(name string, all []candidate, tied bool) string {
@@ -333,7 +336,7 @@ type held struct {
 }
 
 type shipped struct {
-	others  map[string]string
+	files   map[string]bzl
 	modules []string
 	held    []held
 	macros  []string
@@ -379,8 +382,11 @@ func (s *shipped) visit(dir, rel string) {
 func (s *shipped) claimable() libraries {
 	out := libraries{chosen: map[string]candidate{}, refused: map[string]string{}, warnings: nil}
 	found := map[string][]candidate{}
-	over := overhead{hidden: nil, aliases: map[string][]aliased{}}
-	declaring := s.declaring()
+	over := &overhead{
+		hidden: map[string]candidate{}, told: map[string]bool{}, aliases: map[string][]aliased{},
+	}
+
+	s.spread()
 
 	for idx := range s.held {
 		one := &s.held[idx]
@@ -395,9 +401,7 @@ func (s *shipped) claimable() libraries {
 			))
 		}
 
-		if !one.sample {
-			over.add(one, declaring)
-		}
+		over.add(one, s.hides(one))
 
 		for name, from := range s.declared(one) {
 			found[name] = append(found[name], from)
@@ -417,6 +421,22 @@ func (s *shipped) claimable() libraries {
 	return out
 }
 
+// hides gives the line where a BUILD file may declare a library under a name that cannot be read,
+// or 0. A macro can declare one under any name, whatever name it is given.
+func (s *shipped) hides(one *held) int {
+	if one.build.hidden > 0 {
+		return one.build.hidden
+	}
+
+	for _, each := range one.build.uses {
+		if each.module != "" && s.mayDeclare(each.module, one.rel) {
+			return each.line
+		}
+	}
+
+	return 0
+}
+
 // declared gives the libraries that one BUILD file declares, or may declare.
 func (s *shipped) declared(one *held) map[string]candidate {
 	out := map[string]candidate{}
@@ -424,13 +444,14 @@ func (s *shipped) declared(one *held) map[string]candidate {
 		return candidate{pkg: one.rel, file: one.file, why: why, line: line}
 	}
 
-	unread := one.build.names
-	if len(s.macros) > 0 {
-		unread = slices.Concat(unread, one.build.macros)
+	for _, name := range one.build.names {
+		out[name] = found(one.build.line, one.build.why)
 	}
 
-	for _, name := range unread {
-		out[name] = found(one.build.line, one.build.why)
+	for _, each := range one.build.uses {
+		if each.name != "" && s.mayDeclare(each.module, one.rel) {
+			out[each.name] = found(one.build.line, one.build.why)
+		}
 	}
 
 	for _, lib := range one.build.calls {
@@ -465,44 +486,17 @@ func (s *shipped) macro(file, rel string) error {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
 
-	if strings.Contains(string(raw), libraryRule) || escapedLoad.Match(raw) {
+	if mayDeclare(string(raw)) {
 		s.macros = append(s.macros, rel)
-
-		return nil
 	}
 
-	if s.others == nil {
-		s.others = map[string]string{}
+	if s.files == nil {
+		s.files = map[string]bzl{}
 	}
 
-	s.others[rel] = string(raw)
+	s.files[rel] = readModule(string(raw))
 
 	return nil
-}
-
-// declaring gives the names of the .bzl files that may declare a library, by themselves or
-// through one they load.
-func (s *shipped) declaring() []string {
-	var out []string
-
-	for _, rel := range s.macros {
-		out = append(out, path.Base(rel))
-	}
-
-	for added := true; added; {
-		added = false
-
-		for _, rel := range slices.Sorted(maps.Keys(s.others)) {
-			base := path.Base(rel)
-			if !slices.Contains(out, base) && slices.ContainsFunc(out, func(name string) bool {
-				return strings.Contains(s.others[rel], name)
-			}) {
-				out, added = append(out, base), true
-			}
-		}
-	}
-
-	return out
 }
 
 func obeyed(rel string, entry fs.DirEntry) bool {

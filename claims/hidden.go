@@ -12,15 +12,20 @@ const (
 	loadStatement = "load"
 )
 
-// loaded is a use of a loaded word that may declare a library under a name that cannot be read.
-type loaded struct {
+// renamedRule stands for the module of rattle_library when a load gives that another name.
+const renamedRule = "rattle_library under another name"
+
+// use is a use of a loaded word, or a call that nothing explains, with its name when it has one.
+type use struct {
 	module string
+	name   string
 	line   int
 }
 
-func (p *parsed) unseen(word string, line int) {
-	if module, ok := p.loads[word]; ok {
-		p.unread = append(p.unread, loaded{module: module, line: line})
+func (p *parsed) use(word, name string, line int) {
+	module, ok := p.loads[word]
+	if ok || name != "" {
+		p.uses = append(p.uses, use{module: module, name: name, line: line})
 	}
 }
 
@@ -137,11 +142,18 @@ func follows(words []lexeme, index int) bool {
 
 // mentioned takes a word that is not called, which something else may call.
 func (p *parsed) mentioned(word lexeme) {
-	if word.text == libraryRule {
+	if word.text == libraryRule || word.text == aliasRule && p.builtin[aliasRule] {
 		p.hide(word.line)
 	}
 
-	p.unseen(word.text, word.line)
+	p.use(word.text, "", word.line)
+}
+
+// loadedOver tells a word that a load took for something else than the rules of Rattle.
+func (p *parsed) loadedOver(word string) bool {
+	module, ok := p.loads[word]
+
+	return ok && module != rulesFile
 }
 
 func (p *parsed) sighted(words []lexeme, index int, vars map[string]value) {
@@ -151,7 +163,7 @@ func (p *parsed) sighted(words []lexeme, index int, vars map[string]value) {
 	given := spelt{name: name, read: read}
 
 	switch {
-	case method && base.quoted, declaresNothing(word.text):
+	case method && base.quoted, declaresNothing(word.text) && (method || !p.loadedOver(word.text)):
 	case word.text == aliasRule && p.builtin[aliasRule]:
 		p.aliased(word.line, given, args, vars)
 	case !method && p.builtin[word.text]:
@@ -172,26 +184,15 @@ func (p *parsed) aliased(line int, given spelt, args []lexeme, vars map[string]v
 // unexplained takes a call that no rule of Bazel or Rattle explains.
 func (p *parsed) unexplained(word lexeme, base string, method bool, given spelt) {
 	switch {
+	case word.text != libraryRule && method:
+		p.use(base, given.name, word.line)
+	case word.text != libraryRule || p.loadedOver(libraryRule):
+		p.use(word.text, given.name, word.line)
 	case given.read:
-		p.named(word.text, base, given.name)
-	case word.text == libraryRule || external(p.loads[word.text]) || external(p.loads[base]):
-		p.hide(word.line)
-	case method:
-		p.unseen(base, word.line)
+		p.names = append(p.names, given.name)
 	default:
-		p.unseen(word.text, word.line)
+		p.hide(word.line)
 	}
-}
-
-// named keeps the name of a call that is a library's, or may be.
-func (p *parsed) named(rule, base, name string) {
-	if rule == libraryRule || external(p.loads[rule]) || external(p.loads[base]) {
-		p.names = append(p.names, name)
-
-		return
-	}
-
-	p.macros = append(p.macros, name)
 }
 
 // receiver gives what a method is called on.

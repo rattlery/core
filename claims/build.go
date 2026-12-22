@@ -481,14 +481,13 @@ type parsed struct {
 	builtin map[string]bool
 	why     string
 	calls   []call
-	// names and macros are what a rattle_library and a macro that may declare one give as name.
+	// names are what each rattle_library gives as name.
 	names   []string
-	macros  []string
 	aliases []alias
 	// loads maps a loaded word to its module.
-	loads  map[string]string
-	unread []loaded
-	line   int
+	loads map[string]string
+	uses  []use
+	line  int
 	// hidden is the line where a library may be declared under a name that cannot be read.
 	hidden int
 }
@@ -553,10 +552,9 @@ func parseBuild(dir, text string) parsed {
 		why:     "",
 		calls:   nil,
 		names:   nil,
-		macros:  nil,
 		aliases: nil,
 		loads:   map[string]string{},
-		unread:  nil,
+		uses:    nil,
 		line:    0,
 		hidden:  0,
 	}
@@ -610,15 +608,26 @@ func (p *parsed) statement(words []lexeme) {
 	switch {
 	case head.quoted && len(words) == 1:
 	case head.quoted || head.text == "" || !wordByte(head.text[0]):
+		p.forget(words)
 		p.doubtf(head.line, "it has a statement that is not a call")
 	case second == "=":
 		p.assign(head, words[2:])
 	case second != "(":
+		p.forget(words)
 		p.doubtf(head.line, "it has a statement that begins with %.40q", head.text)
 	case head.text == loadStatement:
-		p.load(words[2:])
+		p.load(head.line, words[2:])
 	default:
 		p.call(head, words[2:])
+	}
+}
+
+// forget drops the variables that a statement which cannot be read may change.
+func (p *parsed) forget(words []lexeme) {
+	for _, word := range words {
+		if !word.quoted {
+			delete(p.vars, word.text)
+		}
 	}
 }
 
@@ -634,6 +643,7 @@ func (p *parsed) assign(head lexeme, words []lexeme) {
 	got := expr.read(0)
 
 	if reserved(head.text) || expr.failed || expr.opaque || expr.at < len(words) {
+		p.forget([]lexeme{head})
 		p.doubtf(head.line, "it sets %.40q to more than a plain value", head.text)
 
 		return
@@ -643,21 +653,27 @@ func (p *parsed) assign(head lexeme, words []lexeme) {
 	p.vars[head.text] = got
 }
 
-func (p *parsed) load(words []lexeme) {
+// unreadLoad takes a load that may bring in rattle_library under any name.
+func (p *parsed) unreadLoad(line int) {
+	p.doubtf(line, "it has a load that cannot be read")
+	p.hide(line)
+}
+
+func (p *parsed) load(line int, words []lexeme) {
 	expr := &expression{vars: nil, words: words, at: 0, positional: 0, failed: false, opaque: false}
 	if len(words) == 0 || !words[0].quoted {
-		p.doubtf(0, "it has a load that cannot be read")
+		p.unreadLoad(line)
 
 		return
 	}
 
-	module, line := words[0], words[0].line
+	module := words[0]
 	expr.at = 1
 
 	for expr.is(",") && !expr.is(")") {
 		alias := expr.keyword()
 		if expr.at >= len(words) || !words[expr.at].quoted || words[expr.at].opaque {
-			p.doubtf(line, "it has a load that cannot be read")
+			p.unreadLoad(line)
 
 			return
 		}
@@ -675,7 +691,7 @@ func (p *parsed) load(words []lexeme) {
 	expr.is(")")
 
 	if expr.at != len(words) {
-		p.doubtf(line, "it has a load that cannot be read")
+		p.unreadLoad(line)
 	}
 }
 
@@ -686,18 +702,19 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 		p.doubtf(line, "it loads %.40q from %.100q", alias, module.text)
 	}
 
-	if symbol == libraryRule && alias != symbol {
-		p.hide(line)
-	}
-
 	if external(module.text) {
 		p.doubtf(
-			line, "it loads from %.100q, which the checker does not have, as it has only rattle",
+			line, "it loads from %.100q, which the checker does not have (move what needs that "+
+				"to a BUILD file in another folder)",
 			module.text,
 		)
 	}
 
 	p.loads[alias] = module.text
+	if symbol == libraryRule && !rattle {
+		p.loads[alias] = renamedRule
+	}
+
 	delete(p.builtin, alias)
 	delete(p.vars, alias)
 }

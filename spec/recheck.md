@@ -136,7 +136,7 @@ A BUILD file may hold:
 
 A carriage return that no line feed follows, anywhere in the file, and a `load` with more after it leave every library of the file unclaimed. So does a `name`, `out` or `outs` of a target that is a `glob` or holds a backslash, since an escape such as `\163` spells a letter.
 
-A `load` from a repository other than `@rattle`, `@bazel_tools` and the workspace itself, such as `@rules_cc`, leaves every library of that file unclaimed: the checker's workspace names only `rattle`, so Bazel could not load the file.
+A `load` from a repository other than `@rattle`, `@bazel_tools` and the workspace itself, such as `@rules_cc`, leaves every library of that file unclaimed: the checker's workspace names only `rattle`, so Bazel could not load the file. The warning says to move the targets that need it to a BUILD file in another folder.
 
 An output is read without what precedes its `:`, and no `name`, `out` or `outs` may be that of a file in the archive.
 
@@ -156,7 +156,16 @@ Claims read from a source that no build has proved give every property, memory s
 
 `claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives.
 
-The shallowest library of a name is claimed, so a BUILD file that may declare a library under a name that cannot be read leaves every library in a deeper folder unclaimed, with one warning. A name is read from a string, from strings joined with `+`, and in a plain call from a variable. It cannot be read from any other expression, from `rattle_library` under another name or passed around, or from a call without `name` of a macro that may declare one: a macro of another repository, or of a `.bzl` file that names `rattle_library` or loads one that does. An `alias` above a library, with its name and another `actual`, leaves it unclaimed too. BUILD files in the sample folders block nothing.
+The shallowest library of a name is claimed. A BUILD file may declare a library under a name that cannot be read. Every library in the folders below it is then left unclaimed, with one warning. At the root that is every other library. Libraries in other folders keep their claims, since two folders may hold the same name and each target is proved at its own label.
+
+A name is read from a string, from strings joined with `+`, and in a plain call from a variable that no other statement changes. It cannot be read from any other expression, or from `rattle_library` or `alias` under another name or passed around. A macro that may declare a library hides its name whatever `name` it is given. That is a macro of:
+
+- a `.bzl` file that holds the word `rattle_library`, `alias`, `getattr` or `CrateInfo`, or a `load` that cannot be read
+- a `.bzl` file that is missing or sits in a nested module
+- another repository, except `@rules_cc`, `@rules_python`, `@rules_shell`, `@bazel_skylib`, `@platforms`, `@bazel_tools` and `@rattle//bazel:rules.bzl`
+- a `.bzl` file that loads one of these
+
+An `alias` nearer to the root than a library, with its name and another `actual`, leaves it unclaimed too. BUILD files in the sample folders block nothing outside them.
 
 A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
 

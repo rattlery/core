@@ -12,6 +12,10 @@ import (
 const (
 	deepBuild = "deep/BUILD.bazel"
 	deepLib   = "deep/src/lib.rt"
+	bSource   = "b/src/lib.rt"
+	macroFile = "x.bzl"
+	lowLib    = "other/low:low"
+	lowestLib = "deep/low/er:foo"
 )
 
 type outcome struct {
@@ -55,11 +59,16 @@ func TestPackageClaimsNothingBelowAnUnreadName(t *testing.T) {
 		"other's macro": `load("@other//:x.bzl", "mk")` + "\n" + `mk("foo")`,
 		"other's name":  `load("@other//:x.bzl", "mk")` + "\n" + `mk(name = "foo")`,
 		"alias":         `alias(name = "foo", actual = ":bar")`,
+		"listed alias":  `[f(name = "foo", actual = ":bar") for f in [alias]]`,
+		"added to":      `N = "f"` + "\n" + `N += "oo"` + "\n" + `rattle_library(name = N, proved = False)`,
+		"named macro":   `load(":x.bzl", "mk")` + "\n" + `mk(name = "bar")`,
+		"macro as len":  `load(":x.bzl", len = "mk")` + "\n" + `len("foo")`,
+		"escaped load":  `load("@rattle//bazel:rules.bzl", rl = "rattle\x5flibrary")` + "\n" + `rl("foo")`,
 	} {
 		out := claimed(t, map[string]string{
 			rootBuild:         rulesLoad + root + "\n",
 			libFile:           source,
-			"x.bzl":           "def mk(n):\n    rattle_library(name = n)\n",
+			macroFile:         "def mk(n):\n    rattle_library(name = n)\n",
 			deepBuild:         rulesLoad + `rattle_library(name = "foo")`,
 			deepLib:           source,
 			"good/BUILD":      rulesLoad + `rattle_library(name = "good")`,
@@ -70,8 +79,99 @@ func TestPackageClaimsNothingBelowAnUnreadName(t *testing.T) {
 		}
 
 		if !strings.Contains(out.warnings, `"BUILD.bazel" line `) &&
-			!strings.Contains(out.warnings, `"x.bzl"`) {
+			!strings.Contains(out.warnings, `macroFile`) {
 			t.Errorf("%s: warnings %s", form, out.warnings)
+		}
+	}
+}
+
+func TestPackageClaimsNothingBelowAHiddenMacro(t *testing.T) {
+	t.Parallel()
+
+	const declares = rulesLoad + "def mk(n):\n    rattle_library(name = n)\n"
+
+	for form, tree := range map[string]map[string]string{
+		"nested module": {
+			rootBuild:        `load("//v:x.bzl", "mk")` + "\n" + `mk("foo")`,
+			"v/MODULE.bazel": "",
+			"v/BUILD":        "",
+			"v/x.bzl":        declares,
+		},
+		"missing file": {rootBuild: `load("//v:x.bzl", "mk")` + "\n" + `mk("foo")`},
+		"other repository": {
+			rootBuild: `load("@//:x.bzl", "mk")` + "\n" + `mk("foo")`,
+			macroFile: `load("@other//:y.bzl", "lib")` + "\ndef mk(n):\n    lib(n)\n",
+		},
+		"loaded file": {
+			rootBuild:     `load(":x.bzl", "mk")` + "\n" + `mk("foo")`,
+			macroFile:     `load("//v:sub/y.bzl", "mk")` + "\n",
+			"v/BUILD":     "",
+			"v/sub/y.bzl": `load(":z.bzl", "mk")` + "\n",
+			"v/z.bzl":     declares,
+		},
+		"alias": {
+			rootBuild: `load(":x.bzl", "mk")` + "\n" + `mk("foo")`,
+			macroFile: "def mk(n):\n    native.alias(name = n, actual = \":bar\")\n",
+		},
+		"rule of its own": {
+			rootBuild: `load(":x.bzl", "mk")` + "\n" + `mk(name = "foo", to = ":bar")`,
+			macroFile: `load("@rattle//bazel:rules.bzl", "CrateInfo")` + "\n",
+		},
+	} {
+		all := map[string]string{
+			deepBuild: rulesLoad + `rattle_library(name = "foo")`,
+			deepLib:   source,
+		}
+		maps.Copy(all, tree)
+
+		out := claimed(t, all)
+		if out.got != nil || !strings.Contains(out.warnings, `"BUILD.bazel" line 2`) {
+			t.Errorf("%s: %v %s", form, out.got, out.warnings)
+		}
+	}
+}
+
+func TestPackageKeepsClaimsBesideAnUnreadName(t *testing.T) {
+	t.Parallel()
+
+	const unread = rulesLoad + `rattle_library(name = "f".upper())`
+
+	for rel, want := range map[string][]string{
+		"BUILD":            nil,
+		"deep/BUILD":       {lowLib},
+		"deep/low/BUILD":   {lowLib},
+		"other/BUILD":      {lowestLib},
+		"elsewhere/BUILD":  {lowestLib, lowLib},
+		"tests/deep/BUILD": {lowestLib, lowLib},
+	} {
+		out := claimed(t, map[string]string{
+			rel:                      unread,
+			"deep/low/er/BUILD":      rulesLoad + `rattle_library(name = "foo")`,
+			"deep/low/er/src/lib.rt": source,
+			"other/low/BUILD":        rulesLoad + `rattle_library(name = "low")`,
+			"other/low/src/lib.rt":   source,
+		})
+		if !slices.Equal(out.got, want) {
+			t.Errorf("%s: %v %s", rel, out.got, out.warnings)
+		}
+	}
+}
+
+func TestPackageSaysWhatToChange(t *testing.T) {
+	t.Parallel()
+
+	out := claimed(t, map[string]string{
+		aBuild:  rulesLoad + `rattle_library(name = "a", proved = False)`,
+		aSource: source,
+		bBuild: `load("@rules_cc//cc:cc_library.bzl", "cc_library")` + "\n" +
+			rulesLoad + `rattle_library(name = "b")`,
+		bSource: source,
+	})
+	for _, want := range []string{
+		"set proved = True", bBuild, "@rules_cc", "move what needs that to a BUILD file",
+	} {
+		if !strings.Contains(out.warnings, want) {
+			t.Errorf("%q is not in %s", want, out.warnings)
 		}
 	}
 }
@@ -84,11 +184,14 @@ func TestPackageKeepsClaimsBelowAReadName(t *testing.T) {
 		"alias to it":  `alias(name = "foo", actual = "//deep:foo")`,
 		"other target": `filegroup(name = "f" + "g", srcs = [x for x in []])`,
 		"named macro":  `load(":x.bzl", "mk")` + "\n" + `mk(name = "bar")`,
+		"plain macro":  `load("@//:x.bzl", "mk")` + "\n" + `mk("bar")`,
+		"C library": `load("@rules_cc//cc:cc_library.bzl", "cc_library")` + "\n" +
+			`cc_library(name = "b".upper())`,
 	} {
 		out := claimed(t, map[string]string{
 			rootBuild: rulesLoad + root + "\n",
 			libFile:   source,
-			"x.bzl":   "def mk(name):\n    pass\n",
+			macroFile: "def mk(name):\n    pass\n",
 			deepBuild: rulesLoad + `rattle_library(name = "foo")`,
 			deepLib:   source,
 		})
@@ -118,9 +221,9 @@ func TestPackageClaimsNoLibraryBesideAStandIn(t *testing.T) {
 		},
 	} {
 		all := map[string]string{
-			aBuild:         rulesLoad + `rattle_library(name = "a")`,
-			aSource:        source,
-			"b/src/lib.rt": source,
+			aBuild:  rulesLoad + `rattle_library(name = "a")`,
+			aSource: source,
+			bSource: source,
 		}
 		maps.Copy(all, tree)
 

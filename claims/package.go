@@ -39,7 +39,20 @@ func Package(root string) (Bundle, error) {
 	out, err := bundle(walk, wanted)
 	out.Warnings = found.warnings
 
+	if err != nil && len(found.warnings) > 0 {
+		err = fmt.Errorf("%w. Left out: %s", err, leading(found.warnings))
+	}
+
 	return out, err
+}
+
+// leading gives the first warning, and how many more there are.
+func leading(warnings []string) string {
+	if len(warnings) == 1 {
+		return warnings[0]
+	}
+
+	return fmt.Sprintf("%s (and %d more)", warnings[0], len(warnings)-1)
 }
 
 // readable drops the libraries that cannot be planned until the rest all can, since a library
@@ -64,7 +77,7 @@ func readable(root string, found *libraries, wanted []label) (*closure, []label,
 	case first != nil:
 		return nil, nil, first
 	case len(found.warnings) > 0:
-		return nil, nil, refuse("there is no rattle_library to claim: %s", found.warnings[0])
+		return nil, nil, refuse("there is no rattle_library to claim: %s", leading(found.warnings))
 	default:
 		return nil, nil, refuse("there is no rattle_library")
 	}
