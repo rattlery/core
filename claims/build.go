@@ -1,0 +1,814 @@
+package claims
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type lexeme struct {
+	text   string
+	line   int
+	quoted bool
+	// opaque is a string that Bazel reads differently from how it is written.
+	opaque bool
+	// head starts a statement.
+	head bool
+}
+
+type scanned struct {
+	text   string
+	words  []lexeme
+	at     int
+	line   int
+	depth  int
+	mark   int
+	broken int
+}
+
+func (s *scanned) emit(word lexeme) {
+	word.line = s.line
+	word.head = s.depth == 0 && s.mark == s.at-len(word.text) && !closes(word.text)
+	s.words = append(s.words, word)
+}
+
+func closes(text string) bool { return text == ")" || text == "]" || text == "}" }
+
+func opens(text string) bool { return text == "(" || text == "[" || text == "{" }
+
+// tokens gives the words of a text, and the line of a string that does not end, or 0.
+func tokens(text string) *scanned {
+	scan := &scanned{text: text, words: nil, at: 0, line: 1, depth: 0, mark: 0, broken: 0}
+
+	for scan.at < len(text) {
+		if !scan.step() {
+			scan.broken = scan.line
+
+			break
+		}
+	}
+
+	return scan
+}
+
+func (s *scanned) step() bool {
+	switch char := s.text[s.at]; {
+	case strings.IndexByte(" \t\r\n", char) >= 0:
+		s.space(char)
+	case char == '#':
+		for s.at < len(s.text) && s.text[s.at] != '\n' && s.text[s.at] != '\r' {
+			s.at++
+		}
+	case char == '"' || char == '\'':
+		return s.quoted(false)
+	case wordByte(char):
+		return s.word()
+	default:
+		s.punct()
+	}
+
+	return true
+}
+
+func (s *scanned) space(char byte) {
+	s.at++
+
+	if char == '\n' || char == '\r' {
+		s.mark = s.at
+	}
+
+	if char == '\n' {
+		s.line++
+	}
+}
+
+func (s *scanned) word() bool {
+	start := s.at
+	for s.at < len(s.text) && wordByte(s.text[s.at]) {
+		s.at++
+	}
+
+	text := s.text[start:s.at]
+	prefix := text == "r" || text == "b"
+
+	if prefix && s.at < len(s.text) && (s.text[s.at] == '"' || s.text[s.at] == '\'') {
+		return s.quoted(true)
+	}
+
+	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false})
+
+	return true
+}
+
+func (s *scanned) punct() {
+	size := 1
+
+	for _, pair := range []string{"<<", ">>", "//", "**", "==", "!=", "<=", ">=", "+=", "-="} {
+		if strings.HasPrefix(s.text[s.at:], pair) {
+			size = len(pair)
+		}
+	}
+
+	text := s.text[s.at : s.at+size]
+	if closes(text) {
+		s.depth--
+	}
+
+	s.at += size
+	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false})
+
+	if opens(text) {
+		s.depth++
+	}
+}
+
+func (s *scanned) quoted(prefixed bool) bool {
+	mark := s.text[s.at : s.at+1]
+	if triple := mark + mark + mark; strings.HasPrefix(s.text[s.at:], triple) {
+		mark = triple
+	}
+
+	end := stringEnd(s.text[s.at+len(mark):], mark)
+	if !end.found {
+		return false
+	}
+
+	body := s.text[s.at+len(mark) : s.at+len(mark)+end.length]
+	s.words = append(s.words, lexeme{
+		text: body, line: s.line, quoted: true, opaque: prefixed || len(mark) > 1 || end.escaped,
+		head: s.depth == 0 && s.mark == s.at,
+	})
+	s.at += len(body) + len(mark) + len(mark)
+	s.line += strings.Count(body, "\n")
+
+	return true
+}
+
+type stringBody struct {
+	length  int
+	escaped bool
+	found   bool
+}
+
+// stringEnd finds the mark that closes a string.
+func stringEnd(text, mark string) stringBody {
+	escaped := false
+
+	for pos := 0; pos < len(text); pos++ {
+		switch {
+		case strings.HasPrefix(text[pos:], mark):
+			return stringBody{length: pos, escaped: escaped, found: true}
+		case text[pos] == '\\':
+			escaped = true
+			pos++
+		case len(mark) == 1 && (text[pos] == '\n' || text[pos] == '\r'):
+			return stringBody{length: 0, escaped: false, found: false}
+		default:
+		}
+	}
+
+	return stringBody{length: 0, escaped: false, found: false}
+}
+
+const (
+	kindDict kind = iota + kindList + 1
+	// kindOther is a value that is read and that no attribute takes.
+	kindOther
+)
+
+// expression reads one Starlark expression that can do nothing but give a value.
+type expression struct {
+	vars  map[string]value
+	words []lexeme
+	at    int
+	// positional counts the arguments of a call that are given without a name.
+	positional int
+	failed     bool
+	opaque     bool
+}
+
+func (e *expression) peek() string {
+	if e.at >= len(e.words) || e.words[e.at].quoted {
+		return ""
+	}
+
+	return e.words[e.at].text
+}
+
+func (e *expression) is(want string) bool {
+	if e.peek() != want {
+		return false
+	}
+
+	e.at++
+
+	return true
+}
+
+func (e *expression) fail() value {
+	e.failed = true
+	e.at = len(e.words)
+
+	return value{str: "", list: nil, kind: kindOther}
+}
+
+const (
+	orBinding = iota + 1
+	shiftBinding
+	sumBinding
+	productBinding
+)
+
+// binding is how tightly an operator holds its operands, or 0 for what is not one.
+func binding(operator string) int {
+	return map[string]int{
+		"|": orBinding, "<<": shiftBinding, ">>": shiftBinding, "+": sumBinding, "-": sumBinding,
+		"*": productBinding, "//": productBinding, "%": productBinding,
+	}[operator]
+}
+
+func (e *expression) read(above int) value {
+	left := e.primary()
+
+	for {
+		operator := e.peek()
+
+		power := binding(operator)
+		if power <= above {
+			return left
+		}
+
+		e.at++
+
+		left = e.join(left, operator, e.read(power))
+	}
+}
+
+func (e *expression) join(left value, operator string, right value) value {
+	if left.kind == kindInt && right.kind == kindInt {
+		return e.sum(left, operator, right)
+	}
+
+	if operator != "+" || left.kind != right.kind {
+		return e.fail()
+	}
+
+	if left.kind == kindString {
+		return value{str: left.str + right.str, list: nil, kind: kindString}
+	}
+
+	if left.kind != kindList {
+		return e.fail()
+	}
+
+	out := value{str: "", list: slices.Concat(left.list, right.list), kind: kindList}
+	if left.str != "" || right.str != "" {
+		out.str = mixed
+	}
+
+	return out
+}
+
+const (
+	mixed = "mixed"
+	// Numbers above this are no setting of a build, and below it no operation overflows.
+	maxNumber = 1 << 31
+	wordBits  = 32
+)
+
+func (e *expression) sum(left value, operator string, right value) value {
+	first, errFirst := strconv.ParseInt(left.str, 10, 32)
+	second, errSecond := strconv.ParseInt(right.str, 10, 32)
+
+	operate, known := map[string]func(a, b int64) int64{
+		"+":  func(a, b int64) int64 { return a + b },
+		"-":  func(a, b int64) int64 { return a - b },
+		"*":  func(a, b int64) int64 { return a * b },
+		"<<": func(a, b int64) int64 { return a << min(uint64(max(b, 0)), wordBits) },
+	}[operator]
+	if errFirst != nil || errSecond != nil || !known {
+		return e.fail()
+	}
+
+	out := operate(first, second)
+	if out >= maxNumber || out <= -maxNumber {
+		return e.fail()
+	}
+
+	return value{str: strconv.FormatInt(out, 10), list: nil, kind: kindInt}
+}
+
+func (e *expression) primary() value {
+	if e.at >= len(e.words) {
+		return e.fail()
+	}
+
+	word := e.words[e.at]
+	e.at++
+
+	switch {
+	case word.quoted:
+		e.opaque = e.opaque || word.opaque
+
+		return value{str: word.text, list: nil, kind: kindString}
+	case word.text == "[":
+		return e.list()
+	case word.text == "{":
+		return e.dict()
+	case word.text == "(":
+		e.items(")")
+
+		return value{str: "", list: nil, kind: kindOther}
+	case word.text != "" && wordByte(word.text[0]):
+		return e.named(word.text)
+	default:
+		return e.fail()
+	}
+}
+
+func (e *expression) items(end string) []value {
+	var out []value
+
+	for !e.failed && !e.is(end) {
+		out = append(out, e.read(0))
+
+		if !e.is(",") {
+			if !e.is(end) {
+				e.fail()
+			}
+
+			break
+		}
+	}
+
+	return out
+}
+
+func (e *expression) list() value {
+	out := value{str: "", list: []string{}, kind: kindList}
+
+	for _, item := range e.items("]") {
+		if item.kind != kindString {
+			return value{str: "", list: nil, kind: kindOther}
+		}
+
+		out.list = append(out.list, item.str)
+	}
+
+	return out
+}
+
+func (e *expression) dict() value {
+	out := value{str: "", list: nil, kind: kindDict}
+
+	for !e.failed && !e.is("}") {
+		key := e.read(0)
+		if !e.is(":") {
+			return e.fail()
+		}
+
+		if item := e.read(0); key.kind != kindString || item.kind != kindString {
+			out.kind = kindOther
+		}
+
+		if !e.is(",") {
+			if !e.is("}") {
+				return e.fail()
+			}
+
+			break
+		}
+	}
+
+	return out
+}
+
+func (e *expression) named(word string) value {
+	switch {
+	case word == pyTrue || word == pyFalse:
+		return value{str: word, list: nil, kind: kindBool}
+	case word == "None":
+		return value{str: "", list: nil, kind: kindOther}
+	case strings.Trim(word, "0123456789") == "":
+		return value{str: word, list: nil, kind: kindInt}
+	case e.peek() == "(":
+		return e.called(word)
+	}
+
+	known, ok := e.vars[word]
+	if !ok {
+		return e.fail()
+	}
+
+	return known
+}
+
+// called reads the calls that declare nothing.
+func (e *expression) called(word string) value {
+	e.at++
+
+	switch word {
+	case globbed:
+		return e.glob()
+	case selectCall, labelCall:
+		e.items(")")
+
+		return value{str: "", list: nil, kind: kindOther}
+	default:
+		return e.fail()
+	}
+}
+
+const (
+	selectCall = "select"
+	labelCall  = "Label"
+)
+
+func (e *expression) glob() value {
+	out := value{str: globbed, list: nil, kind: kindList}
+
+	for index := 0; !e.failed && !e.is(")"); index++ {
+		key := e.keyword()
+		got := e.read(0)
+
+		switch {
+		case key == "include" || key == "" && index == 0:
+			out.list = got.list
+		case key != "allow_empty":
+			out.str = mixed
+		default:
+		}
+
+		if !e.is(",") {
+			if !e.is(")") {
+				e.fail()
+			}
+
+			break
+		}
+	}
+
+	return out
+}
+
+// keyword takes the name of a keyword argument, or nothing for a positional one.
+func (e *expression) keyword() string {
+	if e.at+1 >= len(e.words) || e.words[e.at+1].quoted || e.words[e.at+1].text != "=" {
+		return ""
+	}
+
+	word := e.words[e.at]
+	if word.quoted || word.text == "" || !wordByte(word.text[0]) {
+		return ""
+	}
+
+	e.at += 2
+
+	return word.text
+}
+
+// parsed is what one BUILD file declares.
+type parsed struct {
+	vars    map[string]value
+	builtin map[string]bool
+	why     string
+	calls   []call
+	// names and macros are what an unread rattle_library and a call of another kind give as name.
+	names  []string
+	macros []string
+	line   int
+}
+
+func (p *parsed) doubtf(line int, format string, args ...any) {
+	if p.why == "" {
+		p.why, p.line = fmt.Sprintf(format, args...), line
+	}
+}
+
+// ruleModules hold the other rules that a BUILD file may call beside the Rattle ones.
+func ruleModules() []string {
+	return []string{"@rules_cc//", "@rules_python//", "@rules_shell//"}
+}
+
+func plainRules() map[string]bool {
+	out := map[string]bool{}
+	for _, name := range []string{
+		"alias", "cc_binary", "cc_import", "cc_library", "cc_test", "config_setting",
+		"exports_files", "filegroup", "genrule", "licenses", "package_group", "py_binary",
+		"py_library", "py_test", "sh_binary", "sh_library", "sh_test", "test_suite",
+	} {
+		out[name] = true
+	}
+
+	return out
+}
+
+func reserved(name string) bool {
+	return slices.Contains(
+		[]string{
+			libraryRule,
+			testRule,
+			binaryRule,
+			globbed,
+			selectCall,
+			packageRule,
+			labelCall,
+		},
+		name,
+	)
+}
+
+func parseBuild(text string) parsed {
+	out := parsed{
+		vars:    map[string]value{},
+		builtin: plainRules(),
+		why:     "",
+		calls:   nil,
+		names:   nil,
+		macros:  nil,
+		line:    0,
+	}
+
+	scan := tokens(text)
+	if scan.broken > 0 {
+		out.doubtf(scan.broken, "a string does not end")
+	}
+
+	words := scan.words
+
+	for start := 0; start < len(words); {
+		end := start + 1
+		for end < len(words) && !words[end].head {
+			end++
+		}
+
+		out.statement(words[start:end])
+		start = end
+	}
+
+	if out.why != "" {
+		for idx := range out.calls {
+			out.calls[idx].flaw, out.calls[idx].line = out.why, out.line
+		}
+	}
+
+	return out
+}
+
+// secondSign is what follows the first word of a statement, when that is not a string.
+func secondSign(words []lexeme) string {
+	if len(words) > 1 && !words[1].quoted {
+		return words[1].text
+	}
+
+	return ""
+}
+
+func (p *parsed) statement(words []lexeme) {
+	head, second := words[0], secondSign(words)
+
+	switch {
+	case head.quoted && len(words) == 1:
+	case head.quoted || head.text == "" || !wordByte(head.text[0]):
+		p.doubtf(head.line, "it has a statement that is not a call")
+	case second == "=":
+		p.assign(head, words[2:])
+	case second != "(":
+		p.doubtf(head.line, "it has a statement that begins with %.40q", head.text)
+	case head.text == "load":
+		p.load(words[2:])
+	default:
+		p.call(head, words[2:])
+	}
+}
+
+func (p *parsed) assign(head lexeme, words []lexeme) {
+	expr := &expression{
+		vars:       p.vars,
+		words:      words,
+		at:         0,
+		positional: 0,
+		failed:     false,
+		opaque:     false,
+	}
+	got := expr.read(0)
+
+	if reserved(head.text) || expr.failed || expr.opaque || expr.at < len(words) {
+		p.doubtf(head.line, "it sets %.40q to more than a plain value", head.text)
+
+		return
+	}
+
+	delete(p.builtin, head.text)
+	p.vars[head.text] = got
+}
+
+func (p *parsed) load(words []lexeme) {
+	expr := &expression{vars: nil, words: words, at: 0, positional: 0, failed: false, opaque: false}
+	if len(words) == 0 || !words[0].quoted {
+		p.doubtf(0, "it has a load that cannot be read")
+
+		return
+	}
+
+	module, line := words[0], words[0].line
+	expr.at = 1
+
+	for expr.is(",") && !expr.is(")") {
+		alias := expr.keyword()
+		if expr.at >= len(words) || !words[expr.at].quoted || words[expr.at].opaque {
+			p.doubtf(line, "it has a load that cannot be read")
+
+			return
+		}
+
+		symbol := words[expr.at].text
+		expr.at++
+
+		if alias == "" {
+			alias = symbol
+		}
+
+		p.bind(line, module, alias, symbol)
+	}
+}
+
+func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
+	rattle := !module.opaque && module.text == rulesFile && alias == symbol
+
+	if reserved(alias) && !rattle {
+		p.doubtf(line, "it loads %.40q from %.100q", alias, module.text)
+	}
+
+	trusted := slices.ContainsFunc(ruleModules(), func(prefix string) bool {
+		return strings.HasPrefix(module.text, prefix)
+	})
+	if !trusted || alias != symbol {
+		delete(p.builtin, alias)
+	}
+
+	delete(p.vars, alias)
+}
+
+// arguments reads the arguments of a call.
+func (e *expression) arguments() map[string]value {
+	args := map[string]value{}
+
+	for !e.failed && !e.is(")") {
+		key := e.keyword()
+		if _, twice := args[key]; twice && key != "" {
+			e.fail()
+
+			break
+		}
+
+		if key == "" {
+			e.positional++
+		}
+
+		args[key] = e.read(0)
+
+		if !e.is(",") {
+			if !e.is(")") {
+				e.fail()
+			}
+
+			break
+		}
+	}
+
+	return args
+}
+
+func rattleRule(name string) bool {
+	return name == libraryRule || name == testRule || name == binaryRule
+}
+
+func (p *parsed) call(head lexeme, words []lexeme) {
+	expr := &expression{
+		vars:       p.vars,
+		words:      words,
+		at:         0,
+		positional: 0,
+		failed:     false,
+		opaque:     false,
+	}
+	args := expr.arguments()
+
+	if expr.failed || expr.at < len(words) {
+		p.doubtf(head.line, "the call of %.40q holds more than plain values", head.text)
+		p.unread(head.text, words)
+
+		return
+	}
+
+	switch {
+	case head.text == packageRule:
+		p.settings(head, args, expr.positional)
+	case rattleRule(head.text) && expr.positional == 0:
+		p.declare(head, args, expr)
+	case p.builtin[head.text]:
+		p.outputs(head, args)
+	default:
+		p.doubtf(
+			head.line, "it calls %.40q, which can declare targets and files that it does not show",
+			head.text,
+		)
+		p.unread(head.text, words)
+	}
+}
+
+// unread keeps the name that a call which was not taken gives, which may be that of a library.
+func (p *parsed) unread(rule string, words []lexeme) {
+	switch {
+	case rule == libraryRule:
+		p.names = append(p.names, named(words)...)
+	case !rattleRule(rule) && rule != packageRule && !p.builtin[rule]:
+		p.macros = append(p.macros, named(words)...)
+	default:
+	}
+}
+
+// named gives the literal names among the arguments of a call that was not taken.
+func named(words []lexeme) []string {
+	var out []string
+
+	for idx := 0; idx+2 < len(words); idx++ {
+		if words[idx].text == attrName && !words[idx].quoted && words[idx+1].text == "=" &&
+			words[idx+2].quoted {
+			out = append(out, words[idx+2].text)
+		}
+	}
+
+	return out
+}
+
+func (p *parsed) settings(head lexeme, args map[string]value, positional int) {
+	harmless := []string{
+		"default_visibility", "default_testonly", "default_deprecation",
+		"default_applicable_licenses", "default_package_metadata",
+	}
+
+	for key := range args {
+		if positional > 0 || !slices.Contains(harmless, key) {
+			p.doubtf(head.line, "package() sets %.40q", key)
+		}
+	}
+}
+
+// outputs refuses a target that would put a file where the sources of a proof are.
+func (p *parsed) outputs(head lexeme, args map[string]value) {
+	for _, key := range []string{attrName, "out", "outs"} {
+		got, given := args[key]
+		if !given {
+			continue
+		}
+
+		if got.kind != kindString && got.kind != kindList {
+			p.doubtf(head.line, "%.40q has outputs that cannot be read", head.text)
+		}
+
+		for _, out := range append([]string{got.str}, got.list...) {
+			if shadows(out) {
+				p.doubtf(
+					head.line,
+					"%.40q makes %.100q, which would stand in for a source",
+					head.text,
+					out,
+				)
+			}
+		}
+	}
+}
+
+func shadows(out string) bool {
+	out = strings.TrimPrefix(out, ":")
+
+	return strings.HasSuffix(out, ".rt") || strings.HasSuffix(out, ".rs") ||
+		strings.HasSuffix(out, ".antt") ||
+		slices.ContainsFunc(StandardFolders(), func(folder string) bool {
+			return strings.HasPrefix(out, folder+"/")
+		})
+}
+
+func (p *parsed) declare(head lexeme, args map[string]value, expr *expression) {
+	if head.text != libraryRule {
+		p.outputs(head, args)
+	}
+
+	for key, got := range args {
+		if got.kind == kindList && got.str != "" &&
+			!slices.Contains([]string{attrSources, attrSpecs, attrProofs}, key) {
+			args[key] = value{str: "", list: nil, kind: kindOther}
+		}
+	}
+
+	out := call{args: args, rule: head.text, flaw: "", line: head.line}
+
+	if expr.opaque || !typed(args) {
+		out.flaw = "the call of " + head.text + " holds a value that cannot be read"
+	}
+
+	p.calls = append(p.calls, out)
+}

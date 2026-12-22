@@ -116,7 +116,7 @@ func TestPackageRefusesPartlyProved(t *testing.T) {
 		"nothing is proved":        none,
 		"is proved but depends on": above,
 		"a proved library cannot depen": {
-			"a/BUILD.bazel":   rulesLoad + `rattle_library(name = "a", deps = ["//b/c:c"])`,
+			aBuild:            rulesLoad + `rattle_library(name = "a", deps = ["//b/c:c"])`,
 			"b/MODULE.bazel":  "",
 			"b/c/BUILD.bazel": rulesLoad + `rattle_library(name = "c", proved = False)`,
 		},

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -140,18 +142,9 @@ func TestPackageSkipsAnUnreadableTestFolder(t *testing.T) {
 		}
 	}
 
-	for name, all := range map[string]map[string]string{
-		"nothing else to read": {"tests/BUILD.bazel": unreadable},
-		"an example": {
-			"examples/geo/BUILD.bazel": lib(`name = "geo"`),
-			"examples/geo/src/lib.rt":  source,
-			exampleBuild:               unreadable,
-		},
-	} {
-		_, err := claims.Package(files(t, all))
-		if !errors.Is(err, claims.ErrRefused) {
-			t.Errorf("%s: %v", name, err)
-		}
+	_, err := claims.Package(files(t, map[string]string{"tests/BUILD.bazel": unreadable}))
+	if !errors.Is(err, claims.ErrRefused) {
+		t.Errorf("nothing else to read: %v", err)
 	}
 }
 
@@ -475,17 +468,21 @@ func TestPackageRefuses(t *testing.T) {
 	t.Parallel()
 
 	cases := hostile()
+	maps.Copy(cases, decoyed())
 	delete(cases, "dep unproved")
 	// A library that is not proved is taken beside a proved one.
 	delete(cases, "unproved")
-	cases["two in one folder"] = map[string]string{
-		libPath: libBuild + `rattle_library(name = "csv2")`,
-	}
 
 	for name, change := range cases {
-		_, err := claims.Package(workspace(t, change))
-		if !errors.Is(err, claims.ErrRefused) {
+		bundle, err := claims.Package(workspace(t, change))
+		if err != nil && !errors.Is(err, claims.ErrRefused) {
 			t.Errorf("%s: %v", name, err)
+		}
+
+		for _, plan := range bundle.Libraries {
+			if plan.Library == csv && (name != escapedMacro || plan.Package != path.Dir(copyPath)) {
+				t.Errorf("%s: csv of %q is claimed", name, plan.Package)
+			}
 		}
 	}
 

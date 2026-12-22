@@ -109,19 +109,30 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 
 `Locate` refuses with `claims.ErrRefused`, so the package gets no verdict, whenever a build could pass without the real Rattle rules proving the library:
 
-- Not exactly one folder has a `rattle_library` with that name.
-- A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
-- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved`, `unproved`, `unproved_tests`, `axioms`, `sliced` and `large` as `True` or `False`, `uses_core = True`, `logic = "@rattle//compiler:front_logic"`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`. That logic is the pinned Rattle's own lemma libraries, checked with no hole and no axiom, so it adds nothing a proof has to trust.
+- No folder has a `rattle_library` with that name, or the one to claim cannot be told or read. Of several, the one in the shallowest folder is claimed. A tie at that depth claims none, and so does a shallowest one that cannot be read: a deeper one never stands in for it.
+- A BUILD file of the library, or of a library it depends on, holds anything but the statements under BUILD files below.
+- A library sets any argument but these. `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved`, `unproved`, `unproved_tests`, `axioms`, `sliced`, `proof_megabytes`, `threads` and `fuel`. `large` and `testonly` as `True` or `False`. `crate_env` as a dictionary of strings. `tags` without `local`, `no-sandbox` and any tag that starts with `requires-` or `supports-`. `cc_deps` as an empty list. `srcs` as a `glob`, or as files of the folder that end in `.rt`, `.rs` or `.antt` or sit under `src/`, `specs/`, `lemmas/` or `proofs/`. `specs` and `proofs` as the usual `glob`, `root` as the default root, `uses_core = True`, `logic = "@rattle//compiler:front_logic"`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`. That logic is the pinned Rattle's own lemma libraries, checked with no hole and no axiom, so it adds nothing a proof has to trust. Rattle's own standard libraries, which `Standard` plans, may set fewer.
 - One of those libraries that does not set `proved = False` has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
 - The library `Locate` plans sets `proved = False`, or one that is proved depends on one that does. Only `Package` takes such a library, beside a proved one.
-- A test of the library sets any argument but `name`, `crate`, `size` and `timeout`, except `proved` or `logic` with the library's own value (`proved` is `True` when unset).
-- Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it. A BUILD file under a folder named `test`, `tests` or `testdata` is left out instead when another folder has a `rattle_library` that can be read.
+- A test of the library sets any argument but `name`, `crate`, `size`, `timeout`, `large`, `flaky`, `testonly`, `tags` and an empty `cc_deps`, with the limits above, or one that says its library's setting again: `logic` with the same value, `crate_env` when the library has one, `axioms` with the same list when the library sets `proved = False`, and `proved` with the library's value (`True` when unset). A test of a library with a non-empty `unproved` or `unproved_tests` may also set `proved = False`.
 - A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
 - A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
 
 The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
+
+### BUILD files
+
+A BUILD file may hold:
+
+- `load`. The names `rattle_library`, `rattle_test`, `rattle_binary`, `glob`, `select`, `package` and `Label` are taken from `@rattle//bazel:rules.bzl` under their own names, or not loaded.
+- Variables set to strings, numbers, booleans, lists, dictionaries and tuples, joined with `+`, or for numbers `-`, `*` and `<<`. `glob`, `select` and `Label`.
+- `package()` with `default_visibility`, `default_testonly`, `default_deprecation`, `default_applicable_licenses` and `default_package_metadata`.
+- `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments.
+- `alias`, `config_setting`, `exports_files`, `filegroup`, `genrule`, `licenses`, `package_group`, `test_suite`, the `cc_`, `py_` and `sh_` rules, and those loaded from `@rules_cc`, `@rules_python` and `@rules_shell`.
+
+No target may make a file that ends in `.rt`, `.rs` or `.antt`, or sits under `src/`, `specs/`, `lemmas/` or `proofs/`. Anything else, such as a macro, another function or a string that does not end, leaves every library of that file unclaimed, since what the file declares cannot be told.
 
 `SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items (a `cfg_attr` under a `feature` is never applied, since no library may set one), `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
 
@@ -135,7 +146,9 @@ Claims read from a source that no build has proved give every property, memory s
 
 ### Several libraries
 
-`claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives. It refuses a workspace with no library, two libraries in one folder, and two folders with a library of the same name.
+`claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives.
+
+A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
 
 A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
 
