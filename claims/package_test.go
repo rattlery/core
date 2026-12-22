@@ -54,6 +54,61 @@ func files(t *testing.T, all map[string]string) string {
 	return dir
 }
 
+func TestPackageLeavesOutSamplesAndNestedModules(t *testing.T) {
+	t.Parallel()
+
+	lib := func(args string) string {
+		return rulesLoad + "rattle_library(" + args + ")\n"
+	}
+	all := map[string]string{
+		"main/BUILD.bazel":         lib(`name = "main", deps = ["//examples/dep"]`),
+		"main/src/lib.rt":          source,
+		"examples/dep/BUILD.bazel": lib(`name = "dep"`),
+		"examples/dep/src/lib.rt":  source,
+		"examples/BUILD.bazel":     lib(`name = "main"`),
+		"tests/mir/BUILD.bazel":    "[rattle_library(name = n, proved = False) for n in [\"a\"]]\n",
+		"other/MODULE.bazel":       "",
+		"other/BUILD.bazel":        lib(`name = "nested"`),
+	}
+
+	bundle, err := claims.Package(files(t, all))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(bundle.Libraries) != 1 || bundle.Libraries[0].Library != "main" {
+		t.Errorf("libraries %+v", bundle.Libraries)
+	}
+
+	for _, prop := range bundle.Properties {
+		if strings.HasPrefix(prop.Covers, "dep") {
+			t.Errorf("a sample is claimed: %+v", prop)
+		}
+	}
+
+	_, err = claims.Locate(files(t, all), "dep")
+	if !errors.Is(err, claims.ErrRefused) {
+		t.Errorf("a sample is located: %v", err)
+	}
+
+	all["examples/dep/BUILD.bazel"] = lib(`name = "dep", unproved = ["x"]`)
+
+	_, err = claims.Package(files(t, all))
+	if !errors.Is(err, claims.ErrRefused) {
+		t.Errorf("an unproved dependency is taken: %v", err)
+	}
+
+	only := map[string]string{
+		"examples/BUILD.bazel": lib(`name = "demo"`),
+		"examples/src/lib.rt":  source,
+	}
+
+	bundle, err = claims.Package(files(t, only))
+	if err != nil || len(bundle.Libraries) != 1 {
+		t.Errorf("the only library: %+v, %v", bundle.Libraries, err)
+	}
+}
+
 func TestPackageOfOneLibraryIsUnchanged(t *testing.T) {
 	t.Parallel()
 

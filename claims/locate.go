@@ -119,7 +119,7 @@ func only(found map[string][]string, library string) (label, error) {
 }
 
 func scan(root string) (map[string][]string, error) {
-	found := map[string][]string{}
+	var walk shipped
 
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
 		if err != nil {
@@ -137,17 +137,13 @@ func scan(root string) (map[string][]string, error) {
 		}
 
 		if entry.IsDir() {
-			names, err := holds(file)
+			walk.visit(file, rel)
 
-			if rel == "." {
-				rel = ""
-			}
+			return nil
+		}
 
-			for _, name := range names {
-				found[name] = append(found[name], rel)
-			}
-
-			return err
+		if walk.inModule(rel) {
+			return nil
 		}
 
 		return macro(file, rel)
@@ -156,7 +152,80 @@ func scan(root string) (map[string][]string, error) {
 		return nil, fmt.Errorf("look for the library: %w", err)
 	}
 
+	return walk.claimable()
+}
+
+type held struct {
+	err    error
+	rel    string
+	names  []string
+	sample bool
+}
+
+type shipped struct {
+	modules []string
+	held    []held
+	// main tells that a library outside the sample folders exists, so theirs are not claimed.
+	main bool
+}
+
+func (s *shipped) inModule(rel string) bool {
+	return slices.ContainsFunc(s.modules, func(module string) bool {
+		return rel == module || strings.HasPrefix(rel, module+"/")
+	})
+}
+
+func (s *shipped) visit(dir, rel string) {
+	_, missing := os.Stat(filepath.Join(dir, "MODULE.bazel"))
+	if rel == "." {
+		rel = ""
+	} else if missing == nil {
+		s.modules = append(s.modules, rel)
+	}
+
+	if s.inModule(rel) {
+		return
+	}
+
+	names, err := holds(dir)
+	if names == nil && err == nil {
+		return
+	}
+
+	sample := isSample(rel)
+	s.main = s.main || !sample && IsBazel(dir)
+	s.held = append(s.held, held{err: err, rel: rel, names: names, sample: sample})
+}
+
+func (s *shipped) claimable() (map[string][]string, error) {
+	found := map[string][]string{}
+
+	for _, one := range s.held {
+		if one.sample && s.main {
+			continue
+		}
+
+		if one.err != nil {
+			return nil, fmt.Errorf("look for the library: %w", one.err)
+		}
+
+		for _, name := range one.names {
+			found[name] = append(found[name], one.rel)
+		}
+	}
+
 	return found, nil
+}
+
+// isSample matches the folders that rtly takes to hold samples.
+func isSample(rel string) bool {
+	samples := []string{
+		"example", "examples", "test", "tests", "testdata", "research", "notes", "bench",
+	}
+
+	return slices.ContainsFunc(strings.Split(rel, "/"), func(part string) bool {
+		return slices.Contains(samples, part)
+	})
 }
 
 // holds refuses a BUILD file that names the rule in a form that may hide which libraries it has.
