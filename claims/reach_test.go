@@ -18,6 +18,9 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 			"#[cfg(nope)]\n" + bad(
 			"gated",
 		) + "#[cfg(nope)]\nmod hidden;\n" +
+			"#[cfg_attr(feature = \"compat\", path = \"compat.rs\")]\nmod kept;\n" +
+			"#[cfg_attr(not(feature = \"compat\"), path = \"compat.rs\")]\nmod moved;\n" +
+			"#[cfg_attr(feature = \"compat\", inline)]\n#[path = \"compat.rs\"]\nmod pathed;\n" +
 			"macro_rules! never {\n    () => { " + bad(
 			"template",
 		) + " };\n}\n" +
@@ -31,6 +34,10 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 		),
 		"src/outer/deep.rt": bad("deep"),
 		"src/hidden.rt":     bad("hidden"),
+		"src/kept.rt":       bad("kept"),
+		"src/moved.rt":      bad("moved"),
+		"src/pathed.rt":     bad("pathed"),
+		"src/compat.rs":     bad("compat"),
 		"src/unused.rt":     bad("dead"),
 		"lemmas/X.antt":     "{-\n{- -}\npub falsity : ⊥\n-}\npub real : ⊤ -- note\n",
 	})
@@ -44,7 +51,7 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 
 	slices.Sort(got)
 
-	want := []string{"after", "deep", "next", "ok", "real"}
+	want := []string{"after", "deep", "kept", "next", "ok", "real"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
