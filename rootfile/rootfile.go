@@ -2,7 +2,6 @@
 package rootfile
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -16,7 +15,7 @@ import (
 const (
 	Format    = 1
 	maxSource = 8
-	sigLines  = 2
+	minLines  = 2
 )
 
 var (
@@ -30,10 +29,17 @@ type Source struct {
 	Static string
 }
 
+// Retired is a former hub key that still verifies what lies below a log index.
+type Retired struct {
+	Key   hybrid.PublicKey
+	Below int64
+}
+
 type Root struct {
 	Origin    string
 	Sources   []Source
 	Hub       []hybrid.PublicKey
+	Retired   []Retired
 	Recheck   []hybrid.PublicKey
 	Release   []hybrid.PublicKey
 	Root      []hybrid.PublicKey
@@ -45,9 +51,15 @@ type rawKeys struct {
 	Keys []string `json:"keys"`
 }
 
+type rawRetired struct {
+	Key   string `json:"key"`
+	Below int64  `json:"below"`
+}
+
 type rawHub struct {
-	Origin string   `json:"origin"`
-	Keys   []string `json:"keys"`
+	Origin  string       `json:"origin"`
+	Keys    []string     `json:"keys"`
+	Retired []rawRetired `json:"retired,omitempty"`
 }
 
 type rawWitnesses struct {
@@ -77,17 +89,11 @@ type rawSig struct {
 	Format int    `json:"format"`
 }
 
-func strict(data []byte, out any) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-
-	err := dec.Decode(out)
+// Fields a reader does not know are ignored, so the format can grow.
+func decode(data []byte, out any) error {
+	err := json.Unmarshal(data, out)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
-	}
-
-	if dec.More() {
-		return fmt.Errorf("%w: trailing data", ErrInvalid)
 	}
 
 	return nil
@@ -102,16 +108,12 @@ func Parse(data []byte, trusted []hybrid.PublicKey) (Root, error) {
 		return none, ErrNoTrust
 	}
 
-	lines := strings.Split(string(data), "\n")
-	if len(lines) == sigLines+1 && lines[sigLines] == "" {
-		lines = lines[:sigLines]
-	}
-
-	if len(lines) != sigLines {
+	lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+	if len(lines) < minLines {
 		return none, fmt.Errorf("%w: it needs a document line and a signature line", ErrInvalid)
 	}
 
-	err := checkSignature(lines[0], lines[1], trusted)
+	err := checkSignatures(lines[0], lines[1:], trusted)
 	if err != nil {
 		return none, err
 	}
@@ -119,14 +121,43 @@ func Parse(data []byte, trusted []hybrid.PublicKey) (Root, error) {
 	return parseDoc([]byte(lines[0]))
 }
 
-func checkSignature(doc, line string, trusted []hybrid.PublicKey) error {
-	var sig rawSig
+// One good signature by a trusted key is enough; lines of other keys are for other readers.
+func checkSignatures(doc string, lines []string, trusted []hybrid.PublicKey) error {
+	failed := fmt.Errorf("%w: it is not signed by a trusted root key", ErrInvalid)
+	signed := false
 
-	err := strict([]byte(line), &sig)
-	if err != nil {
-		return err
+	for _, line := range lines {
+		var sig rawSig
+
+		err := decode([]byte(line), &sig)
+		if err != nil {
+			return err
+		}
+
+		for _, key := range trusted {
+			if signed || key.ID() != sig.Key {
+				continue
+			}
+
+			err = checkSignature(doc, sig, key)
+			if err != nil {
+				failed = err
+
+				continue
+			}
+
+			signed = true
+		}
 	}
 
+	if signed {
+		return nil
+	}
+
+	return failed
+}
+
+func checkSignature(doc string, sig rawSig, key hybrid.PublicKey) error {
 	if sig.Format != Format {
 		return fmt.Errorf("%w: signature format %d", ErrInvalid, sig.Format)
 	}
@@ -136,20 +167,12 @@ func checkSignature(doc, line string, trusted []hybrid.PublicKey) error {
 		return fmt.Errorf("%w: signature text: %w", ErrInvalid, err)
 	}
 
-	for _, key := range trusted {
-		if key.ID() != sig.Key {
-			continue
-		}
-
-		err = hybrid.Verify(key, hybrid.ContextRoot, []byte(doc), raw)
-		if err != nil {
-			return fmt.Errorf("%w: signature: %w", ErrInvalid, err)
-		}
-
-		return nil
+	err = hybrid.Verify(key, hybrid.ContextRoot, []byte(doc), raw)
+	if err != nil {
+		return fmt.Errorf("%w: signature: %w", ErrInvalid, err)
 	}
 
-	return fmt.Errorf("%w: it is not signed by a trusted root key", ErrInvalid)
+	return nil
 }
 
 func parseKeys( //nolint:revive // a role is either required or not
@@ -188,7 +211,7 @@ func parseDoc(line []byte) (Root, error) {
 		doc  rawDoc
 	)
 
-	err := strict(line, &doc)
+	err := decode(line, &doc)
 	if err != nil {
 		return none, err
 	}
@@ -198,11 +221,16 @@ func parseDoc(line []byte) (Root, error) {
 	}
 
 	out := Root{
-		Sources: nil, Hub: nil, Recheck: nil, Release: nil, Root: nil,
+		Sources: nil, Hub: nil, Retired: nil, Recheck: nil, Release: nil, Root: nil,
 		Witnesses: witness.Policy{}, Origin: doc.Hub.Origin, Version: doc.Version,
 	}
 
 	err = parseRoles(&out, &doc)
+	if err != nil {
+		return none, err
+	}
+
+	out.Retired, err = parseRetired(doc.Hub.Retired, out.Hub)
 	if err != nil {
 		return none, err
 	}
@@ -241,6 +269,37 @@ func parseRoles(out *Root, doc *rawDoc) error {
 	}
 
 	return nil
+}
+
+func parseRetired(raw []rawRetired, current []hybrid.PublicKey) ([]Retired, error) {
+	seen := map[string]bool{}
+	for _, key := range current {
+		seen[key.ID()] = true
+	}
+
+	out := make([]Retired, 0, len(raw))
+
+	for _, one := range raw {
+		var key hybrid.PublicKey
+
+		err := key.UnmarshalText([]byte(one.Key))
+		if err != nil {
+			return nil, fmt.Errorf("%w: retired hub key: %w", ErrInvalid, err)
+		}
+
+		if one.Below < 1 || seen[key.ID()] {
+			return nil, fmt.Errorf(
+				"%w: a retired hub key has no limit or is listed twice",
+				ErrInvalid,
+			)
+		}
+
+		seen[key.ID()] = true
+
+		out = append(out, Retired{Key: key, Below: one.Below})
+	}
+
+	return out, nil
 }
 
 func parseSources(raw []rawSource) ([]Source, error) {
