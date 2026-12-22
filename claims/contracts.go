@@ -45,23 +45,62 @@ type function struct {
 type origin struct {
 	module string
 	status string
+	marks  string
 	scope  string
 }
 
 func SourceProperties(dir, crate string, assumed, unproved []string) []Property {
-	props := make([]Property, 0, maxName)
+	return qualify(sourced(dir, &target{
+		library:  crate,
+		tests:    nil,
+		unproved: unproved,
+		open:     unproved,
+		axioms:   assumed,
+		proved:   true,
+	}))
+}
+
+func sourced(dir string, pkg *target) ([]Property, moduleNames) {
 	scope := ""
 
-	if len(assumed) > 0 {
-		scope = "assumes " + strings.Join(assumed, ", ")
+	if len(pkg.axioms) > 0 {
+		scope = "assumes " + strings.Join(pkg.axioms, ", ")
 	}
 
+	into := &collection{seen: map[Property]bool{}, props: nil, modules: nil}
+	fromCode(dir, scope, pkg, into)
+	fromLemmas(dir, scope, pkg.library, into)
+
+	return into.props, into.modules
+}
+
+// collection holds distinct properties, one past the cap at most, so that encoding refuses them.
+type collection struct {
+	seen    map[Property]bool
+	props   []Property
+	modules moduleNames
+}
+
+func (c *collection) full() bool {
+	return len(c.props) > MaxProperties
+}
+
+func (c *collection) add(prop *Property, module string) {
+	if c.full() || c.seen[*prop] {
+		return
+	}
+
+	c.seen[*prop] = true
+	c.props, c.modules = append(c.props, *prop), append(c.modules, module)
+}
+
+func fromCode(dir, scope string, pkg *target, into *collection) {
 	sources := reachable(dir)
-	modules := make([]string, 0, maxName)
+	open := leftOut(sources, pkg.unproved)
 
 	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
 		text, compiles := sources[rel]
-		if !compiles {
+		if !compiles || into.full() {
 			continue
 		}
 
@@ -72,21 +111,33 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			continue
 		}
 
-		from := origin{module: modulePath(crate, rel), status: statusProved, scope: scope}
-		if slices.Contains(unproved, strings.TrimSuffix(filepath.Base(rel), filepath.Ext(rel))) {
+		from := origin{
+			module: modulePath(
+				pkg.library,
+				rel,
+			),
+			status: statusProved,
+			marks:  statusProved,
+			scope:  scope,
+		}
+		if len(pkg.open) > 0 || open[rel] {
+			from.marks = statusAssumed
+		}
+
+		if open[rel] {
 			from.status = statusAssumed
 		}
 
-		found := fileProperties(text, string(raw), from)
-		props = append(props, found...)
-		modules = append(modules, slices.Repeat([]string{from.module}, len(found))...)
+		fileProperties(text, string(raw), from, into)
 	}
+}
 
+func fromLemmas(dir, scope, crate string, into *collection) {
 	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
 		raw, err := os.ReadFile( //nolint:gosec // the package folder
 			filepath.Join(dir, "lemmas", filepath.FromSlash(rel)),
 		)
-		if err != nil {
+		if err != nil || into.full() {
 			continue
 		}
 
@@ -101,14 +152,68 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 			lemma.Covers = clip(module+"::"+lemma.Name, maxName)
 			lemma.Status = statusProved
 			lemma.Scope = scope
-			props, modules = append(props, lemma), append(modules, module)
+			into.add(&lemma, module)
 		}
 	}
-
-	return qualify(props, modules)
 }
 
-// qualify drops repeated properties and puts the module before every name that two of them share.
+func moduleTree(sources map[string]string) modules {
+	below := make(map[string][]string, len(sources))
+	files := map[string]bool{"": true}
+
+	for rel := range sources {
+		module := strings.TrimPrefix(modulePath("", rel), "::")
+		parts := strings.Split(module, "::")
+
+		for idx := range parts {
+			name := strings.Join(parts[:idx+1], "::")
+			below[rel] = append(below[rel], name)
+		}
+
+		files[module] = true
+	}
+
+	return modules{below: below, files: files}
+}
+
+type moduleNames []string
+
+type modules struct {
+	below map[string][]string
+	files map[string]bool
+}
+
+// Rattle names a module by its path with "-" between the parts.
+func leftOut(sources map[string]string, unproved []string) map[string]bool {
+	tree := moduleTree(sources)
+	whole, inline := map[string]bool{}, map[string]bool{}
+
+	for _, name := range unproved {
+		module := strings.ReplaceAll(name, "-", "::")
+		whole[module] = true
+
+		if tree.files[module] {
+			continue
+		}
+
+		for !tree.files[module] {
+			module = module[:max(strings.LastIndex(module, "::"), 0)]
+		}
+
+		inline[module] = true
+	}
+
+	out := make(map[string]bool, len(sources))
+
+	for rel, names := range tree.below {
+		out[rel] = inline[names[len(names)-1]] ||
+			slices.ContainsFunc(names, func(name string) bool { return whole[name] })
+	}
+
+	return out
+}
+
+// qualify drops repeated properties and tells apart the names that two of them share.
 func qualify(props []Property, modules []string) []Property {
 	seen := make(map[Property]bool, len(props))
 	uses := make(map[string]int, len(props))
@@ -136,22 +241,54 @@ func qualify(props []Property, modules []string) []Property {
 		out = append(out, prop)
 	}
 
+	number(out)
+
 	return out
 }
 
-func fileProperties(text, raw string, from origin) []Property {
-	marks := crateMark.FindAllStringSubmatch(text, -1)
-	props := make([]Property, 0, len(marks))
+// number gives .2, .3 and so on to the names that a module could not tell apart.
+func number(props []Property) {
+	taken := make(map[string]bool, len(props))
+	for _, prop := range props {
+		taken[prop.Name] = true
+	}
 
-	for _, mark := range marks {
-		props = append(props, markProperty("crate", mark[1], from))
+	used := make(map[string]bool, len(props))
+	last := map[string]int{}
+
+	for idx := range props {
+		name := props[idx].Name
+		if !used[name] {
+			used[name] = true
+
+			continue
+		}
+
+		for count := max(last[name], 1) + 1; ; count++ {
+			suffix := "." + strconv.Itoa(count)
+
+			next := clip(name, maxName-len(suffix)) + suffix
+			if !taken[next] {
+				taken[next], last[name], props[idx].Name = true, count, next
+
+				break
+			}
+		}
+	}
+}
+
+func fileProperties(text, raw string, from origin, into *collection) {
+	whole := from
+	whole.status = from.marks
+
+	for _, mark := range crateMark.FindAllStringSubmatch(text, -1) {
+		prop := markProperty("crate", mark[1], whole)
+		into.add(&prop, from.module)
 	}
 
 	for _, found := range functions(text, raw) {
-		props = append(props, functionProperties(found, from)...)
+		functionProperties(found, from, into)
 	}
-
-	return props
 }
 
 func markProperty(name, mark string, from origin) Property {
@@ -170,14 +307,13 @@ func markProperty(name, mark string, from origin) Property {
 	}
 }
 
-func functionProperties(item function, from origin) []Property {
+func functionProperties(item function, from origin, into *collection) {
 	covers := clip(from.module+"::"+item.name, maxName)
-	props := make([]Property, 0, len(item.marks)+len(item.clauses))
 
 	for _, mark := range item.marks {
 		prop := markProperty(item.name, mark, from)
 		prop.Covers = covers
-		props = append(props, prop)
+		into.add(&prop, from.module)
 	}
 
 	var requires []string
@@ -192,7 +328,16 @@ func functionProperties(item function, from origin) []Property {
 		}
 	}
 
+	before := strings.Join(append(requires, ""), "\n")
+	// clip reads no further, and every ensures repeats this.
+	before = before[:min(len(before), maxStatement+1)]
+	says := "Whenever " + item.name + " returns, this holds of its result"
+
 	for idx, one := range ensures {
+		if into.full() {
+			return
+		}
+
 		name := item.name
 
 		if one.name != "" {
@@ -201,21 +346,15 @@ func functionProperties(item function, from origin) []Property {
 			name += "." + strconv.Itoa(idx+1)
 		}
 
-		statement := strings.Join(
-			append(slices.Clone(requires), kindEnsures+" { "+one.body+" }"),
-			"\n",
-		)
-		props = append(props, Property{
+		into.add(&Property{
 			Name:      clip(name, maxName),
 			Status:    from.status,
-			Says:      "Whenever " + item.name + " returns, this holds of its result",
+			Says:      says,
 			Scope:     from.scope,
 			Covers:    covers,
-			Statement: clip(statement, maxStatement),
-		})
+			Statement: clip(before+kindEnsures+" { "+one.body+" }", maxStatement),
+		}, from.module)
 	}
-
-	return props
 }
 
 func clip(text string, limit int) string {
@@ -379,6 +518,15 @@ func dedent(body string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
+// grow stops once clip would cut, so that joining stays linear.
+func grow(statement, line string) string {
+	if len(statement) > maxStatement {
+		return statement
+	}
+
+	return statement + " " + strings.TrimSpace(line)
+}
+
 func lemmas(text string) []Property {
 	props := []Property{}
 
@@ -407,7 +555,7 @@ func lemmas(text string) []Property {
 			open = true
 		case open && strings.TrimSpace(line) != "" && (line[0] == ' ' || line[0] == '\t'):
 			last := &props[len(props)-1]
-			last.Statement += " " + strings.TrimSpace(line)
+			last.Statement = grow(last.Statement, line)
 		default:
 			open = false
 		}

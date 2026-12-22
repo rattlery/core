@@ -40,8 +40,9 @@ func (c *call) list(key string) []string { return c.args[key].list }
 var errSyntax = errors.New("its BUILD file does more than call the Rattle rules with plain values")
 
 type lexer struct {
-	text string
-	at   int
+	text     string
+	at       int
+	standard bool
 }
 
 type token struct {
@@ -282,8 +283,14 @@ func (l *lexer) args() (map[string]value, error) {
 
 func (l *lexer) load() error {
 	names, err := l.strings(")")
-	if err != nil || len(names) == 0 || names[0] != rulesFile {
-		return fmt.Errorf("%w: it may load only %s", errSyntax, rulesFile)
+	rules := rulesFile
+
+	if l.standard {
+		rules = standardRules
+	}
+
+	if err != nil || len(names) == 0 || names[0] != rules {
+		return fmt.Errorf("%w: it may load only %s", errSyntax, rules)
 	}
 
 	for _, name := range names[1:] {
@@ -315,29 +322,43 @@ func typed(args map[string]value) bool {
 }
 
 func (l *lexer) statement(rule string) ([]call, error) {
+	if l.standard && rule == filegroupRule {
+		return nil, l.group()
+	}
+
 	switch rule {
 	case "load":
 		return nil, l.load()
 	case libraryRule, testRule, binaryRule, "package":
-		args, err := l.args()
-		if err != nil || !typed(args) {
-			return nil, errSyntax
-		}
-
-		_, visibility := args["default_visibility"]
-		if rule == "package" && (len(args) != 1 || !visibility) {
-			return nil, errSyntax
-		}
-
-		return []call{{args: args, rule: rule}}, nil
+		return l.declaration(rule)
 	default:
 		return nil, errSyntax
 	}
 }
 
-func parseBuild(text string) ([]call, error) {
-	lex := &lexer{text: text, at: 0}
+func (l *lexer) declaration(rule string) ([]call, error) {
+	args, err := l.args()
+	if err != nil || !typed(args) {
+		return nil, errSyntax
+	}
 
+	_, visibility := args["default_visibility"]
+	if rule == "package" && (len(args) != 1 || !visibility) {
+		return nil, errSyntax
+	}
+
+	return []call{{args: args, rule: rule}}, nil
+}
+
+func parseBuild(text string) ([]call, error) {
+	return parseCalls(&lexer{text: text, at: 0, standard: false})
+}
+
+func parseStandard(text string) ([]call, error) {
+	return parseCalls(&lexer{text: text, at: 0, standard: true})
+}
+
+func parseCalls(lex *lexer) ([]call, error) {
 	var calls []call
 
 	for {

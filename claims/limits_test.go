@@ -45,6 +45,55 @@ func TestConvertLimitsProperties(t *testing.T) {
 	}
 }
 
+func TestSourcePropertiesStopPastTheLimit(t *testing.T) {
+	t.Parallel()
+
+	var text strings.Builder
+
+	_, _ = text.WriteString("pub fn f()\n")
+
+	for range claims.MaxProperties {
+		_, _ = text.WriteString(" requires { x }\n")
+	}
+
+	for idx := range 2 * claims.MaxProperties {
+		_, _ = text.WriteString(" ensures { " + strconv.Itoa(idx) + " }\n")
+	}
+
+	dir := writeTree(t, map[string]string{libFile: text.String() + "{}"})
+
+	got := claims.SourceProperties(dir, "demo", nil, nil)
+	if len(got) != claims.MaxProperties+1 {
+		t.Errorf("%d properties", len(got))
+	}
+}
+
+func TestSourcePropertiesCountRepeatsOnce(t *testing.T) {
+	t.Parallel()
+
+	repeats := strings.Repeat("pub fn f() ensures { x } {}\n", claims.MaxProperties+1)
+	dir := writeTree(t, map[string]string{libFile: repeats + "pub fn g() ensures { x } {}\n"})
+
+	got := claims.SourceProperties(dir, "demo", nil, nil)
+	if len(got) != 2 {
+		t.Errorf("%d properties", len(got))
+	}
+}
+
+func TestSourcePropertiesLongLemma(t *testing.T) {
+	t.Parallel()
+
+	dir := writeTree(t, map[string]string{
+		"lemmas/A.antt": "pub long : x\n" + strings.Repeat("  y\n", 100_000) + "pub next : z\n",
+	})
+
+	got := claims.SourceProperties(dir, "demo", nil, nil)
+	if len(got) != 2 || !strings.HasPrefix(got[0].Statement, "x y y") ||
+		!strings.HasSuffix(got[0].Statement, "...") {
+		t.Errorf("%d properties", len(got))
+	}
+}
+
 func TestConvertLimitsBytes(t *testing.T) {
 	t.Parallel()
 

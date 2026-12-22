@@ -97,7 +97,7 @@ func TestBazelClaims(t *testing.T) {
 
 	want := `{"rattlec":"rattle sha256:309f3cbb24224271","compiler_hash":"sha256:` +
 		`309f3cbb242242718db444b03c3710fa317ea62b654fb490e943de31e34d021d","properties":[` +
-		`{"name":"memory safe, no undefined behaviour","status":"proved","covers":"sha1"}],` +
+		`{"name":"memory safe, no undefined behaviour","status":"assumed","covers":"sha1"}],` +
 		`"unproved_modules":["extra"],"axioms":1,"holes":0,"contract_share":0}`
 	if string(out) != want {
 		t.Errorf("out = %s", out)
@@ -131,7 +131,7 @@ func TestBazelUnbuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	proved := func(p claims.Property) bool { return p.Status != "assumed" }
+	proved := func(p claims.Property) bool { return p.Status != stateAssumed }
 	if len(got.Properties) != 4 || slices.ContainsFunc(got.Properties, proved) {
 		t.Errorf("out = %s", out)
 	}
@@ -198,9 +198,11 @@ func TestBazelDefaultLayout(t *testing.T) {
 		`specs = []`:                                           false,
 		`proofs = glob(["proofs/a.antt"])`:                     false,
 		`proofs = glob(["proofs/**/*.antt"], exclude = ["a"])`: false,
-		`sliced = True`:                                        false,
+		`sliced = True`:                                        true,
 		`proves_on_build = False`:                              false,
-		`needs_type_depth = 9`:                                 false,
+		`needs_type_depth = 9`:                                 true,
+		`needs_type_depth = 200`:                               false,
+		`uses_core = False`:                                    false,
 		`crate_features = ["weak"]`:                            false,
 		`crate_root = "src/lib.rt"`:                            false,
 	} {

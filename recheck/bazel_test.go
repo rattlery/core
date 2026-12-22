@@ -57,11 +57,14 @@ func TestBazelRecipe(t *testing.T) {
 		t.Fatalf("command %q", command)
 	}
 
+	plan.Properties = append(plan.Properties, claims.Property{
+		Name: "left out", Status: "assumed", Says: "", Scope: "", Covers: bazelCrate, Statement: "",
+	})
 	statuses := recheck.BazelStatuses(&plan)
 
 	want2 := recheck.Status{
 		Name:      "safe",
-		Status:    "accepted",
+		Status:    acceptedState,
 		Says:      "s",
 		Scope:     "sc",
 		Covers:    bazelCrate,

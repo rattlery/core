@@ -131,9 +131,7 @@ rattle_library(name = "csv")`,
 			`rattle_test(name = "t", crate = ":csv", tags = ["local", "no-sandbox"])`},
 		"test cc deps": {libPath: plain + "\n" +
 			`rattle_test(name = "t", crate = ":csv", cc_deps = ["//evil:c"])`},
-		"claimed unproved module": {libPath: lib(`, unproved = ["io"]`)},
-		"claimed unproved tests":  {libPath: lib(`, unproved_tests = ["io"]`)},
-		"claimed axioms":          {libPath: lib(`, axioms = ["Prim.Axiom.lem"]`)},
+		"claimed axioms": {libPath: lib(`, axioms = ["Prim.Axiom.lem"]`)},
 		"fake dep": {commonPath: `load(":fake.bzl", "rattle_library")
 rattle_library(name = "common")`},
 		"unproved dep": {commonPath: dep(", proved = False")},
@@ -198,7 +196,7 @@ func TestLibraryIsWhatMemorySafetyCovers(t *testing.T) {
 
 	got, err := claims.Library(root, []claims.Property{
 		{
-			Name: "memory safe, no undefined behaviour", Status: "proved",
+			Name: "memory safe, no undefined behaviour", Status: stateProved,
 			Says: "", Scope: "", Covers: csv, Statement: "",
 		},
 	})
@@ -209,6 +207,14 @@ func TestLibraryIsWhatMemorySafetyCovers(t *testing.T) {
 	_, err = claims.Library(root, nil)
 	if !errors.Is(err, claims.ErrRefused) {
 		t.Fatal(err)
+	}
+
+	got, err = claims.Library("", []claims.Property{{
+		Name: "std::memory safe, no undefined behaviour", Status: stateProved,
+		Says: "", Scope: "", Covers: "std", Statement: "",
+	}})
+	if err != nil || got != "std" {
+		t.Fatal(got, err)
 	}
 
 	write(t, root+"/BUILD.bazel", rulesLoad+`rattle_library(name = "hex")`)

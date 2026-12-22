@@ -49,6 +49,7 @@ func (v *Verdict) Encode() ([]byte, error)
 func ParseVerdict(line []byte) (Verdict, error)
 func Unpack(data []byte, hash, dir string) error
 func ParseReport(raw []byte) ([]Status, error)
+func CheckUnique(claimed []claims.Property) error
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, error)
 func Differing(claimed []claims.Property, checked []Property) ([]string, error)
 func Compare(claimed []claims.Property, checked []Property) (Outcome, error)
@@ -70,11 +71,11 @@ func AllProved(props []Property) bool
 
 ## Claims and the outcome
 
-- `Judge`, `Compare` and `Check` refuse the claims with `ErrNoClaims` when there are none, `ErrClaim` when a claim has an empty name or a status other than `proved`, `assumed` or `failed` (matched exactly, case included), and `ErrDuplicate` when a name appears twice. A version that claims no property is never re-checked. More than `MaxClaims` claims is `ErrClaim`.
+- `Judge`, `Compare` and `Check` refuse the claims with `ErrNoClaims` when there are none, `ErrClaim` when a claim has an empty name or a status other than `proved`, `assumed` or `failed` (matched exactly, case included). Two claims may share a name. `CheckUnique` gives `ErrDuplicate` for that, and a new publish may not hold it. A version that claims no property is never re-checked. More than `MaxClaims` claims is `ErrClaim`.
 - A valid property name is non-empty, at most `MaxName` bytes, valid UTF-8, and holds no control character: none of U+0000 to U+001F and U+007F. A name that breaks this is `ErrClaim` for a claim and refuses the verdict.
-- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and sets `proved` when the declaration of that name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A name that is not declared is not proved. A declaration that no claim names is ignored.
-- `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when a claim with the status `proved` is not proved in the checked list, and `match` otherwise. Beside a claim with the status `proved`, a claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`. When no claim has the status `proved`, as for a source that no build has proved, it is `differs` when any claim is not proved in the checked list, so `match` then means every property was proved.
-- `Differing` takes the same arguments and refuses them with the same errors as `Compare`. It gives the names of the claims that make `Compare` differ, in claim order, and an empty list when there are none. `Compare` is `differs` exactly when this list is not empty. The `differs` count of a re-check log entry is the length of this list.
+- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per distinct claimed name, in the order of each name's first claim, and sets `proved` when every claim of that name is met. A claim is met when the declaration of its name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A claim that no declaration of its name meets is matched by what it covers, since a name can gain a library or module in front (`sha1::memory safe, no undefined behaviour`). It is met when exactly one declaration has a name ending in `::` and the claim's name, the same `covers` and `scope`, and the claim's `says` and `statement` where it gives them, and that one is proved. A claim with no `covers`, or that two declarations fit, is not met. A declaration that no claim names is ignored.
+- `Compare` refuses a checked list that holds a name twice (`ErrDuplicate`) or whose set of names is not the set of claimed names (`ErrVerdict`). It is `differs` when the name of a claim with the status `proved` is not proved in the checked list, and `match` otherwise. Beside a claim with the status `proved`, a claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`. When no claim has the status `proved`, as for a source that no build has proved, it is `differs` when any claim is not proved in the checked list, so `match` then means every property was proved.
+- `Differing` takes the same arguments and refuses them with the same errors as `Compare`. It gives the names of the claims that make `Compare` differ, each once and in claim order, and an empty list when there are none. `Compare` is `differs` exactly when this list is not empty. The `differs` count of a re-check log entry is the length of this list.
 - `Check` is `Judge` then `Compare`. `AllProved` is true when the list is non-empty and every property is proved. Only `AllProved` of the checked properties decides the tier, never the outcome.
 
 ## Unpack
@@ -95,11 +96,11 @@ func AllProved(props []Property) bool
 
 A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder has no `antt-project.json`, or its own BUILD file has a `rattle_library`. A second program reproduces the verdict with these steps, and runs nothing else.
 
-1. `claims.Library` takes the library from the claim "memory safe, no undefined behaviour": its `covers`.
+1. `claims.Library` takes the library from the first claim named "memory safe, no undefined behaviour", alone or as `<library>::memory safe, no undefined behaviour`: its `covers`.
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle and `cache` is a repository cache folder.
 4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
-5. When it exits with status 0, `BazelStatuses(&plan)` is the result. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It declares only the properties the plan has as `proved`. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
 `BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
 
@@ -109,20 +110,36 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 
 - Not exactly one folder has a `rattle_library` with that name.
 - A BUILD file of the library, or of a library it depends on, does more than `load` from `@rattle//bazel:rules.bzl` under the same names, `package(default_visibility = ...)`, and calls of `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments that are plain strings, numbers, booleans or lists of strings.
-- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval` and `proved = True`, or a non-empty `unproved`, `unproved_tests` or `axioms`.
+- One of those libraries sets any argument but `name`, `deps`, `visibility`, `test_deps`, `crate_edition`, `const_eval`, `proved = True`, `unproved`, `unproved_tests`, `axioms`, `sliced` and `large` as `True` or `False`, and `needs_type_depth` as a number of at most 128, the default `max_type_depth`.
+- One of those libraries has a non-empty `axioms`, or a dependency that is not itself claimed has a non-empty `unproved` or `unproved_tests`. `Locate` claims one library and `Package` claims all of them.
 - A test of the library sets any argument but `name`, `crate`, `size` and `timeout`.
-- Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it.
+- Any BUILD file names `rattle_library` and does not follow the rule above, or a `.bzl` file names it. A BUILD file under a folder named `test`, `tests` or `testdata` is left out instead when another folder has a `rattle_library` that can be read.
+- A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
 - A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
 
 The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
 
-`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items, `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
+`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items (a `cfg_attr` under a `feature` is never applied, since no library may set one), `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
 
-A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are.
+A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files. Such a name is at most 200 bytes, and a longer one is refused.
+
+A library with a non-empty `unproved` is not proved memory safe as a whole, so its memory safety and every `#![total]` or `#![never_panics]` mark are `assumed` too. `unproved_tests` only leaves out modules of the test build and does not do this.
+
+A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once. When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are. A name still taken after that gets `.2`, `.3` and so on, in claim order, skipping a name in use, and is cut so that the whole stays within 200 bytes.
 
 Claims read from a source that no build has proved give every property, memory safety included, the status `assumed`.
+
+### Several libraries
+
+`claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives. It refuses a workspace with no library, two libraries in one folder, and two folders with a library of the same name.
+
+A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
+
+With several libraries, `unproved_modules` are written `<library>::<module>`. Each plan of `Package` holds its own library's properties under their joined names.
+
+To re-check such a package, plan it with `Package` in place of steps 1 and 2, write the files of step 3 once, and run steps 4 and 5 for each plan, a library after those it depends on and with the same `out`. The statuses of all plans, joined, are the result. A refused proof gives an empty list for that library alone. Any other failure makes no verdict for the package.
 
 ### Reproducing a verdict
 

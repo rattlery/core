@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,14 +51,14 @@ func TestCheckRefusesUnknownClaimStatus(t *testing.T) {
 func TestCheckRefusesDuplicates(t *testing.T) {
 	t.Parallel()
 
-	_, _, err := recheck.Check(
-		claimed("a", "a"),
-		[]recheck.Status{
-			{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
-		},
-	)
+	err := recheck.CheckUnique(claimed("a", "b", "a"))
 	if !errors.Is(err, recheck.ErrDuplicate) {
 		t.Errorf("claims: got %v", err)
+	}
+
+	err = recheck.CheckUnique(claimed("a", "b"))
+	if err != nil {
+		t.Errorf("distinct claims: got %v", err)
 	}
 
 	_, _, err = recheck.Check(claimed("a"), []recheck.Status{
@@ -80,6 +81,44 @@ func TestCheckRefusesDuplicates(t *testing.T) {
 	})
 	if !errors.Is(err, recheck.ErrDuplicate) {
 		t.Errorf("checked: got %v", err)
+	}
+}
+
+func TestCheckJoinsANameClaimedTwice(t *testing.T) {
+	t.Parallel()
+
+	const truth, lie = "true", "false"
+
+	stated := func(name, statement string) claims.Property {
+		prop := claim(name, provedStatus)
+		prop.Statement = statement
+
+		return prop
+	}
+	declared := []recheck.Status{
+		{Name: "a", Status: admitted, Says: "", Scope: "", Covers: "", Statement: truth},
+		{Name: "b", Status: admitted, Says: "", Scope: "", Covers: "", Statement: ""},
+	}
+
+	for _, pair := range [][2]string{
+		{truth, truth}, {truth, lie}, {lie, truth}, {lie, lie},
+	} {
+		asked := []claims.Property{
+			stated("a", pair[0]), claim("b", provedStatus), stated("a", pair[1]),
+		}
+		met := pair == [2]string{truth, truth}
+
+		_, props, err := recheck.Check(asked, declared)
+		if err != nil || !slices.Equal(props, []recheck.Property{
+			{Name: "a", Proved: met}, {Name: "b", Proved: true},
+		}) {
+			t.Errorf("%v: got %+v %v", pair, props, err)
+		}
+
+		names, err := recheck.Differing(asked, props)
+		if err != nil || (len(names) == 0) != met || len(names) > 1 {
+			t.Errorf("%v: differing %v %v", pair, names, err)
+		}
 	}
 }
 

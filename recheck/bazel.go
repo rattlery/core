@@ -65,10 +65,33 @@ func BazelTargets(plan *claims.Plan) []string {
 	return targets
 }
 
+const standardRepository = "@rattle"
+
+// StandardTargets are the BazelTargets of a plan from claims.Standard, as a workspace that
+// depends on the module rattle names them. They have no tests, so they are built.
+func StandardTargets(plan *claims.Plan) []string {
+	targets := BazelTargets(plan)
+	for idx := range targets {
+		targets[idx] = standardRepository + targets[idx]
+	}
+
+	return targets
+}
+
+// StandardRefused is BazelRefused for a build of StandardTargets, whose labels Bazel writes with
+// the module's repository before them.
+func StandardRefused(exit int, stderr string) bool {
+	return exit == 1 && failedStandard.MatchString(stderr) && openGoals.MatchString(stderr)
+}
+
 // Rattle exits 1 for every failure, so only its two reports of open goals tell a refused proof.
 var (
 	failedProof = regexp.MustCompile(
 		`(?m)(?:^|: )ERROR: [^\n]*: Checking the (?:contracts|theorem) of //\S* failed: \(Exit 1\)`,
+	)
+	failedStandard = regexp.MustCompile(
+		`(?m)(?:^|: )ERROR: [^\n]*: Checking the (?:contracts|theorem) of ` +
+			`(?:@@?rattle[+~]?)?//library/\S* failed: \(Exit 1\)`,
 	)
 	openGoals = regexp.MustCompile(
 		"(?m)^error: `[^`\n]+` has goals that (?:its tactic doesn't prove|proofs/ doesn't answer)\r?$",
@@ -85,6 +108,10 @@ func BazelRefused(exit int, stderr string) bool {
 func BazelStatuses(plan *claims.Plan) []Status {
 	statuses := make([]Status, 0, len(plan.Properties))
 	for _, prop := range plan.Properties {
+		if prop.Status != statusProved {
+			continue
+		}
+
 		statuses = append(statuses, Status{
 			Name: prop.Name, Status: statusAccepted, Says: prop.Says,
 			Scope: prop.Scope, Covers: prop.Covers, Statement: prop.Statement,
