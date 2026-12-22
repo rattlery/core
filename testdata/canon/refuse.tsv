@@ -120,7 +120,7 @@ order-reversed	KEY_ORDER	ok	ok	ok	all three read it, key order is lost or kept b
 order-utf16	KEY_ORDER	ok	ok	ok	js orders keys by UTF-16, go and py by code point
 order-utf8-after-ascii	KEY_ORDER	ok	ok	ok	
 plus-sign	SYNTAX	err	err	err	
-repeat:20:1048577	TOO_LARGE	-	-	-	one byte over the cap
+repeat:20:5242881	TOO_LARGE	-	-	-	one byte over the cap
 semicolon	SYNTAX	err	err	err	
 short-unicode	ESCAPE	err	err	err	
 single-quote-string	SYNTAX	err	err	err	

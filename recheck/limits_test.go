@@ -50,7 +50,7 @@ func TestEncodeFitsTheLargestEscapedClaimSet(t *testing.T) {
 	for i := range recheck.MaxClaims {
 		name := make([]byte, 0, recheck.MaxName)
 
-		for bit := range 10 {
+		for bit := range 14 {
 			if i>>bit&1 == 1 {
 				name = append(name, '"')
 			} else {
@@ -58,7 +58,7 @@ func TestEncodeFitsTheLargestEscapedClaimSet(t *testing.T) {
 			}
 		}
 
-		name = append(name, strings.Repeat("\\", recheck.MaxName-10)...)
+		name = append(name, strings.Repeat("\\", recheck.MaxName-14)...)
 		names = append(names, string(name))
 	}
 

@@ -4,7 +4,7 @@ package canon
 import "encoding/base64"
 
 const (
-	MaxInput  = 1048576
+	MaxInput  = 5242880
 	MaxDepth  = 8
 	MaxNumber = 9007199254740991
 )

@@ -217,7 +217,7 @@ func TestParseVerdictRefusesMalformed(t *testing.T) {
 		"bad version":    strings.Replace(good, `"version":"1.0.0"`, `"version":"one"`, 1),
 		"duplicate prop": strings.Replace(good, oneProp, oneProp+","+oneProp, 1),
 		"empty prop":     strings.Replace(good, `"name":"sorted"`, `"name":""`, 1),
-		"too long":       good + strings.Repeat(" ", 1<<20),
+		"too long":       good + strings.Repeat(" ", recheck.MaxLine),
 	}
 
 	for name, line := range cases {
