@@ -45,6 +45,15 @@ func BazelCommand(outputRoot, verb string, args ...string) []string {
 	}, args...)
 }
 
+// BazelVerb is build for a plan without tests, since bazel test exits 4 when it finds none.
+func BazelVerb(plan *claims.Plan) string {
+	if len(plan.Tests) == 0 {
+		return "build"
+	}
+
+	return "test"
+}
+
 func BazelTargets(plan *claims.Plan) []string {
 	label := "//" + plan.Package + ":"
 	targets := append(make([]string, 0, 1+len(plan.Tests)), label+plan.Library)
