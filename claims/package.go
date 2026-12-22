@@ -48,31 +48,78 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		out.Libraries = append(out.Libraries, plan)
 	}
 
+	if !slices.ContainsFunc(out.Libraries, func(plan Plan) bool { return plan.pkg.proved }) {
+		return Bundle{}, refuse(
+			"every rattle_library sets proved = False, so nothing is proved: set proved = True on one",
+		)
+	}
+
 	var modules []string
 
 	for idx, want := range wanted {
 		plan := &out.Libraries[idx]
 		props, from := unqualified(plan.dir, &plan.pkg)
 		relyOn(props, walk.openBelow(want))
+
+		err := standing(walk, want, plan, props)
+		if err != nil {
+			return Bundle{}, err
+		}
+
 		out.Properties, modules = append(out.Properties, props...), append(modules, from...)
 
 		if len(out.Properties) > MaxProperties {
 			break
 		}
 
-		for _, module := range plan.Unproved {
-			if len(wanted) > 1 {
-				module = plan.Library + "::" + module
-			}
-
-			out.Unproved = append(out.Unproved, module)
-		}
+		out.Unproved = append(out.Unproved, leftUnproved(plan, len(wanted))...)
 	}
 
 	out.Properties = qualify(out.Properties, modules)
 	share(out.Libraries, out.Properties)
 
 	return out, nil
+}
+
+// standing assumes every property of a library that is not proved, and says so beside each.
+func standing(walk *closure, want label, plan *Plan, props []Property) error {
+	if !plan.pkg.proved {
+		scope := clip(notProved+plan.Library+" sets proved = False", maxName)
+		for idx := range assume(props) {
+			props[idx].Scope = scope
+		}
+
+		return nil
+	}
+
+	below := walk.below(want, func(lib node) bool { return lib.unproved })
+	if len(below) > 0 {
+		return refuse(
+			"%s is proved but depends on %s, which sets proved = False, and Rattle cannot build that",
+			plan.Library,
+			strings.Join(below, ", "),
+		)
+	}
+
+	return nil
+}
+
+func leftUnproved(plan *Plan, libraries int) []string {
+	if !plan.pkg.proved {
+		return []string{plan.Library + "::*"}
+	}
+
+	out := make([]string, 0, len(plan.Unproved))
+
+	for _, module := range plan.Unproved {
+		if libraries > 1 {
+			module = plan.Library + "::" + module
+		}
+
+		out = append(out, module)
+	}
+
+	return out
 }
 
 func relyOn(props []Property, open []string) {

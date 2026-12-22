@@ -19,7 +19,7 @@ const (
 )
 
 var (
-	ErrBad   = errors.New("antt gave a report the hub cannot take")
+	ErrBad   = errors.New("the hub cannot take this package")
 	ErrBuild = errors.New("the Bazel build did not prove the package")
 )
 

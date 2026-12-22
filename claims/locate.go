@@ -39,7 +39,13 @@ const (
 	attrLarge    = "large"
 	attrDepth    = "needs_type_depth"
 	attrUsesCore = "uses_core"
+	attrLogic    = "logic"
 	defaultDepth = 128
+
+	// The pinned Rattle's own lemmas, checked with no hole and no axiom.
+	frontLogic = "@rattle//compiler:front_logic"
+	pyFalse    = "False"
+	notProved  = "not proved: "
 )
 
 var ErrRefused = errors.New("the package could not be checked")
@@ -61,11 +67,12 @@ func refuse(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrRefused, fmt.Sprintf(format, args...))
 }
 
-// Library is the library that the first memory safety claim covers, and the one at the root when
-// no claim names one.
+// Library is the library that the first memory safety claim covers, passing over those that are
+// not proved at all, and the one at the root when no claim names one.
 func Library(root string, props []Property) (string, error) {
 	for _, prop := range props {
-		if isMemorySafe(&prop) && targetName.MatchString(prop.Covers) {
+		if isMemorySafe(&prop) && targetName.MatchString(prop.Covers) &&
+			!strings.HasPrefix(prop.Scope, notProved) {
 			return prop.Covers, nil
 		}
 	}
@@ -94,6 +101,10 @@ func Locate(root, library string) (Plan, error) {
 	plan, err := newClosure(root, map[label]bool{want: true}).plan(want)
 	if err != nil {
 		return Plan{}, err
+	}
+
+	if !plan.pkg.proved {
+		return Plan{}, refuse("%s sets proved = False, so building it proves nothing", library)
 	}
 
 	plan.Properties = properties(plan.dir, &plan.pkg)
@@ -299,8 +310,9 @@ type folder struct {
 }
 
 type node struct {
-	deps []label
-	open bool
+	deps     []label
+	open     bool
+	unproved bool
 }
 
 type closure struct {
@@ -310,6 +322,8 @@ type closure struct {
 	seen     map[label]bool
 	root     string
 	standard bool
+	// loose says that the claimed library is not proved, so its dependencies need not be.
+	loose bool
 }
 
 func newClosure(root string, claimed map[label]bool) *closure {
@@ -320,6 +334,7 @@ func newClosure(root string, claimed map[label]bool) *closure {
 		claims:   claimed,
 		seen:     map[label]bool{},
 		standard: false,
+		loose:    false,
 	}
 }
 
@@ -349,14 +364,14 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
-	if len(lib.list(attrAxioms)) > 0 {
+	if len(lib.list(attrAxioms)) > 0 && !unprovedLibrary(&lib) {
 		return target{}, refuse("the library %s sets axioms", want.name)
 	}
 
 	pkg := target{
 		library:  want.name,
 		tests:    nil,
-		proved:   true,
+		proved:   !unprovedLibrary(&lib),
 		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
 		open:     lib.list(attrUnproved),
 		axioms:   []string{},
@@ -366,18 +381,9 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, refuse("%s names an unproved module too long to be one", want.name)
 	}
 
-	for _, test := range c.folders[want.pkg].tests[want] {
-		if !targetName.MatchString(test.text(attrName)) {
-			return target{}, refuse("a test of %s has no plain name", want.name)
-		}
-
-		for key := range test.args {
-			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) {
-				return target{}, refuse("a test of %s sets %.40s", want.name, key)
-			}
-		}
-
-		pkg.tests = append(pkg.tests, test.text(attrName))
+	pkg.tests, err = c.tests(want, &lib)
+	if err != nil {
+		return target{}, err
 	}
 
 	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)))
@@ -386,8 +392,44 @@ func (c *closure) claimed(want label) (target, error) {
 	}
 
 	c.seen[want] = true
+	c.loose = !pkg.proved
 
 	return pkg, c.deps(&lib, want.pkg)
+}
+
+func (c *closure) tests(want label, lib *call) ([]string, error) {
+	var out []string
+
+	for _, test := range c.folders[want.pkg].tests[want] {
+		if !targetName.MatchString(test.text(attrName)) {
+			return nil, refuse("a test of %s has no plain name", want.name)
+		}
+
+		for key := range test.args {
+			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) &&
+				!repeats(&test, lib, key) {
+				return nil, refuse("a test of %s sets %.40s", want.name, key)
+			}
+		}
+
+		out = append(out, test.text(attrName))
+	}
+
+	return out, nil
+}
+
+func repeats(test, lib *call, key string) bool {
+	set := test.args[key]
+
+	switch key {
+	case attrProved:
+		return set.kind == kindBool && (set.str == pyFalse) == unprovedLibrary(lib)
+	case attrLogic:
+		return set.kind == kindString && lib.args[key].kind == kindString &&
+			set.str == lib.args[key].str
+	default:
+		return false
+	}
 }
 
 func (c *closure) deps(lib *call, from string) error {
@@ -422,6 +464,13 @@ func (c *closure) dependency(want label) error {
 		return err
 	}
 
+	if !c.loose && unprovedLibrary(&lib) {
+		return refuse(
+			"its dependency %s sets proved = False, and a proved library cannot depend on one",
+			want.name,
+		)
+	}
+
 	err = assumesNothing(&lib, want.name)
 	if err != nil {
 		return err
@@ -436,15 +485,19 @@ func tooLong(names []string) bool {
 
 // openBelow names the claimed libraries under want whose unproved modules its proofs rely on.
 func (c *closure) openBelow(want label) []string {
-	seen, queue, open := map[label]bool{want: true}, []label{want}, []string{}
+	return c.below(want, func(lib node) bool { return lib.open })
+}
+
+func (c *closure) below(want label, picked func(node) bool) []string {
+	seen, queue, out := map[label]bool{want: true}, []label{want}, []string{}
 
 	for len(queue) > 0 {
 		next := queue[0]
 		queue = queue[1:]
 		lib := c.node(next)
 
-		if next != want && lib.open {
-			open = append(open, next.name)
+		if next != want && picked(lib) {
+			out = append(out, next.name)
 		}
 
 		for _, below := range lib.deps {
@@ -455,24 +508,24 @@ func (c *closure) openBelow(want label) []string {
 		}
 	}
 
-	slices.Sort(open)
+	slices.Sort(out)
 
-	return open
+	return out
 }
 
-// node reads a claimed library's claimed dependencies once, each named once.
+// node reads a library's dependencies once, each named once.
 func (c *closure) node(want label) node {
 	if known, ok := c.nodes[want]; ok {
 		return known
 	}
 
 	lib := c.folders[want.pkg].libraries[want.name]
-	out := node{deps: nil, open: len(lib.list(attrUnproved)) > 0}
+	out := node{deps: nil, open: len(lib.list(attrUnproved)) > 0, unproved: unprovedLibrary(&lib)}
 	listed := map[label]bool{}
 
 	for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
 		below, ok := parseLabel(dep, want.pkg)
-		if ok && c.claims[below] && !listed[below] {
+		if ok && !listed[below] {
 			listed[below] = true
 			out.deps = append(out.deps, below)
 		}
@@ -483,9 +536,15 @@ func (c *closure) node(want label) node {
 	return out
 }
 
+func unprovedLibrary(lib *call) bool {
+	proved := lib.args[attrProved]
+
+	return proved.kind == kindBool && proved.str == pyFalse
+}
+
 func assumesNothing(lib *call, name string) error {
 	for _, key := range []string{attrUnproved, attrOpenTests, attrAxioms} {
-		if len(lib.list(key)) > 0 {
+		if len(lib.list(key)) > 0 && (key != attrAxioms || !unprovedLibrary(lib)) {
 			return refuse("its dependency %s sets %s", name, key)
 		}
 	}
@@ -517,18 +576,21 @@ func strict(lib *call, name string) error {
 	allowed := []string{
 		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
-		attrSliced, attrLarge, attrDepth, attrUsesCore,
+		attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 	}
 
 	for key := range lib.args {
 		if !slices.Contains(allowed, key) {
-			return refuse("the rattle_library %s sets %.40s", name, key)
+			return refuse(
+				"the rattle_library %s sets %.40s, which the hub does not take: remove it",
+				name, key,
+			)
 		}
 	}
 
 	proved, set := lib.args[attrProved]
-	if set && (proved.kind != kindBool || proved.str != pyTrue) {
-		return refuse("%s is not proved, so building it proves nothing", name)
+	if set && proved.kind != kindBool {
+		return refuse("%s sets proved to other than True or False", name)
 	}
 
 	return buildSettings(lib, name)
@@ -542,10 +604,22 @@ func buildSettings(lib *call, name string) error {
 		}
 	}
 
+	return proofSettings(lib, name)
+}
+
+func proofSettings(lib *call, name string) error {
 	// Rattle knows core by its crate name, so without the real one any crate so named stands in.
 	core, given := lib.args[attrUsesCore]
 	if given && (core.kind != kindBool || core.str != pyTrue) {
 		return refuse("the rattle_library %s does not use the real core", name)
+	}
+
+	logic, given := lib.args[attrLogic]
+	if given && (logic.kind != kindString || logic.str != frontLogic) {
+		return refuse(
+			"the rattle_library %s sets logic to other than %q, the one the hub takes",
+			name, frontLogic,
+		)
 	}
 
 	depth, set := lib.args[attrDepth]

@@ -476,6 +476,8 @@ func TestPackageRefuses(t *testing.T) {
 
 	cases := hostile()
 	delete(cases, "dep unproved")
+	// A library that is not proved is taken beside a proved one.
+	delete(cases, "unproved")
 	cases["two in one folder"] = map[string]string{
 		libPath: libBuild + `rattle_library(name = "csv2")`,
 	}
