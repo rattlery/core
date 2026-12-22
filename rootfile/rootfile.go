@@ -121,7 +121,7 @@ func Parse(data []byte, trusted []hybrid.PublicKey) (Root, error) {
 	return parseDoc([]byte(lines[0]))
 }
 
-// One good signature by a trusted key is enough; lines of other keys are for other readers.
+// One good signature by a trusted key is enough, and lines of other keys are for other readers.
 func checkSignatures(doc string, lines []string, trusted []hybrid.PublicKey) error {
 	failed := fmt.Errorf("%w: it is not signed by a trusted root key", ErrInvalid)
 	signed := false
