@@ -306,5 +306,5 @@ func (b *Bundle) Claims(root, hash string) ([]byte, error) {
 
 // Unbuilt claims assume every property.
 func (b *Bundle) Unbuilt(hash string) ([]byte, error) {
-	return encodePlan(hash, assume(slices.Clone(b.Properties)), b.Unproved, 0)
+	return encodePlan(hash, unbuilt(slices.Clone(b.Properties)), b.Unproved, 0)
 }

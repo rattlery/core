@@ -159,7 +159,8 @@ func AllProved(props []Property) bool {
 }
 
 // Differing gives the names of the properties that the check did not prove and that are claimed as
-// proved, or all it did not prove when none is claimed as proved, each once and in claim order.
+// proved, or, when none is claimed as proved, all it did not prove but those left open by the
+// source, each once and in claim order.
 // Claims that share a name pair with its checked properties in order. It is an error when the
 // claims or the checked names are malformed or the names differ.
 func Differing(claimed []claims.Property, checked []Property) ([]string, error) {
@@ -193,14 +194,17 @@ func Differing(claimed []claims.Property, checked []Property) ([]string, error) 
 
 		held[prop.Name] = left[1:]
 
-		differs := !left[0] && (unbuilt || prop.Status == statusProved)
-		if differs && !listed[prop.Name] {
+		if !left[0] && counts(prop.Status, prop.Scope, unbuilt) && !listed[prop.Name] {
 			names = append(names, prop.Name)
 			listed[prop.Name] = true
 		}
 	}
 
 	return names, nil
+}
+
+func counts(status, scope string, unbuilt bool) bool {
+	return status == statusProved || unbuilt && !strings.HasPrefix(scope, claims.LeftOpen)
 }
 
 // Compare is Differ when Differing names a property, Match when it names none, and an error when
