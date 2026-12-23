@@ -702,7 +702,8 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 		p.doubtf(line, "it loads %.40q from %.100q", alias, module.text)
 	}
 
-	if external(module.text) {
+	neighbour := offered(module, alias, symbol)
+	if external(module.text) && !neighbour {
 		p.doubtf(
 			line, "it loads from %.100q, which the checker does not have (move what needs that "+
 				"to a BUILD file in another folder)",
@@ -715,7 +716,7 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 		p.loads[alias] = renamedRule
 	}
 
-	delete(p.builtin, alias)
+	p.builtin[alias] = neighbour
 	delete(p.vars, alias)
 }
 

@@ -99,7 +99,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 
 1. `claims.Library` takes the library from the first claim named "memory safe, no undefined behaviour", alone or as `<library>::memory safe, no undefined behaviour`: its `covers`.
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
-3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle and `cache` is a repository cache folder.
+3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle, `MODULE.bazel` also names `rules_cc` 0.2.18, `rules_python` 1.7.0 and `rules_shell` 0.8.0, and `cache` is a repository cache folder.
 4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
 5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It declares only the properties the plan has as `proved`. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
@@ -136,7 +136,15 @@ A BUILD file may hold:
 
 A carriage return that no line feed follows, anywhere in the file, and a `load` with more after it leave every library of the file unclaimed. So does a `name`, `out` or `outs` of a target that is a `glob` or holds a backslash, since an escape such as `\163` spells a letter.
 
-A `load` from a repository other than `@rattle`, `@bazel_tools` and the workspace itself, such as `@rules_cc`, leaves every library of that file unclaimed: the checker's workspace names only `rattle`, so Bazel could not load the file. The warning says to move the targets that need it to a BUILD file in another folder.
+`BazelModule` names three modules beside `rattle`. A `load` may take these public rules of theirs, each under its own name:
+
+- `cc_binary`, `cc_import`, `cc_library` and `cc_test`, each from `@rules_cc//cc:<rule>.bzl` or `@rules_cc//cc:defs.bzl`.
+- `py_binary`, `py_library` and `py_test`, each from `@rules_python//python:<rule>.bzl` or `@rules_python//python:defs.bzl`.
+- `sh_binary`, `sh_library` and `sh_test`, each from `@rules_shell//shell:<rule>.bzl`.
+
+Those targets are only neighbours of a library. A re-check builds the library and its `rattle_test` targets. A library takes no `cc_deps` and depends only on libraries. So no claim is ever proved by such a rule.
+
+Any other `load` from outside `@rattle`, `@bazel_tools` and the workspace leaves every library of that file unclaimed. The checker's workspace does not name that repository, so Bazel could not load the file. The warning says to move the targets that need it to a BUILD file in another folder.
 
 An output is read without what precedes its `:`, and no `name`, `out` or `outs` may be that of a file in the archive.
 

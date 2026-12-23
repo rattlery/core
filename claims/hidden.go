@@ -36,14 +36,35 @@ type alias struct {
 	line   int
 }
 
-// external tells a module of a repository that the checker's workspace, which names only rattle,
-// does not have.
+// external tells a module of a repository other than rattle, bazel_tools and the workspace.
 func external(module string) bool {
 	return strings.HasPrefix(module, "@") &&
 		!slices.ContainsFunc(
 			[]string{rattlePrefix, "@bazel_tools//", "@//", "@@//"},
 			func(prefix string) bool { return strings.HasPrefix(module, prefix) },
 		)
+}
+
+// offered tells a load, under its own name, of a public rule of the other modules that the
+// checker's MODULE.bazel names.
+func offered(module lexeme, alias, rule string) bool {
+	if module.opaque || alias != rule {
+		return false
+	}
+
+	for folder, rules := range map[string][]string{
+		"@rules_cc//cc:":         {"cc_binary", "cc_import", "cc_library", "cc_test"},
+		"@rules_python//python:": {"py_binary", "py_library", "py_test"},
+		"@rules_shell//shell:":   {"sh_binary", "sh_library", "sh_test"},
+	} {
+		file, ok := strings.CutPrefix(module.text, folder)
+		if ok && slices.Contains(rules, rule) &&
+			(file == rule+".bzl" || file == "defs.bzl" && !strings.HasPrefix(rule, "sh_")) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // declaresNothing tells the words before a "(" that can declare no library.
