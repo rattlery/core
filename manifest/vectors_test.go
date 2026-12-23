@@ -406,13 +406,17 @@ func TestVersionVectors(t *testing.T) {
 	}
 }
 
+func nameFits(owner, name string) bool {
+	return (strings.Contains(owner, ".") || len(owner) <= maxOwner) && len(name) <= maxName
+}
+
 func TestNameVectors(t *testing.T) {
 	t.Parallel()
 
 	for _, row := range tsv(t, "names.tsv", 5) {
 		switch row[1] {
 		case "ok":
-			if row[2]+"/"+row[3] != row[0] || len(row[2]) > maxOwner || len(row[3]) > maxName {
+			if row[2]+"/"+row[3] != row[0] || !nameFits(row[2], row[3]) {
 				t.Errorf("bad name line %q", row)
 			}
 		case refuseText:

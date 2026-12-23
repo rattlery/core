@@ -228,6 +228,15 @@ func (s *spared) given(mark string) string {
 	return also(bounds, polls)
 }
 
+// noted gives a short scope with more said after it, and copies no more of a long one than it keeps.
+func noted(scope, more string) string {
+	if len(scope) > maxName {
+		return clip(scope, maxName)
+	}
+
+	return clip(also(scope, more), maxName)
+}
+
 // also joins the scopes that are not empty.
 func also(scopes ...string) string {
 	return strings.Join(slices.DeleteFunc(scopes, func(one string) bool { return one == "" }), "; ")

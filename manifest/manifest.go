@@ -25,6 +25,11 @@ const (
 	maxLicence      = 128
 	maxOwner        = 39
 	maxName         = 64
+	maxFullName     = 200
+	maxHost         = 100
+	maxLabel        = 63
+	maxAccountPart  = 64
+	loginHost       = "github.com" // its account names follow the GitHub login rule
 	maxVersion      = 64
 	maxVersionPart  = 2147483647
 	hashPrefix      = "sha256:"
@@ -201,13 +206,103 @@ func licenceOK(text string) bool {
 
 //nolint:revive,gocritic // two strings in a row are the contract
 func ParseName(text string) (string, string, error) {
-	owner, name, ok := strings.Cut(text, "/")
-	if !ok || !partOK(owner, maxOwner) || !partOK(name, maxName) ||
-		name[0] < 'a' || name[0] > 'z' {
+	cut := strings.LastIndexByte(text, '/')
+	if cut < 0 || len(text) > maxFullName {
+		return "", "", errName
+	}
+
+	owner, name := text[:cut], text[cut+1:]
+	if !ownerOK(owner) || !partOK(name, maxName) || name[0] < 'a' || name[0] > 'z' {
 		return "", "", errName
 	}
 
 	return owner, name, nil
+}
+
+// HasHost reports whether an owner starts with a host.
+func HasHost(owner string) bool {
+	first, _, _ := strings.Cut(owner, "/")
+
+	return strings.Contains(first, ".")
+}
+
+// Account gives the part of an owner behind its host.
+func Account(owner string) string {
+	if !HasHost(owner) {
+		return owner
+	}
+
+	_, account, _ := strings.Cut(owner, "/")
+
+	return account
+}
+
+// ModuleName is the Bazel module name of a package.
+func ModuleName(owner, name string) string {
+	if !HasHost(owner) {
+		return "rtly_" + owner + "_" + name
+	}
+
+	parts := append(strings.Split(owner, "/"), name)
+	for i, part := range parts {
+		parts[i] = strings.ReplaceAll(part, "_", "__")
+	}
+
+	return "rtly_" + strings.Join(parts, "_")
+}
+
+func ownerOK(owner string) bool {
+	if !HasHost(owner) {
+		return partOK(owner, maxOwner)
+	}
+
+	host, account, _ := strings.Cut(owner, "/")
+	if !hostOK(host) {
+		return false
+	}
+
+	if host == loginHost {
+		return partOK(account, maxOwner)
+	}
+
+	for part := range strings.SplitSeq(account, "/") {
+		if !accountOK(part) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func hostOK(host string) bool {
+	if len(host) > maxHost || deviceStem(host) {
+		return false
+	}
+
+	labels := strings.Split(host, ".")
+	for _, label := range labels {
+		if len(label) < 1 || len(label) > maxLabel || strings.Trim(label, alphaNum+"-") != "" ||
+			strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+	}
+
+	return len(labels) > 1 && strings.Trim(labels[len(labels)-1], digits) != ""
+}
+
+func accountOK(part string) bool {
+	if len(part) < 1 || len(part) > maxAccountPart || strings.Trim(part, alphaNum+"._-") != "" {
+		return false
+	}
+
+	return strings.Trim(part[:1]+part[len(part)-1:], alphaNum) == "" &&
+		!strings.Contains(part, "..") && !deviceStem(part)
+}
+
+func deviceStem(part string) bool {
+	stem, _, _ := strings.Cut(part, ".")
+
+	return Device(stem)
 }
 
 func nameOK(text string) bool {

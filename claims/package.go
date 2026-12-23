@@ -255,7 +255,7 @@ func relyOn(props []Property, open []string) {
 
 	scope := "assumes the unproved modules of " + strings.Join(open, ", ")
 	for idx := range props {
-		props[idx].Scope = clip(also(props[idx].Scope, scope), maxName)
+		props[idx].Scope = noted(props[idx].Scope, scope)
 	}
 }
 

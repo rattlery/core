@@ -12,6 +12,7 @@ import (
 
 const (
 	bobName = "bob/lib"
+	onBob   = "app: rests on bob/lib 1.0.0"
 	bobLib  = "@rtly_bob_lib//:lib"
 )
 
@@ -82,7 +83,7 @@ func TestDeclaredDependencyIsRestedOn(t *testing.T) {
 	}{
 		"used": {
 			listed: []string{bobName}, deps: `"` + bobLib + `"`,
-			want: "app: rests on bob/lib 1.0.0",
+			want: onBob,
 		},
 		"listed, not used": {listed: []string{bobName}, deps: "", want: "app: "},
 		"two, one used": {
@@ -143,6 +144,35 @@ func TestOutsideLabelNotInTheManifestIsRefused(t *testing.T) {
 		_, err := claims.Package(dir)
 		if !errors.Is(err, claims.ErrRefused) {
 			t.Error(broken, err)
+		}
+	}
+}
+
+func TestFullNameDependencyUnderBothModuleNames(t *testing.T) {
+	t.Parallel()
+
+	full, other := "github.com/bob/lib", "gitlab.com/bob/lib"
+
+	for _, module := range []string{"rtly_github.com_bob_lib", "rtly_bob_lib"} {
+		got := scopes(t, using(t, []string{full}, `"@`+module+`//:lib"`))
+		if !slices.Equal(got, []string{"app: rests on " + full + " 1.0.0"}) {
+			t.Error(module, got)
+		}
+	}
+
+	for _, listed := range [][]string{{full, other}, {bobName, full}} {
+		dir := using(t, listed, `"`+bobLib+`"`)
+		if listed[0] == bobName {
+			if got := scopes(t, dir); !slices.Equal(got, []string{onBob}) {
+				t.Error(listed, got)
+			}
+
+			continue
+		}
+
+		_, err := claims.Package(dir)
+		if !errors.Is(err, claims.ErrRefused) {
+			t.Error(listed, err)
 		}
 	}
 }

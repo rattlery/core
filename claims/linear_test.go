@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/internal/bounds"
@@ -93,6 +94,52 @@ func TestSourceCostIsLinear(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := writeTree(t, files)
 			bounds.Check(t, hugeSource, func() { claims.SourceProperties(dir, "demo", nil, nil) })
+		})
+	}
+}
+
+//nolint:paralleltest // the memory of other tests would count
+func TestLongAxiomsCostIsLinear(t *testing.T) {
+	axioms := []string{strings.Repeat("a", hugeSource/2)}
+
+	for name, code := range map[string]string{
+		"one function repeated": bounds.Grown("fn a()ensures{x}{}\n", hugeSource/2),
+		"trait functions":       "trait T{" + bounds.Grown("fn a();fn b()ensures{y};", hugeSource/2) + "}",
+		"many claims of two scopes": "fn f() " + manyEnsures(claims.MaxProperties/2) + "{}trait T{fn g()" +
+			manyEnsures(claims.MaxProperties/2) + ";}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{libFile: code})
+			bounds.Check(
+				t,
+				hugeSource,
+				func() { claims.SourceProperties(dir, "demo", axioms, nil) },
+			)
+		})
+	}
+}
+
+// The bound is many times what a linear cost takes, and a part of what the square of these takes.
+//
+//nolint:paralleltest // the load of other tests would count
+func TestSharedTextCostIsLinear(t *testing.T) {
+	const most = 30 * time.Second
+
+	for name, file := range map[string]string{
+		"derives that no item ends": bounds.Grown("#[derive()]", hugeSource/2) +
+			bounds.Grown("struct A ", 4*hugeSource),
+		"one name in what every ensures says": "fn " + strings.Repeat("a", 4*hugeSource) + "() " +
+			manyEnsures(claims.MaxProperties+1) + "{}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{libFile: file})
+			start := time.Now()
+
+			claims.SourceProperties(dir, "demo", nil, nil)
+
+			if took := time.Since(start); took > most {
+				t.Errorf("%d bytes took %v, over %v", len(file), took, most)
+			}
 		})
 	}
 }

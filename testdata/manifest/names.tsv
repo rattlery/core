@@ -58,3 +58,40 @@ a/b/	refuse	-	-	trailing slash
 //	refuse	-	-	two slashes
 ACME/GEOMETRY	refuse	-	-	capitals
 a/b¹	refuse	-	-	superscript one
+github.com/rattlery/hex	ok	github.com/rattlery	hex	full, the login rule
+github.com/alexvresearch/rattle-dataframe	ok	github.com/alexvresearch	rattle-dataframe	full
+gitlab.com/group/sub_group.x/lib	ok	gitlab.com/group/sub_group.x	lib	nested groups
+git.example.org/a__b/lib	ok	git.example.org/a__b	lib	underscores inside
+git.example.org/a--b/lib	ok	git.example.org/a--b	lib	double hyphen off github.com
+xn--bcher-kva.example/a/lib	ok	xn--bcher-kva.example/a	lib	other alphabet as xn
+1.example/a/b	ok	1.example/a	b	digit label, last is not
+example.com1x/a/b	ok	example.com1x/a	b	label like a device
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.cccccccccccccccccccccccccccccccccccc/a/b	ok	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.cccccccccccccccccccccccccccccccccccc/a	b	host 100 bytes
+git.example.org/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/lib	ok	git.example.org/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	lib	account 64 bytes
+git.example.org/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/dddddddddddddddddddddddddddddddddddddddddddddddddddddd/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn	ok	git.example.org/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/dddddddddddddddddddddddddddddddddddddddddddddddddddddd	nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn	200 bytes
+git.example.org/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ddddddddddddddddddddddddddddddddddddddddddddddddddddddd/nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn	refuse	-	-	201 bytes
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.ccccccccccccccccccccccccccccccccccccc/a/b	refuse	-	-	host 101 bytes
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.org/a/b	refuse	-	-	label 64 bytes
+git.example.org/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/lib	refuse	-	-	account 65 bytes
+github.com/a/b/c	refuse	-	-	two accounts on github.com
+github.com/a_b/c	refuse	-	-	github.com account underscore
+github.com/a--b/c	refuse	-	-	github.com account double hyphen
+github.com/oooooooooooooooooooooooooooooooooooooooo/c	refuse	-	-	github.com account 40 bytes
+github.com/c	refuse	-	-	host without account
+github.com//c	refuse	-	-	empty account
+.com/a/b	refuse	-	-	empty first label
+github.com./a/b	refuse	-	-	trailing dot
+git..org/a/b	refuse	-	-	empty label
+-git.org/a/b	refuse	-	-	label leading hyphen
+git-.org/a/b	refuse	-	-	label trailing hyphen
+git_x.org/a/b	refuse	-	-	underscore in host
+git.org:8080/a/b	refuse	-	-	port
+10.0.0.1/a/b	refuse	-	-	last label all digits
+GitHub.com/a/b	refuse	-	-	capital host
+git.org/_a/b	refuse	-	-	account leading underscore
+git.org/a./b	refuse	-	-	account trailing dot
+git.org/a..b/c	refuse	-	-	two dots
+con.example.org/a/b	refuse	-	-	device host
+git.org/nul.x/b	refuse	-	-	device before a dot
+git.org/a/aux	refuse	-	-	device name part
+git.org/a/b.c	refuse	-	-	dot in name

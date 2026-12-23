@@ -106,9 +106,12 @@ func TestPublished(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := claims.Published(claims.ToolchainPackage, pkg)
-	if err != nil || len(got.Libraries) != len(claims.StandardLibraries()) {
-		t.Fatalf("%d libraries, %v", len(got.Libraries), err)
+	for _, name := range []string{claims.ToolchainPackage, "github.com/" + claims.ToolchainPackage} {
+		got, failed := claims.Published(name, pkg)
+		if failed != nil || len(got.Libraries) != len(claims.StandardLibraries()) ||
+			!claims.IsToolchain(name) {
+			t.Fatalf("%s: %d libraries, %v", name, len(got.Libraries), failed)
+		}
 	}
 
 	for _, name := range []string{"ann/rattle-toolchain", "rattlery/other", ""} {
