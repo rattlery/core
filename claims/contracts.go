@@ -94,7 +94,7 @@ func sourced(dir string, pkg *target) *collection {
 		scope = "assumes " + strings.Join(pkg.axioms, ", ")
 	}
 
-	into := &collection{seen: map[Property]bool{}, props: nil, modules: nil, warnings: nil}
+	into := &collection{seen: newDistinct(), said: "", props: nil, modules: nil, warnings: nil}
 	fromCode(dir, scope, pkg, into)
 	fromLemmas(dir, scope, pkg.library, into)
 
@@ -103,7 +103,9 @@ func sourced(dir string, pkg *target) *collection {
 
 // collection holds distinct properties, one past the cap at most, so that encoding refuses them.
 type collection struct {
-	seen    map[Property]bool
+	seen distinct
+	// said is the last Says that was made valid, which all ensures of a function share.
+	said    string
 	props   []Property
 	modules moduleNames
 	// warnings say where a source could not be read to its end.
@@ -115,17 +117,25 @@ func (c *collection) full() bool {
 }
 
 func (c *collection) add(prop *Property, module string) {
-	for _, text := range []*string{
-		&prop.Name, &prop.Says, &prop.Covers, &prop.Statement, &prop.Scope,
-	} {
-		*text = strings.ToValidUTF8(*text, string(utf8.RuneError))
-	}
-
-	if c.full() || c.seen[*prop] {
+	if c.full() {
 		return
 	}
 
-	c.seen[*prop] = true
+	for _, text := range []*string{&prop.Name, &prop.Covers, &prop.Statement, &prop.Scope} {
+		*text = strings.ToValidUTF8(*text, string(utf8.RuneError))
+	}
+
+	if prop.Says != c.said {
+		prop.Says = strings.ToValidUTF8(prop.Says, string(utf8.RuneError))
+		c.said = prop.Says
+	}
+
+	key := c.seen.key(prop)
+	if _, found := c.seen.met[key]; found {
+		return
+	}
+
+	c.seen.met[key] = false
 	c.props, c.modules = append(c.props, *prop), append(c.modules, module)
 }
 
@@ -273,26 +283,79 @@ func leftOut(sources map[string]*source, unproved []string) map[string]bool {
 	return out
 }
 
+// distinct tells properties apart. Many can share one long Says or Scope, so a map of whole
+// properties would hash it for each of them.
+type distinct struct {
+	met         map[identity]bool
+	texts       map[string]int
+	says, scope numbered
+}
+
+type numbered struct {
+	text   string
+	number int
+}
+
+type identity struct {
+	rest        Property
+	says, scope int
+}
+
+func newDistinct() distinct {
+	return distinct{
+		met:   map[identity]bool{},
+		texts: map[string]int{"": 0},
+		says:  numbered{text: "", number: 0},
+		scope: numbered{text: "", number: 0},
+	}
+}
+
+func (d *distinct) key(prop *Property) identity {
+	rest := *prop
+	rest.Says, rest.Scope = "", ""
+
+	return identity{
+		rest: rest, says: d.number(&d.says, prop.Says), scope: d.number(&d.scope, prop.Scope),
+	}
+}
+
+func (d *distinct) number(last *numbered, text string) int {
+	if text == last.text {
+		return last.number
+	}
+
+	number, found := d.texts[text]
+	if !found {
+		number = len(d.texts)
+		d.texts[text] = number
+	}
+
+	*last = numbered{text: text, number: number}
+
+	return number
+}
+
 // qualify drops repeated properties and tells apart the names that two of them share.
 func qualify(props []Property, modules []string) []Property {
-	seen := make(map[Property]bool, len(props))
+	seen := newDistinct()
 	uses := make(map[string]int, len(props))
 
 	for _, prop := range props {
-		if !seen[prop] {
-			seen[prop] = true
+		if key := seen.key(&prop); !seen.met[key] {
+			seen.met[key] = true
 			uses[prop.Name]++
 		}
 	}
 
-	out := make([]Property, 0, len(seen))
+	out := make([]Property, 0, len(seen.met))
 
 	for idx, prop := range props {
-		if !seen[prop] {
+		key := seen.key(&prop)
+		if !seen.met[key] {
 			continue
 		}
 
-		seen[prop] = false
+		seen.met[key] = false
 
 		if uses[prop.Name] > 1 {
 			prop.Name = clip(modules[idx]+"::"+prop.Name, maxName)

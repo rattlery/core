@@ -105,7 +105,7 @@ func (r *reader) unusual(text []byte, start int) {
 		)
 	}
 
-	if derives.Match(text) {
+	if derives.Match(text) && !slices.Contains(r.top().marks, markDerive) {
 		r.top().marks = append(r.top().marks, markDerive)
 	}
 
