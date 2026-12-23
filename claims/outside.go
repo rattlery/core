@@ -66,12 +66,9 @@ func restOn(props []Property, deps []string) {
 		return
 	}
 
-	for idx := range props {
-		scope := "rests on " + strings.Join(deps, ", ")
-		if props[idx].Scope != "" {
-			scope = props[idx].Scope + "; " + scope
-		}
+	rests := "rests on " + strings.Join(deps, ", ")
 
-		props[idx].Scope = clip(scope, maxName)
+	for idx := range props {
+		props[idx].Scope = clip(also(props[idx].Scope, rests), maxName)
 	}
 }

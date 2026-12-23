@@ -8,45 +8,22 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 var (
 	cfgOuter = regexp.MustCompile(`#\s*\[\s*cfg`)
 	cfgInner = regexp.MustCompile(`#\s*!\s*\[\s*cfg`)
+	cfgTest  = regexp.MustCompile(`#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]`)
+	onlyTest = regexp.MustCompile(`#\s*!\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]`)
 	// No library may set crate_features, so an attribute under a feature is never there.
 	featureAttr = regexp.MustCompile(`#\s*!?\s*\[\s*cfg_attr\s*\(\s*feature\s*=\s*,`)
-	macroOpen   = regexp.MustCompile(`\w!\s*(?:\w+\s*)?[({\[]`)
 	modDecl     = regexp.MustCompile(`\bmod\s+(?:r#)?(\w+)\s*([;{])`)
-	clauseNext  = regexp.MustCompile(
-		`^\s*(?:(?:requires|ensures|total_if|panics_only_if|canceled|always|spec|ghost)\b[^{};]*)?\{`,
-	)
-	rawString = regexp.MustCompile(`^[bc]?r(#*)"`)
-	charText  = regexp.MustCompile(`^'(?:\\[^\n']+|[^\\'\n])'`)
+	beforeItem  = regexp.MustCompile(`^(?:pub\b\s*(?:\([^()]*\))?\s*|'\w+\s*:\s*)`)
+	modifier    = regexp.MustCompile(`^(?:final|default)\s+\w`)
+	itemStart   = regexp.MustCompile(`^(\w*)\s*(\{|\w*)`)
+	macroStart  = regexp.MustCompile(`^(?:::\s*)?(?:r#)?(\w+)(?:\s*::\s*(?:r#)?\w+)*\s*!(?:[^=]|$)`)
+	itemGoesOn  = regexp.MustCompile(`^\s*(?:[>,.?=|]|else\b|as\b|in\b)`)
 )
-
-// mask blanks comments and literals, keeping every offset. Block comments nest.
-func mask(text, open, shut, line string, chars bool) string {
-	out := []byte(text)
-
-	for pos := 0; pos < len(text); {
-		end := pos + skipLength(text[pos:], open, shut, line, chars)
-		if end == pos {
-			_, size := utf8.DecodeRuneInString(text[pos:])
-			pos += max(size, wordLength(text[pos:]))
-
-			continue
-		}
-
-		for ; pos < end; pos++ {
-			if out[pos] != '\n' {
-				out[pos] = ' '
-			}
-		}
-	}
-
-	return string(out)
-}
 
 func wordLength(text string) int {
 	length := 0
@@ -62,94 +39,152 @@ func isWord(char byte) bool {
 		char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
 }
 
-func skipLength(text, open, shut, line string, chars bool) int {
-	switch {
-	case strings.HasPrefix(text, line):
-		if end := strings.IndexByte(text, '\n'); end >= 0 {
-			return end
+// source is one file of a crate, with only what is sure to be compiled in text.
+type source struct {
+	text      string
+	why       string
+	functions []*function
+	marks     []string
+	calls     []string
+	defines   []string
+	line      int
+	spared    spared
+}
+
+// readSource blanks what the source alone cannot show to be compiled: cfg items.
+func readSource(raw string) *source {
+	read := readRust(raw)
+	text := read.out
+	kept := func(at int) bool { return !rustSpace(text[at]) }
+
+	for _, loc := range featureAttr.FindAllIndex(text, -1) {
+		if kept(loc[0]) {
+			open := loc[0] + bytes.IndexByte(text[loc[0]:loc[1]], '[')
+			blankRange(text, loc[0], groupEnd(text, open))
 		}
+	}
 
-		return len(text)
-	case strings.HasPrefix(text, open):
-		return commentLength(text, open, shut)
-	case text[0] == '"':
-		return quotedLength(text)
-	case chars && rawString.MatchString(text):
-		found := rawString.FindStringSubmatch(text)
+	blankItems(text, cfgTest, read.braces)
+	blankModules(text, onlyTest)
 
-		return through(text, len(found[0]), "\""+found[1])
-	case chars && text[0] == '\'':
-		return len(charText.FindString(text))
-	default:
-		return 0
+	out := &source{
+		text: "", functions: nil, marks: nil, why: read.why, line: read.line,
+		calls: words(read.calls, kept), defines: nil, spared: read.spared(kept),
+	}
+	modules := len(modDecl.FindAllIndex(text, -1))
+
+	blankModules(text, cfgInner)
+	blankItems(text, cfgOuter, read.braces)
+
+	out.text, out.defines = string(text), words(read.defines, kept)
+	out.spared.unread = out.spared.unread || read.why != "" ||
+		len(modDecl.FindAllIndex(text, -1)) < modules
+	out.functions = slices.DeleteFunc(read.functions, func(one *function) bool {
+		return !kept(one.at)
+	})
+
+	out.marks = words(read.crate, kept)
+
+	return out
+}
+
+func words(tokens []rustToken, kept func(at int) bool) []string {
+	var out []string
+
+	for _, one := range tokens {
+		if kept(one.at) {
+			out = append(out, one.text)
+		}
+	}
+
+	return out
+}
+
+// around is a module, or the file, with where its text starts and how deep that is.
+type around struct {
+	from  int
+	depth int
+	under bool
+}
+
+type span struct {
+	from int
+	end  int
+}
+
+// blankModules blanks the text of each module that has such an attribute inside, or of the file.
+func blankModules(text []byte, under *regexp.Regexp) {
+	marks := map[int]bool{}
+
+	for _, loc := range under.FindAllIndex(text, -1) {
+		marks[loc[0]] = true
+	}
+
+	if len(marks) == 0 {
+		return
+	}
+
+	found := modulesWith(text, marks)
+	slices.SortFunc(found, func(a, b span) int { return a.from - b.from })
+
+	end := 0
+
+	for _, one := range found {
+		if one.from >= end {
+			end = one.end
+			blankRange(text, one.from, end)
+		}
 	}
 }
 
-func through(text string, from int, mark string) int {
-	if end := strings.Index(text[from:], mark); end >= 0 {
-		return from + end + len(mark)
+func moduleBraces(text []byte) map[int]bool {
+	opens := map[int]bool{}
+
+	for _, loc := range modDecl.FindAllSubmatchIndex(text, -1) {
+		opens[loc[4]] = text[loc[4]] == '{'
 	}
 
-	return len(text)
+	return opens
 }
 
-func commentLength(text, open, shut string) int {
+func modulesWith(text []byte, marks map[int]bool) []span {
+	opens := moduleBraces(text)
+	open, found := []around{{from: 0, depth: 0, under: false}}, []span{}
 	depth := 0
 
-	for pos := 0; pos < len(text); pos++ {
+	for pos, char := range text {
+		last := &open[len(open)-1]
+		last.under = last.under || marks[pos]
+		depth += nesting(char)
+
 		switch {
-		case strings.HasPrefix(text[pos:], open):
-			depth++
-			pos += len(open) - 1
-		case strings.HasPrefix(text[pos:], shut):
-			depth--
-			pos += len(shut) - 1
-
-			if depth == 0 {
-				return pos + 1
+		case opens[pos]:
+			open = append(open, around{from: pos + 1, depth: depth, under: false})
+		case len(open) > 1 && depth < last.depth:
+			if last.under {
+				found = append(found, span{from: last.from, end: pos})
 			}
+
+			open = open[:len(open)-1]
 		default:
 		}
 	}
 
-	return len(text)
-}
-
-func quotedLength(text string) int {
-	for pos := 1; pos < len(text); pos++ {
-		switch text[pos] {
-		case '\\':
-			pos++
-		case '"':
-			return pos + 1
-		default:
+	for _, one := range open {
+		if one.under {
+			found = append(found, span{from: one.from, end: len(text)})
 		}
 	}
 
-	return len(text)
+	return found
 }
 
-// compiled blanks what the source alone cannot show to be compiled: cfg items and macro arguments.
-func compiled(raw string) string {
-	text := []byte(mask(raw, "/*", "*/", "//", true))
-	for _, loc := range featureAttr.FindAllIndex(text, -1) {
-		open := loc[0] + bytes.IndexByte(text[loc[0]:loc[1]], '[')
-		blankRange(text, loc[0], groupEnd(string(text), open))
+func blankItems(text []byte, under *regexp.Regexp, braces map[int]braceKind) {
+	for _, loc := range under.FindAllIndex(text, -1) {
+		if text[loc[0]] == '#' {
+			blankRange(text, loc[0], itemEnd(text, loc[0], braces))
+		}
 	}
-
-	if cfgInner.Match(text) {
-		return strings.Repeat(" ", len(text))
-	}
-
-	for _, loc := range cfgOuter.FindAllIndex(text, -1) {
-		blankRange(text, loc[0], itemEnd(string(text), loc[0]))
-	}
-
-	for _, loc := range macroOpen.FindAllIndex(text, -1) {
-		blankRange(text, loc[1], groupEnd(string(text), loc[1]-1))
-	}
-
-	return string(text)
 }
 
 func blankRange(text []byte, from, end int) {
@@ -161,7 +196,7 @@ func blankRange(text []byte, from, end int) {
 }
 
 // groupEnd gives the offset after the bracket that closes the one at start.
-func groupEnd(text string, start int) int {
+func groupEnd(text []byte, start int) int {
 	depth := 0
 
 	for pos := start; pos < len(text); pos++ {
@@ -180,78 +215,158 @@ func groupEnd(text string, start int) int {
 	return len(text)
 }
 
-func bracket(char byte) int {
-	switch char {
-	case '(', '[':
-		return 1
-	case ')', ']':
-		return -1
-	default:
-		return 0
+func attributesEnd(text []byte, pos int) int {
+	for pos < len(text) && (text[pos] == '#' || rustSpace(text[pos])) {
+		pos++
+
+		if pos < len(text) && text[pos] == '[' {
+			pos = groupEnd(text, pos)
+		}
 	}
+
+	return pos
 }
 
-func itemEnd(text string, start int) int {
-	depth := 0
+// itemKind tells which braces end an item.
+type itemKind int
 
-	for pos := start; pos < len(text); pos++ {
-		depth += bracket(text[pos])
+const (
+	// endsPlain is an item that ends at a semicolon or with the group it is in.
+	endsPlain itemKind = iota
+	endsBraced
+	endsMacro
+	// endsHead is an expression with another before its braces.
+	endsHead
+)
 
+func (k itemKind) endedBy(brace braceKind) bool {
+	return k == endsMacro || k == endsBraced && brace != braceMacro ||
+		k == endsHead && brace == braceBody
+}
+
+// itemEnd passes over the attributes at start and what they are on.
+func itemEnd(text []byte, start int, braces map[int]braceKind) int {
+	pos := attributesEnd(text, start)
+	kind := kindOf(text[pos:])
+
+	for pos < len(text) {
 		switch text[pos] {
 		case ';':
-			if depth == 0 {
-				return pos + 1
-			}
-		case '}':
+			return pos + 1
+		case ')', ']', '}':
 			return pos
-		case '{':
+		case '(', '[', '{':
 			end := groupEnd(text, pos)
-			if depth == 0 && !clauseNext.MatchString(text[end:]) {
+			if text[pos] == '{' && kind.endedBy(braces[pos]) && !itemGoesOn.Match(text[end:]) {
 				return end
 			}
 
-			pos = end - 1
+			pos = end
 		default:
+			pos++
 		}
 	}
 
 	return len(text)
 }
 
-// reachable gives the files under src that mod declarations lead to from the library's root.
-func reachable(dir string) map[string]string {
+func startsMacro(text []byte) bool {
+	found := macroStart.FindSubmatch(text)
+	if found == nil {
+		return false
+	}
+
+	name := string(found[1])
+
+	return slices.Contains([]string{"self", "super", wordCrate}, name) ||
+		!strings.Contains(rustKeywords, " "+name+" ")
+}
+
+func kindOf(text []byte) itemKind {
+	text = text[len(beforeItem.Find(text)):]
+	if loc := modifier.FindIndex(text); loc != nil {
+		text = text[loc[1]-1:]
+	}
+
+	if startsMacro(text) {
+		return endsMacro
+	}
+
+	found := itemStart.FindSubmatch(text)
+	next := string(found[2])
+	braced := false
+
+	switch string(found[1]) {
+	case "":
+		braced = next == "{"
+	case "const":
+		braced = slices.Contains([]string{"{", wordFn, "unsafe", "async", wordExtern}, next)
+	case "asm":
+		braced = next == wordFn
+	case wordFn, "struct", "enum", "union", wordTrait, "impl", "mod", wordExtern, "unsafe", "async",
+		"safe", "auto", "loop":
+		braced = true
+	case "if", "match", "while", wordFor:
+		return endsHead
+	default:
+	}
+
+	if braced {
+		return endsBraced
+	}
+
+	return endsPlain
+}
+
+// reachable gives the files under src that mod declarations lead to from the library's root, and
+// whether they name a module that is not among them.
+func reachable(dir string) (map[string]*source, bool) {
 	src := filepath.Join(dir, "src")
-	found := map[string]string{}
-	todo := []string{"lib.rt", "lib.rs"}
+	found := map[string]*source{}
+	todo := []string{rootModule}
+	named := map[string]bool{}
+	unread := false
 
 	for len(todo) > 0 {
-		rel := todo[0]
+		stem := todo[0]
 		todo = todo[1:]
 
-		if _, seen := found[rel]; seen || twice(src, rel) {
+		if named[stem] {
 			continue
 		}
+
+		named[stem] = true
+		rel := onlyFile(src, stem)
 
 		raw, err := os.ReadFile( //nolint:gosec // the package folder
 			filepath.Join(src, filepath.FromSlash(rel)),
 		)
-		if err != nil {
+		if rel == "" || err != nil {
+			unread = true
+
 			continue
 		}
 
-		found[rel] = compiled(string(raw))
-		todo = append(todo, declared(rel, found[rel])...)
+		found[rel] = readSource(string(raw))
+		stems, elsewhere := declared(rel, found[rel].text)
+		todo = append(todo, stems...)
+		unread = unread || elsewhere
 	}
 
-	return found
+	return found, unread
 }
 
 // plainModules refuses a lib file below the root that declares a module in a file of its own, since
 // nothing says whether that file sits beside it or in a lib folder.
 func plainModules(dir string) error {
-	for rel, text := range reachable(dir) {
-		stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel))
-		if stem == rootModule && path.Dir(rel) != "." && len(declared(rel, text)) > 0 {
+	sources, _ := reachable(dir)
+
+	for rel, one := range sources {
+		if strings.TrimSuffix(path.Base(rel), path.Ext(rel)) != rootModule || path.Dir(rel) == "." {
+			continue
+		}
+
+		if stems, _ := declared(rel, one.text); len(stems) > 0 {
 			return refuse("src/%.100q declares a module in a file of its own", rel)
 		}
 	}
@@ -259,64 +374,89 @@ func plainModules(dir string) error {
 	return nil
 }
 
-// twice tells a module with two files, of which srcs picks the one that is built.
-func twice(src, rel string) bool {
-	stem := strings.TrimSuffix(strings.TrimSuffix(rel, path.Ext(rel)), "/mod")
-	files := 0
+// onlyFile gives the file of a module, or nothing where there are two, of which srcs picks the one
+// that is built.
+func onlyFile(src, stem string) string {
+	found := ""
 
 	for _, end := range []string{".rt", ".rs", "/mod.rt", "/mod.rs"} {
 		_, err := os.Stat(filepath.Join(src, filepath.FromSlash(stem+end)))
-		if err == nil {
-			files++
+		if err != nil {
+			continue
 		}
+
+		if found != "" {
+			return ""
+		}
+
+		found = stem + end
 	}
 
-	return files > 1
+	return found
 }
 
 type inline struct {
-	name string
-	from int
-	end  int
+	folder string
+	depth  int
 }
 
-func declared(rel, text string) []string {
-	base := path.Dir(rel)
-	if stem := strings.TrimSuffix(path.Base(rel), path.Ext(rel)); !slices.Contains(
-		[]string{rootModule, "mod"}, stem,
-	) {
-		base = path.Join(base, stem)
+// folderOf gives where the modules of a file have theirs.
+func folderOf(rel string) string {
+	stem := strings.TrimSuffix(rel, path.Ext(rel))
+	if name := path.Base(stem); name == rootModule || name == "mod" {
+		return path.Dir(rel)
 	}
 
-	var (
-		inside []inline
-		files  []string
-	)
+	return stem
+}
+
+// declared gives the modules in files of their own, without their endings, and whether an
+// attribute puts one elsewhere.
+func declared(rel, text string) ([]string, bool) {
+	inside := []inline{{folder: folderOf(rel), depth: 0}}
+	stems, elsewhere := []string{}, false
+	depth, from := 0, 0
 
 	for _, loc := range modDecl.FindAllStringSubmatchIndex(text, -1) {
-		name := text[loc[2]:loc[3]]
-		if text[loc[4]] == '{' {
-			inside = append(inside, inline{name: name, from: loc[4], end: groupEnd(text, loc[4])})
+		between := text[from:loc[0]]
+		from = loc[1]
 
-			continue
-		}
-
-		head := text[:loc[0]]
-		if strings.Contains(head[strings.LastIndexAny(head, "{};")+1:], "path") {
-			continue
-		}
-
-		folder := base
-
-		for _, mod := range inside {
-			if loc[0] > mod.from && loc[0] < mod.end {
-				folder = path.Join(folder, mod.name)
+		for pos := range len(between) {
+			depth += nesting(between[pos])
+			if last := len(inside) - 1; last > 0 && inside[last].depth > depth {
+				inside = inside[:last]
 			}
 		}
 
-		stem := path.Join(folder, name)
-		files = append(files, stem+".rt", stem+".rs", stem+"/mod.rt", stem+"/mod.rs")
+		folder := inside[len(inside)-1].folder
+		if len(folder) < longestFolder {
+			folder = path.Join(folder, text[loc[2]:loc[3]])
+		}
+
+		switch {
+		case text[loc[4]] == '{':
+			depth++
+			inside = append(inside, inline{folder: folder, depth: depth})
+		case strings.Contains(between[strings.LastIndexAny(between, "{};")+1:], "path"):
+			elsewhere = true
+		default:
+			stems = append(stems, folder)
+		}
 	}
 
-	return files
+	return stems, elsewhere
+}
+
+// longestFolder is more than any path in an archive.
+const longestFolder = 1000
+
+func nesting(char byte) int {
+	switch char {
+	case '{':
+		return 1
+	case '}':
+		return -1
+	default:
+		return 0
+	}
 }

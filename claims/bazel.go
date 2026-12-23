@@ -21,8 +21,9 @@ const (
 )
 
 var (
-	comment  = regexp.MustCompile(`(?m)#.*$`)
-	override = regexp.MustCompile(`\blocal_path_override\s*\(`)
+	comment     = regexp.MustCompile(`(?m)#.*$`)
+	libraryCall = regexp.MustCompile(`(?:^|[^\w.])rattle_library\(`)
+	override    = regexp.MustCompile(`\blocal_path_override\s*\(`)
 )
 
 type target struct {
@@ -38,7 +39,7 @@ type target struct {
 func IsBazel(dir string) bool {
 	text, err := readBuild(dir)
 
-	return err == nil && len(callBodies(text, "rattle_library")) > 0
+	return err == nil && libraryCall.MatchString(text)
 }
 
 type Plan struct {
@@ -133,10 +134,12 @@ func isMemorySafe(prop *Property) bool {
 }
 
 func properties(dir string, pkg *target) []Property {
-	return qualify(unqualified(dir, pkg))
+	found := unqualified(dir, pkg)
+
+	return qualify(found.props, found.modules)
 }
 
-func unqualified(dir string, pkg *target) ([]Property, moduleNames) {
+func unqualified(dir string, pkg *target) *collection {
 	safe := Property{
 		Name:      memorySafe,
 		Status:    statusProved,
@@ -150,9 +153,11 @@ func unqualified(dir string, pkg *target) ([]Property, moduleNames) {
 		safe.Status = statusAssumed
 	}
 
-	found, from := sourced(dir, pkg)
+	found := sourced(dir, pkg)
+	found.props = append([]Property{safe}, found.props...)
+	found.modules = append(moduleNames{pkg.library}, found.modules...)
 
-	return append([]Property{safe}, found...), append([]string{pkg.library}, from...)
+	return found
 }
 
 func readBuild(dir string) (string, error) {
@@ -333,61 +338,6 @@ func provedTrue(lib *call) error {
 	}
 
 	return nil
-}
-
-func callBodies(text, name string) []string {
-	var bodies []string
-
-	opener := regexp.MustCompile(`(?:^|[^\w.])` + name + `\(`)
-
-	for _, loc := range opener.FindAllStringIndex(text, -1) {
-		end := closing(text, loc[1])
-		if end >= 0 {
-			bodies = append(bodies, text[loc[1]:end])
-		}
-	}
-
-	return bodies
-}
-
-func closing(text string, start int) int {
-	depth, quote := 1, byte(0)
-
-	for idx := start; idx < len(text); idx++ {
-		char := text[idx]
-
-		if quote != 0 {
-			if char == quote {
-				quote = 0
-			}
-
-			continue
-		}
-
-		if char == '"' || char == '\'' {
-			quote = char
-
-			continue
-		}
-
-		depth += nesting(char)
-		if depth == 0 {
-			return idx
-		}
-	}
-
-	return -1
-}
-
-func nesting(char byte) int {
-	switch char {
-	case '(':
-		return 1
-	case ')':
-		return -1
-	default:
-		return 0
-	}
 }
 
 func Workspace(dir string) (string, error) {

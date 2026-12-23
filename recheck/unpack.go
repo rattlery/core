@@ -56,7 +56,8 @@ func dropBuildFiles(dir string) error {
 
 	for _, entry := range entries {
 		lower := strings.Map(lowerRune, entry.Name())
-		if !slices.Contains(owned, lower) && !strings.HasSuffix(lower, bazelrcEnd) {
+		if !slices.Contains(owned, lower) && !strings.HasSuffix(lower, bazelrcEnd) ||
+			entry.IsDir() && !stands(lower) {
 			continue
 		}
 
@@ -67,6 +68,11 @@ func dropBuildFiles(dir string) error {
 	}
 
 	return nil
+}
+
+// stands tells a folder that takes the place of a file the checker writes. Bazel reads no folder.
+func stands(name string) bool {
+	return name == bazelrcEnd || strings.HasPrefix(name, "module.bazel")
 }
 
 func lowerRune(char rune) rune {

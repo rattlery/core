@@ -37,7 +37,7 @@ func Package(root string) (Bundle, error) {
 	}
 
 	out, err := bundle(walk, wanted)
-	out.Warnings = found.warnings
+	out.Warnings = slices.Concat(found.warnings, out.Warnings)
 
 	if err != nil && len(found.warnings) > 0 {
 		err = fmt.Errorf("%w. Left out: %s", err, leading(found.warnings))
@@ -178,7 +178,8 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 
 	for idx, want := range wanted {
 		plan := &out.Libraries[idx]
-		props, from := unqualified(plan.dir, &plan.pkg)
+		read := unqualified(plan.dir, &plan.pkg)
+		props := read.props
 		relyOn(props, walk.openBelow(want))
 
 		err := standing(walk, want, plan, props)
@@ -187,7 +188,11 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		}
 
 		restOn(props, walk.restsOn(want))
-		out.Properties, modules = append(out.Properties, props...), append(modules, from...)
+		out.Properties, modules = append(out.Properties, props...), append(modules, read.modules...)
+
+		for _, why := range read.warnings {
+			out.Warnings = append(out.Warnings, plan.Library+": "+why)
+		}
 
 		if len(out.Properties) > MaxProperties {
 			break
@@ -248,9 +253,9 @@ func relyOn(props []Property, open []string) {
 		return
 	}
 
-	scope := clip("assumes the unproved modules of "+strings.Join(open, ", "), maxName)
+	scope := "assumes the unproved modules of " + strings.Join(open, ", ")
 	for idx := range props {
-		props[idx].Scope = scope
+		props[idx].Scope = clip(also(props[idx].Scope, scope), maxName)
 	}
 }
 

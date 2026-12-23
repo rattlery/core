@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rattlery/core/hybrid"
 )
@@ -117,7 +118,7 @@ func lowerHex(text string) bool {
 
 func plainName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\*\x00\r") &&
-		strings.TrimSpace(name) == name
+		strings.TrimSpace(name) == name && utf8.ValidString(name)
 }
 
 // Check compares the bytes of a file with the hash that checksums.txt lists for its name.

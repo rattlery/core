@@ -71,14 +71,18 @@ func TestSourceProperties(t *testing.T) {
 	got := claims.SourceProperties(dir, "demo", []string{"Prim.Axiom.lem"}, nil)
 
 	want := map[string][3]string{
-		"max total": {"demo::max", "#[total]", "assumes Prim.Axiom.lem"},
+		"max total": {"demo::max", "#[total]\nrequires { x < 200 }", "assumes Prim.Axiom.lem"},
 		"max": {
 			"demo::max",
 			"requires { x < 200 }\nensures { result ≡ specs.larger x y }",
 			"",
 		},
-		"push.grew":  {"demo::push", "ensures { length self.new ≡ length self.old + 1 }", ""},
-		"push.last":  {"demo::push", "ensures { last self.new ≡ value }", ""},
+		"push.grew": {
+			"demo::push",
+			"ghost limit: { ℕ }\nensures { length self.new ≡ length self.old + 1 }",
+			"",
+		},
+		"push.last":  {"demo::push", "ghost limit: { ℕ }\nensures { last self.new ≡ value }", ""},
 		"f":          {"demo::text::f", "ensures { result ≡ 1 }", ""},
 		"round-trip": {"demo::lemmas::Round::round-trip", "∀ x. decode (encode x) ≡ x → ⊤", ""},
 		"other":      {"demo::lemmas::Round::other", "⊤", ""},
@@ -112,8 +116,8 @@ func TestSourcePropertiesUnprovedModule(t *testing.T) {
 	dir := writeTree(
 		t,
 		map[string]string{
-			libFile:     "mod io;\n",
-			"src/io.rt": "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }",
+			libFile: "mod io;\n",
+			ioFile:  "pub fn f() -> u8 ensures { result ≡ 1 } { 1 }",
 		},
 	)
 

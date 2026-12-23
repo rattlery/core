@@ -313,7 +313,7 @@ func typed(args map[string]value) bool {
 			if got.kind != kindList {
 				return false
 			}
-		case attrName, "crate":
+		case attrName, wordCrate:
 			if got.kind != kindString {
 				return false
 			}
