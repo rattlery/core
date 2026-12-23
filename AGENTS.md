@@ -9,6 +9,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/canon.md, canon/ | Canonical JSON: the one byte spelling of each value. Vectors in testdata/canon. |
 | spec/hybrid.md, hybrid/ | Composite ML-DSA-65 plus Ed25519 signatures and the signed envelope. Vectors in testdata/hybrid. |
 | spec/manifest.md, manifest/ | The package manifest, names, versions and the cache key. Vectors in testdata/manifest. |
+| move/ | The log line that renames packages. In spec/manifest.md. |
 | spec/archive.md, archive/ | The archive format and its safe unpacking. Vectors in testdata/archive. |
 | spec/accept.md, twin/, cmd/twindiff | The Rattle twin of the accept rules, proved, and the test that it agrees with the Go rules. Builds on Linux builders only. |
 | spec/recheck.md, recheck/ | The re-check verdict: its wire format, safe unpacking, antt report parsing and the match or differ rule. Vectors in testdata/recheck. |

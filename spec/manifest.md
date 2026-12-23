@@ -64,6 +64,9 @@ func ValidVersion(text string) bool
 func LicencesDigest() string
 func CompareVersions(a, b string) int
 func ParseName(text string) (owner, name string, err error)
+func HasHost(owner string) bool
+func Account(owner string) string
+func ModuleName(owner, name string) string
 func Skeleton(owner string) string
 
 func (c Code) Error() string
@@ -105,7 +108,7 @@ The fields, in bytewise key order, which is the order of the checks:
 | `format` | The number 1 |
 | `keywords` | Optional, and absent means none. An array of 1 to `MAX_KEYWORDS` strings, each 1 to `MAX_KEYWORD` bytes of `a-z`, `0-9`, `-` and `_` that starts with a letter, none twice. The order is the author's. An empty array is refused, so none has one spelling. Not part of the cache key |
 | `license` | 1 to `MAX_LICENCE_IDS` identifiers, each a line of `licences.txt` compared byte for byte, so in the exact case of the SPDX list. Joined all by ` OR ` or all by ` AND `, with a single space each side. No brackets, no `WITH`. At most `MAX_LICENCE` bytes. The same identifier twice is allowed |
-| `name` | `owner/name` with one slash. Each part is `a-z`, `0-9` and hyphen, with no leading, trailing or double hyphen, and is no Windows device name. The owner is 1 to `MAX_OWNER` bytes and may start with a digit, since it is a GitHub login in lower case. The name is 1 to `MAX_NAME` bytes and starts with a letter |
+| `name` | `owner/name`, cut at the last slash, by the rules of Names below |
 | `toolchain` | A hash: the toolchain archive the build used. For the compiler's own package, the hash of its `antt` binary |
 | `version` | `MAJOR.MINOR.PATCH`, each without a leading zero and at most `MAX_VERSION_PART`. Optionally a hyphen and dot-separated pre-release parts of `0-9a-z`, none empty. A pre-release part may hold a hyphen. A numeric pre-release part has no leading zero and is at most `MAX_VERSION_PART`. Optionally then `+` and dot-separated build parts of `0-9A-Za-z` and hyphen, none empty. At most `MAX_VERSION` bytes |
 
@@ -116,6 +119,28 @@ A hash is the form of `ParseHash`.
 `licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. Every line, the last too, ends with one line feed, and no line is empty. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it. The one copy is `manifest/testdata/licences.txt`, which the package embeds. Every other program and test reads that file.
 
 ### Names
+
+A name is at most `MAX_FULL_NAME` bytes, in lower case, and is cut at its last slash into the owner and the package.
+
+- The package is 1 to `MAX_NAME` bytes of `a-z`, `0-9` and hyphen. It starts with a letter and has no trailing or double hyphen.
+- A short owner has no slash and no dot. It is 1 to `MAX_OWNER` bytes by the GitHub login rule: `a-z`, `0-9` and hyphen, with no leading, trailing or double hyphen. Signed data from before full names holds these.
+- A full owner is a host, a slash and one or more account parts. An owner whose first part holds a dot is full.
+- The host is at most `MAX_HOST` bytes: two or more labels joined by dots, each 1 to `MAX_LABEL` bytes of `a-z`, `0-9` and inner hyphens. The last label is not all digits. There is no port and no trailing dot, and other alphabets appear only as `xn--`.
+- An account part is 1 to `MAX_ACCOUNT_PART` bytes of `a-z`, `0-9`, `.`, `_` and `-`. It starts and ends with `a-z` or `0-9` and never holds two dots in a row. Several parts are nested groups.
+- On `github.com` there is exactly one account part, by the GitHub login rule.
+- No part is a Windows device name, also not before its first dot.
+
+`HasHost` reports whether an owner is full, and `Account` gives what is behind the host, or a short owner itself.
+
+`ModuleName` is the Bazel module name. For a short owner it is `rtly_owner_name`. For a full one it is `rtly_` and all parts of the name joined with `_`, where a `_` inside a part becomes `__`.
+
+The move line of the log renames packages. It is canonical JSON with `from`, `kind` (`move`), `time` and `to`:
+
+```json
+{"from":"","kind":"move","time":"2026-12-23T14:00:00Z","to":"github.com"}
+```
+
+An empty `from` is every name without a host, which becomes `to`, a slash and the name. The `move` package reads and applies it.
 
 A Windows device name is `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1` to `LPT9`, tested on the whole part without case. `Device` is this test on one string. Archive paths test the stem before the first dot with the same list (archive.md). A part such as `com10`, `console` or `com1-x` is no device name. The superscript digits that Windows also reserves are not ASCII and so never reach this rule.
 
@@ -196,6 +221,10 @@ These are the same here and in `constants.tsv`.
 | `MAX_NAME` | 64 |
 | `MAX_VERSION` | 64 |
 | `MAX_VERSION_PART` | 2147483647 |
+| `MAX_FULL_NAME` | 200 |
+| `MAX_HOST` | 100 |
+| `MAX_LABEL` | 63 |
+| `MAX_ACCOUNT_PART` | 64 |
 
 ## Golden files
 

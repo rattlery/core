@@ -17,7 +17,7 @@ const kind = "move"
 var ErrLine = errors.New("the move line is not valid")
 
 // Line moves names from From to To. An empty From is every name without a host.
-type Line struct {
+type Line struct { //nolint:govet // the field order is the contract
 	From, To string
 	Time     time.Time
 }
@@ -58,14 +58,14 @@ func Parse(raw []byte) (Line, error) {
 	return Line{From: got.From, To: got.To, Time: at}, nil
 }
 
-// Format writes the line that moves every name without a host under to.
-func Format(to string, at time.Time) ([]byte, error) {
-	if !hostOK(to) {
-		return nil, fmt.Errorf("%w: %q is not a host", ErrLine, to)
+// Format writes the line that moves every name without a host under host.
+func Format(host string, when time.Time) ([]byte, error) {
+	if !hostOK(host) {
+		return nil, fmt.Errorf("%w: %q is not a host", ErrLine, host)
 	}
 
 	line, err := json.Marshal(
-		wire{From: "", Kind: kind, Time: at.UTC().Format(time.RFC3339), To: to},
+		wire{From: "", Kind: kind, Time: when.UTC().Format(time.RFC3339), To: host},
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrLine, err)
