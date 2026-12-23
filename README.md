@@ -24,7 +24,7 @@ go get github.com/rattlery/core
 import "github.com/rattlery/core/manifest"
 ```
 
-To install packages rather than build on the formats, [install rtly](https://rattlery.dev/install) and run `rtly add rattlery/semver`.
+To install packages rather than build on the formats, [install rtly](https://rattlery.dev/install) and run `rtly add github.com/rattlery/semver`.
 
 [Docs](https://rattlery.dev/install) · [Why Rattlery](https://rattlery.dev/why) · [Security policy](.github/SECURITY.md)
 
