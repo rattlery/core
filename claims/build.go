@@ -179,9 +179,12 @@ const (
 
 // expression reads one Starlark expression that can do nothing but give a value.
 type expression struct {
+	// spent counts what the whole file has joined and copied, which can grow without end.
+	spent *int
 	vars  map[string]value
 	words []lexeme
 	at    int
+	depth int
 	// positional counts the arguments of a call that are given without a name.
 	positional int
 	failed     bool
@@ -245,12 +248,23 @@ func (e *expression) read(above int) value {
 	}
 }
 
+// maxSpent is far above what a BUILD file that names each source needs.
+const maxSpent = 1 << 24
+
+func (e *expression) spend(got value) bool {
+	const header = 16
+
+	*e.spent += len(got.str) + header*len(got.list)
+
+	return *e.spent <= maxSpent
+}
+
 func (e *expression) join(left value, operator string, right value) value {
 	if left.kind == kindInt && right.kind == kindInt {
 		return e.sum(left, operator, right)
 	}
 
-	if operator != "+" || left.kind != right.kind {
+	if operator != "+" || left.kind != right.kind || !e.spend(left) || !e.spend(right) {
 		return e.fail()
 	}
 
@@ -258,10 +272,14 @@ func (e *expression) join(left value, operator string, right value) value {
 		return value{str: left.str + right.str, list: nil, kind: kindString}
 	}
 
-	if left.kind != kindList {
-		return e.fail()
+	if left.kind == kindList {
+		return joinLists(left, right)
 	}
 
+	return e.fail()
+}
+
+func joinLists(left, right value) value {
 	out := value{str: "", list: slices.Concat(left.list, right.list), kind: kindList}
 	if left.str != "" || right.str != "" {
 		out.str = mixed
@@ -300,7 +318,10 @@ func (e *expression) sum(left value, operator string, right value) value {
 }
 
 func (e *expression) primary() value {
-	if e.at >= len(e.words) {
+	e.depth++
+	defer func() { e.depth-- }()
+
+	if e.at >= len(e.words) || e.depth > maxNesting {
 		return e.fail()
 	}
 
@@ -320,12 +341,14 @@ func (e *expression) primary() value {
 		e.items(")")
 
 		return value{str: "", list: nil, kind: kindOther}
-	case word.text != "" && wordByte(word.text[0]):
+	case startsWord(word.text):
 		return e.named(word.text)
 	default:
 		return e.fail()
 	}
 }
+
+func startsWord(text string) bool { return text != "" && wordByte(text[0]) }
 
 func (e *expression) items(end string) []value {
 	var out []value
@@ -403,7 +426,7 @@ func (e *expression) named(word string) value {
 	}
 
 	known, ok := e.vars[word]
-	if !ok {
+	if !ok || !e.spend(known) {
 		return e.fail()
 	}
 
@@ -490,6 +513,7 @@ type parsed struct {
 	line  int
 	// hidden is the line where a library may be declared under a name that cannot be read.
 	hidden int
+	spent  int
 }
 
 func (p *parsed) doubtf(line int, format string, args ...any) {
@@ -557,6 +581,7 @@ func parseBuild(dir, text string) parsed {
 		uses:    nil,
 		line:    0,
 		hidden:  0,
+		spent:   0,
 	}
 
 	if line := loneReturn(text); line > 0 {
@@ -639,6 +664,8 @@ func (p *parsed) assign(head lexeme, words []lexeme) {
 		positional: 0,
 		failed:     false,
 		opaque:     false,
+		depth:      0,
+		spent:      &p.spent,
 	}
 	got := expr.read(0)
 
@@ -660,7 +687,10 @@ func (p *parsed) unreadLoad(line int) {
 }
 
 func (p *parsed) load(line int, words []lexeme) {
-	expr := &expression{vars: nil, words: words, at: 0, positional: 0, failed: false, opaque: false}
+	expr := &expression{
+		vars: nil, words: words, at: 0, positional: 0, failed: false, opaque: false, depth: 0,
+		spent: &p.spent,
+	}
 	if len(words) == 0 || !words[0].quoted {
 		p.unreadLoad(line)
 
@@ -762,6 +792,8 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 		positional: 0,
 		failed:     false,
 		opaque:     false,
+		depth:      0,
+		spent:      &p.spent,
 	}
 	args := expr.arguments()
 

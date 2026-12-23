@@ -30,7 +30,7 @@ func TestSourcePropertiesCountOnlyWhatIsCompiled(t *testing.T) {
 		) + "}\n" + bad(
 			"after",
 		),
-		"src/io.rt": "pub fn ok(x: u8) -> u8 requires { x < 9 } ensures { ⊤ } { x }\n" + bad(
+		ioFile: "pub fn ok(x: u8) -> u8 requires { x < 9 } ensures { ⊤ } { x }\n" + bad(
 			"next",
 		),
 		"src/outer/deep.rt": bad("deep"),

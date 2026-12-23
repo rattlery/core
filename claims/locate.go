@@ -340,7 +340,9 @@ type shipped struct {
 	modules []string
 	held    []held
 	macros  []string
-	main    bool
+	// aside warns of libraries in folders that are never claimed.
+	aside []string
+	main  bool
 }
 
 func (s *shipped) inModule(rel string) bool {
@@ -357,30 +359,52 @@ func (s *shipped) visit(dir, rel string) {
 		s.modules = append(s.modules, rel)
 	}
 
-	if s.inModule(rel) {
-		return
-	}
-
 	found, err := rawBuild(dir)
 	if err != nil {
 		return
 	}
 
-	raw, file := found.text, found.name
-
-	sample := isSample(rel)
-	s.main = s.main || !sample && IsBazel(dir)
-	s.held = append(s.held, held{
+	raw, sample := found.text, isSample(rel)
+	one := held{
 		rel:      rel,
-		file:     path.Join(rel, file),
+		file:     path.Join(rel, found.name),
 		build:    parseBuild(dir, raw),
 		mentions: strings.Contains(raw, libraryRule) || escapedLoad.MatchString(raw),
 		sample:   sample,
-	})
+	}
+
+	if s.inModule(rel) {
+		s.aside = append(s.aside, one.unproved("has its own MODULE.bazel")...)
+
+		return
+	}
+
+	s.main = s.main || !sample && IsBazel(dir)
+	s.held = append(s.held, one)
+}
+
+// unproved names the libraries of a file left aside that their author does not prove.
+func (h *held) unproved(why string) []string {
+	var out []string
+
+	for idx := range h.build.calls {
+		if lib := &h.build.calls[idx]; lib.rule == libraryRule && unprovedLibrary(lib) {
+			out = append(out, fmt.Sprintf(
+				"%.100q line %d: the rattle_library %.60q sets proved = False and is not claimed, "+
+					"as its folder %s", h.file, lib.line, lib.text(attrName), why,
+			))
+		}
+	}
+
+	return out
 }
 
 func (s *shipped) claimable() libraries {
-	out := libraries{chosen: map[string]candidate{}, refused: map[string]string{}, warnings: nil}
+	out := libraries{
+		chosen:   map[string]candidate{},
+		refused:  map[string]string{},
+		warnings: s.aside,
+	}
 	found := map[string][]candidate{}
 	over := &overhead{
 		hidden: map[string]candidate{}, told: map[string]bool{}, aliases: map[string][]aliased{},
@@ -391,6 +415,8 @@ func (s *shipped) claimable() libraries {
 	for idx := range s.held {
 		one := &s.held[idx]
 		if one.sample && s.main {
+			out.warnings = append(out.warnings, one.unproved("is one for samples")...)
+
 			continue
 		}
 
@@ -637,7 +663,7 @@ func testsOf(lib *call, name string, tests []call) ([]string, error) {
 // harmlessOnTest tells a setting of a test that leaves alone what the library's proofs cover.
 func harmlessOnTest(test *call, key string) bool {
 	switch key {
-	case attrName, "crate", "size", "timeout":
+	case attrName, wordCrate, "size", "timeout":
 		return true
 	case attrLarge, "flaky":
 		return test.args[key].kind == kindBool

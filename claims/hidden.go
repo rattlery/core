@@ -136,6 +136,8 @@ func (p *parsed) sight(words []lexeme) {
 		return
 	}
 
+	named := arguments(words)
+
 	for index, word := range words {
 		if word.quoted || word.text == "" || !wordByte(word.text[0]) {
 			continue
@@ -152,7 +154,7 @@ func (p *parsed) sight(words []lexeme) {
 			vars = p.vars
 		}
 
-		p.sighted(words, index, vars)
+		p.sighted(words, index, named[index+1], vars)
 	}
 }
 
@@ -177,29 +179,28 @@ func (p *parsed) loadedOver(word string) bool {
 	return ok && module != rulesFile
 }
 
-func (p *parsed) sighted(words []lexeme, index int, vars map[string]value) {
-	word, args := words[index], words[index+2:]
+func (p *parsed) sighted(words []lexeme, index int, args given, vars map[string]value) {
+	word := words[index]
 	base, method := receiver(words, index)
-	name, read := argument(args, attrName, vars)
-	given := spelt{name: name, read: read}
 
 	switch {
 	case method && base.quoted, declaresNothing(word.text) && (method || !p.loadedOver(word.text)):
 	case word.text == aliasRule && p.builtin[aliasRule]:
-		p.aliased(word.line, given, args, vars)
+		p.aliased(words, word.line, args, vars)
 	case !method && p.builtin[word.text]:
 	default:
-		p.unexplained(word, base.text, method, given)
+		p.unexplained(word, base.text, method, p.spelt(words, args.name, vars))
 	}
 }
 
-func (p *parsed) aliased(line int, given spelt, args []lexeme, vars map[string]value) {
-	if !given.read {
+func (p *parsed) aliased(words []lexeme, line int, args given, vars map[string]value) {
+	name := p.spelt(words, args.name, vars)
+	if !name.read {
 		p.hide(line)
 	}
 
-	actual, _ := argument(args, "actual", vars)
-	p.aliases = append(p.aliases, alias{name: given.name, actual: actual, line: line})
+	actual := p.spelt(words, args.actual, vars).name
+	p.aliases = append(p.aliases, alias{name: name.name, actual: actual, line: line})
 }
 
 // unexplained takes a call that no rule of Bazel or Rattle explains.
@@ -225,41 +226,66 @@ func receiver(words []lexeme, at int) (lexeme, bool) {
 	return words[at-2], true
 }
 
-// argument reads the string that a call gives by name, from the words after its "(".
-func argument(words []lexeme, key string, vars map[string]value) (string, bool) {
-	depth := 0
+// given is where the values of two arguments of a call start, or 0.
+type given struct{ name, actual int }
 
-	for index := 0; index+2 < len(words) && depth >= 0; index++ {
-		word := words[index]
+func (g given) with(name string, start int) given {
+	switch {
+	case name == attrName && g.name == 0:
+		g.name = start
+	case name == "actual" && g.actual == 0:
+		g.actual = start
+	default:
+	}
 
+	return g
+}
+
+// arguments finds what each call gives by name, at the index of its bracket.
+func arguments(words []lexeme) map[int]given {
+	out := map[int]given{}
+	open := []int{}
+
+	for index, word := range words {
 		switch {
 		case word.quoted:
 		case opens(word.text):
-			depth++
+			open = append(open, index)
 		case closes(word.text):
-			depth--
-		case depth == 0 && word.text == key && words[index+1].text == "=":
-			return plainString(words[index+2:], vars)
+			open = open[:max(len(open)-1, 0)]
+		case len(open) > 0 && index+2 < len(words) && words[index+1].text == "=":
+			call := open[len(open)-1]
+			out[call] = out[call].with(word.text, index+len("n="))
 		default:
 		}
 	}
 
-	return "", false
+	return out
 }
 
-func plainString(words []lexeme, vars map[string]value) (string, bool) {
+// spelt reads the string that starts at an index, where 0 stands for none.
+func (p *parsed) spelt(words []lexeme, start int, vars map[string]value) spelt {
+	if start == 0 {
+		return spelt{name: "", read: false}
+	}
+
 	expr := &expression{
 		vars:       vars,
 		words:      words,
-		at:         0,
+		at:         start,
 		positional: 0,
 		failed:     false,
 		opaque:     false,
+		depth:      0,
+		spent:      &p.spent,
 	}
 	got := expr.read(0)
 	ended := expr.peek() == "," || expr.peek() == ")"
 
-	return got.str, ended && !expr.failed && !expr.opaque && got.kind == kindString
+	return spelt{
+		name: got.str,
+		read: ended && !expr.failed && !expr.opaque && got.kind == kindString,
+	}
 }
 
 // standsIn tells an output that has the name of a file in the archive.

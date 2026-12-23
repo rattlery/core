@@ -168,13 +168,25 @@ func encode(claims *Claims) ([]byte, error) {
 		return nil, fmt.Errorf("%w: more than %d properties", ErrBad, MaxProperties)
 	}
 
+	large := fmt.Errorf("%w: over %d bytes", ErrBad, MaxBytes)
+
+	// Encoding never makes a text shorter, and many properties can share one long name.
+	least := 0
+	for idx := range claims.Properties {
+		least += len(claims.Properties[idx].Says)
+	}
+
+	if least > MaxBytes {
+		return nil, large
+	}
+
 	out, err := json.Marshal(claims)
 	if err != nil {
 		return nil, fmt.Errorf("encode claims: %w", err)
 	}
 
 	if len(out) > MaxBytes {
-		return nil, fmt.Errorf("%w: over %d bytes", ErrBad, MaxBytes)
+		return nil, large
 	}
 
 	return out, nil

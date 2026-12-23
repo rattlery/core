@@ -89,7 +89,7 @@ func AllProved(props []Property) bool
 
 ## Unpack
 
-`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. After extraction it removes every entry of the root named, in any ASCII case, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ending in `.bazelrc`, since only the checker writes these and an ordinary Bazel project has its own. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. After extraction it removes every file of the root named, in any ASCII case, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ending in `.bazelrc`, since only the checker writes these and an ordinary Bazel project has its own. A folder with such a name stays, since Bazel does not read it. A folder named `.bazelrc`, or whose name starts with `MODULE.bazel`, is removed too, since the checker writes a file there. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
 
 ## Invocation
 
@@ -158,7 +158,51 @@ An output is read without what precedes its `:`, and no `name`, `out` or `outs` 
 
 No target may make a file that ends in `.rt`, `.rs` or `.antt`, or sits under `src/`, `specs/`, `lemmas/` or `proofs/`. Anything else, such as a macro, another function or a string that does not end, leaves every library of that file unclaimed, since what the file declares cannot be told.
 
-`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items (a `cfg_attr` under a `feature` is never applied, since no library may set one), `#[path]` modules or macro arguments. Comments in a lemma file are not read either, and neither is a lemma file in a `ForTests` module, which the build of a library leaves out. Anything else is not declared, so a claim about it is not proved.
+`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from `lib.rt` or `lib.rs`, without comments, `#[cfg]` items (a `cfg_attr` under a `feature` is never applied, since no library may set one), `#[path]` modules or macro arguments. A `#![cfg]` leaves out the module it is in, or the file. A lemma file in a `ForTests` module is not read, since the build of a library leaves it out. Anything else is not declared, so a claim about it is not proved.
+
+Source is split into the tokens that Rattle's own lexers give:
+
+- In Rust, comments nest, and strings, raw strings, byte strings, characters and lifetimes are told apart. The brackets of a macro or an attribute match whatever their kind, and a function body ends by its braces.
+- A clause, a `ghost` block, the arguments of `prove!` and a lemma file hold AnTT and are read by its rules. In an attribute they count only where Rust and AnTT end them at one place, and what is in an attribute declares nothing.
+- In AnTT, `--` starts a comment only where a word cannot go on, and `{- -}` nests. A brace in a comment, a string, a byte literal or a name in `« »` closes nothing.
+- The statement of a clause is the whole clause as written, comments included.
+- The statement of a lemma leaves its comments out, and its lines are joined by a space. It goes on over lines further to the right, and over a line that starts with a closing bracket.
+- The parameters of a lemma file's `module` line, or of its `mod <name> (..) where` line, stand on a line of their own before every statement of the file. It may go on over several lines.
+- Such a line is left out when it only has levels, or when what it holds stands further to the right below it.
+- The name of a lemma goes on to the next space, bracket or one of `. ; , @ "`, so `a:b` is one name. A `pub` line is claimed only when a colon that stands alone follows on it.
+- Every `requires { .. }`, `requires* { .. }` and `ghost <name>: { .. }` of a function stands before each of its `ensures`, in the order of the source, wherever it was written. `ensures*` is not claimed.
+- A statement of more than 2000 bytes is cut, and its `scope` says `the statement is longer and is cut here`.
+- A function of a trait, with a body or without, has the `scope` `for every implementation of the trait`. One without a body in an `extern` block is `assumed`, with the `scope` `assumed of foreign code`.
+
+The bound of a level, `where l >= m + 1`, takes names, numbers, sums, `max(..)` and blocks. A name in it, or after `logic`, starts no clause whatever its spelling. The reading of a file stops at any other bound.
+
+A word such as `spec` can be a name or start a clause. Where the braces after it end at one place under both readings, the reading does not matter. Where they do not, nothing in the function around them is claimed. The reading of a file stops at brackets nested more than 1000 deep and at text that does not end. What stands before keeps its claims. Each is a warning and never a refusal.
+
+The `says` of `#[total]` and `#[never_panics]` names what the function requires, as in `Never panics and always ends, when b ≢ 0`. Several are joined by `and`, and a `ghost` value reads `n: ℕ`. Where that passes 200 bytes it ends with `when all that it requires holds`. The `statement` holds the mark and, below it, each of these clauses as written.
+
+`#![total]` and `#![never_panics]` are claimed only from the root file, outside every inline module. Their `scope` starts with `except` and says what the mark does not hold for, with the number of each, in this order. The word `functions` is left out where the part before has it.
+
+- for `#![total]`: `functions marked partial`, `types marked partial` and `functions with total_if or panics_only_if`
+- for `#![never_panics]`: `functions with panics_only_if`
+- `functions with a separate spec`: a `spec` replaces the mark, unless it is `λ run. limited_to (..) this-clauses run`, which only adds a limit
+- `functions that macros write`, when a macro holds one of those words
+- `code that is not read`, when the source alone cannot show all of the library
+
+Code is not read when a module is under a `cfg` or a `path`, or `partial` stands in a `cfg_attr`. The same holds when a macro contains `mod`, or when an item comes from a macro or a derive that the library does not define. The derives and macros of the standard library are known and do not count.
+
+Test functions and `#[cfg(test)]` items do not count. Without any of these the mark has no such `scope`.
+
+Where functions have a `requires` or a `ghost` value, the mark holds only under it. The `scope` then goes on with `only under what they require for 2 functions`, or names `functions that macros write`.
+
+A mark on a generic function takes the same of the methods of its type bounds as given. Its `scope` says `only where the methods of type bounds do the same`. The bound can stand in the function's generics, in its `where`, in an argument as `impl`, or on the `impl` or `trait` around the function. Bounds on lifetimes and constants do not count, and neither do lifetimes, `Sized`, `Send`, `Sync` and `Unpin` as bounds. A marked body that a trait gives has `only where the methods of the trait and its supertraits do the same`.
+
+The crate's mark has the first of these when it covers a generic function with such a bound or a body that a trait gives. It also has it for a derive on a type with type parameters, and for a macro that may write a type bound.
+
+Of an `async fn`, `#[total]` and `#![total]` prove only that each poll ends. Their `scope` then says `an async fn ends each poll, but may never be ready`.
+
+Every claim of an `asm fn` names its processor in the `scope`, as in `only on x86-64-v3 processors`. A name that is not made of up to 64 letters, digits and `_`, `.`, `+` or `-` reads `only on the processor that it names`.
+
+Each part of a `scope` from another rule follows after a semicolon and a space.
 
 A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files. Such a name is at most 200 bytes, and a longer one is refused.
 
@@ -170,7 +214,7 @@ Claims read from a source that no build has proved give every property, memory s
 
 ### Several libraries
 
-`claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives.
+`claims.Package(root)` plans every `rattle_library` of the workspace, each as `Locate` does, and joins their properties in the order of the library names. Libraries in a folder below the root that has its own `MODULE.bazel` are never claimed, and those under a folder named `example`, `examples`, `test`, `tests`, `testdata`, `research`, `notes` or `bench` only when there is no other. Each of these that sets `proved = False` gets a warning. One that a claimed library depends on is still checked and proved as a dependency. `Locate` looks among the same libraries. A name that two of them share gets the module before it, so each memory safety claim reads `<library>::memory safe, no undefined behaviour`. With one library the claims are the same as `Bazel(root)` gives.
 
 The shallowest library of a name is claimed. A BUILD file may declare a library under a name that cannot be read. Every library in the folders below it is then left unclaimed, with one warning. At the root that is every other library. Libraries in other folders keep their claims, since two folders may hold the same name and each target is proved at its own label.
 
@@ -183,9 +227,9 @@ A name is read from a string, from strings joined with `+`, and in a plain call 
 
 An `alias` nearer to the root than a library, with its name and another `actual`, leaves it unclaimed too. BUILD files in the sample folders block nothing outside them.
 
-A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
+A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. It also names each source file that could not be read to its end, with the line. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
 
-A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
+A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, after a `scope` it already has and a semicolon and a space, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
 
 #### Dependencies on other packages
 

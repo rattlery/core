@@ -18,11 +18,12 @@ import (
 )
 
 const (
-	greeting   = "hello"
-	buildFile  = "MODULE.bazel"
-	aFile      = "a.txt"
-	admitted   = "admitted"
-	holeStatus = "hole"
+	greeting     = "hello"
+	buildFile    = "MODULE.bazel"
+	aFile        = "a.txt"
+	oldWorkspace = "WORKSPACE.bazel"
+	admitted     = "admitted"
+	holeStatus   = "hole"
 )
 
 func vectors(tb testing.TB) [][2]string {
@@ -208,7 +209,7 @@ func TestUnpackDropsBuildFiles(t *testing.T) {
 	source := t.TempDir()
 
 	for _, name := range []string{
-		buildFile, "MODULE.bazel.lock", "WORKSPACE", "WORKSPACE.bazel", "REPO.bazel", "x.bazelrc",
+		buildFile, "MODULE.bazel.lock", "WORKSPACE", oldWorkspace, "REPO.bazel", "x.bazelrc",
 		".bazelrc", "BUILD.bazel", "sub/MODULE.bazel",
 	} {
 		path := filepath.Join(source, filepath.FromSlash(name))
@@ -244,6 +245,35 @@ func TestUnpackDropsBuildFiles(t *testing.T) {
 	_, err = os.Stat(filepath.Join(dir, "sub", buildFile))
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestUnpackKeepsFoldersWithTheNameOfABuildFile(t *testing.T) {
+	t.Parallel()
+
+	data := packageTar(t, map[string]string{
+		"workspace/BUILD.bazel": "x",
+		"Repo.bazel/a":          "x",
+		"my.bazelrc/a":          "x",
+		oldWorkspace:            "x",
+		"module.bazel/a":        "x",
+		".bazelrc/a":            "x",
+	})
+	dir := filepath.Join(t.TempDir(), "pkg")
+
+	err := recheck.Unpack(data, manifest.Hash(data), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, kept := range map[string]bool{
+		"workspace/BUILD.bazel": true, "Repo.bazel/a": true, "my.bazelrc/a": true, oldWorkspace: false,
+		"module.bazel": false, ".bazelrc": false,
+	} {
+		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name)))
+		if (err == nil) != kept {
+			t.Errorf("%s: got %v, want it kept %v", name, err, kept)
+		}
 	}
 }
 

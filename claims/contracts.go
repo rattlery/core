@@ -1,77 +1,104 @@
 package claims
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
 	maxName      = 200
+	maxSays      = 200
 	maxStatement = 2000
 	rootModule   = "lib"
 	mainModule   = "main"
 	kindRequires = "requires"
 	kindEnsures  = "ensures"
 	ellipsis     = "..."
+	cutShort     = "the statement is longer and is cut here"
+	unfit        = ", when all that it requires holds"
+
+	givenBounds = "only where the methods of type bounds do the same"
+	givenTrait  = "only where the methods of the trait and its supertraits do the same"
+	onlyPolls   = "an async fn ends each poll, but may never be ready"
 )
 
 var (
-	funcName   = regexp.MustCompile(`\bfn\s+([A-Za-z_][A-Za-z0-9_]*)`)
-	crateMark  = regexp.MustCompile(`#!\[(total|never_panics)\]`)
-	fnMark     = regexp.MustCompile(`#\[(total|never_panics)\]`)
-	lemmaStart = regexp.MustCompile(`^pub\s+(?:abbrev\s+)?([^\s:{]+)\s*(?:\{[^}]*\}\s*)?:\s*(.*)$`)
-	clauseHead = regexp.MustCompile(
-		`\b(requires|ensures|total_if|panics_only_if|canceled|always|spec|ghost)\b((?:\s+\w+)*)\s*:?\s*$`,
+	lemmaStart = regexp.MustCompile(
+		`^pub\s+(?:abbrev\s+)?((?:«[^»]*»|[^\s\p{Z}(){}⦃⦄;,@"«»])+)` +
+			`(?:\s+|\s*\{[^{}]*\}\s*):((?:[\s(){}⦃⦄.;,@"«].*)?)$`,
 	)
+	moduleLine = regexp.MustCompile(`^\s*(?:module|(?:pub\s+)?mod)(?:[\s({\[]|⦃|$)`)
+	processor  = regexp.MustCompile(`^"([\w.+-]{1,64})"`)
+	anttPart   = regexp.MustCompile(`[(){}⦃⦄]|[^\s(){}⦃⦄.;,@"«»]+`)
+	gap        = regexp.MustCompile(`[ \t]*\x00[ \t\x00]*`)
 )
 
 type clause struct {
 	kind string
 	name string
 	body string
+	star bool
 }
 
 type function struct {
-	name    string
-	marks   []string
-	clauses []clause
+	name   string
+	within string
+	// processor is the literal that an asm fn names, with its quotes.
+	processor string
+	marks     []string
+	clauses   []clause
+	at        int
+	body      bool
+
+	partial  bool
+	test     bool
+	mayRun   bool
+	mayPanic bool
+	spec     bool
+	async    bool
+	// bounded says that a type bound around or in its head may bring methods.
+	bounded bool
 }
 
 type origin struct {
 	module string
 	status string
-	marks  string
 	scope  string
 }
 
 func SourceProperties(dir, crate string, assumed, unproved []string) []Property {
-	return qualify(sourced(dir, &target{
+	found := sourced(dir, &target{
 		library:  crate,
 		tests:    nil,
 		unproved: unproved,
 		open:     unproved,
 		axioms:   assumed,
 		proved:   true,
-	}))
+	})
+
+	return qualify(found.props, found.modules)
 }
 
-func sourced(dir string, pkg *target) ([]Property, moduleNames) {
+func sourced(dir string, pkg *target) *collection {
 	scope := ""
 
 	if len(pkg.axioms) > 0 {
 		scope = "assumes " + strings.Join(pkg.axioms, ", ")
 	}
 
-	into := &collection{seen: map[Property]bool{}, props: nil, modules: nil}
+	into := &collection{seen: map[Property]bool{}, props: nil, modules: nil, warnings: nil}
 	fromCode(dir, scope, pkg, into)
 	fromLemmas(dir, scope, pkg.library, into)
 
-	return into.props, into.modules
+	return into
 }
 
 // collection holds distinct properties, one past the cap at most, so that encoding refuses them.
@@ -79,6 +106,8 @@ type collection struct {
 	seen    map[Property]bool
 	props   []Property
 	modules moduleNames
+	// warnings say where a source could not be read to its end.
+	warnings []string
 }
 
 func (c *collection) full() bool {
@@ -86,6 +115,12 @@ func (c *collection) full() bool {
 }
 
 func (c *collection) add(prop *Property, module string) {
+	for _, text := range []*string{
+		&prop.Name, &prop.Says, &prop.Covers, &prop.Statement, &prop.Scope,
+	} {
+		*text = strings.ToValidUTF8(*text, string(utf8.RuneError))
+	}
+
 	if c.full() || c.seen[*prop] {
 		return
 	}
@@ -95,42 +130,67 @@ func (c *collection) add(prop *Property, module string) {
 }
 
 func fromCode(dir, scope string, pkg *target, into *collection) {
-	sources := reachable(dir)
+	sources, unread := reachable(dir)
 	open := leftOut(sources, pkg.unproved)
 
+	var left spared
+
+	left.unread = unread || callsUnread(sources)
+
+	for _, one := range sources {
+		left.add(&one.spared)
+	}
+
 	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
-		text, compiles := sources[rel]
-		if !compiles || into.full() {
+		one, compiles := sources[rel]
+		if !compiles {
 			continue
 		}
 
-		raw, err := os.ReadFile( //nolint:gosec // the package folder
-			filepath.Join(dir, "src", filepath.FromSlash(rel)),
-		)
-		if err != nil {
-			continue
+		if one.why != "" {
+			into.warnings = append(into.warnings, fmt.Sprintf(
+				"%.100q line %d: %s", "src/"+rel, one.line, one.why,
+			))
 		}
 
 		from := origin{
-			module: modulePath(
-				pkg.library,
-				rel,
-			),
+			module: modulePath(pkg.library, rel),
 			status: statusProved,
-			marks:  statusProved,
 			scope:  scope,
 		}
-		if len(pkg.open) > 0 || open[rel] {
-			from.marks = statusAssumed
-		}
-
 		if open[rel] {
 			from.status = statusAssumed
 		}
 
-		fileProperties(text, string(raw), from, into)
+		if strings.TrimSuffix(rel, path.Ext(rel)) == rootModule {
+			root := from
+			if len(pkg.open) > 0 {
+				root.status = statusAssumed
+			}
+
+			crateMarks(one.marks, root, &left, into)
+		}
+
+		for _, item := range one.functions {
+			functionProperties(item, from, into)
+		}
 	}
 }
+
+// crateMarks claims the marks of the crate, which only its root can carry.
+func crateMarks(marks []string, from origin, left *spared, into *collection) {
+	whole := from.scope
+
+	for _, mark := range marks {
+		if claimedMark(mark) {
+			from.scope = also(left.except(mark), left.under(mark), left.given(mark), whole)
+			prop := markProperty("crate", mark, from)
+			into.add(&prop, from.module)
+		}
+	}
+}
+
+func claimedMark(mark string) bool { return mark == markTotal || mark == markPanics }
 
 func fromLemmas(dir, scope, crate string, into *collection) {
 	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
@@ -151,13 +211,13 @@ func fromLemmas(dir, scope, crate string, into *collection) {
 		for _, lemma := range lemmas(string(raw)) {
 			lemma.Covers = clip(module+"::"+lemma.Name, maxName)
 			lemma.Status = statusProved
-			lemma.Scope = scope
+			lemma.Scope = also(lemma.Scope, scope)
 			into.add(&lemma, module)
 		}
 	}
 }
 
-func moduleTree(sources map[string]string) modules {
+func moduleTree(sources map[string]*source) modules {
 	below := make(map[string][]string, len(sources))
 	files := map[string]bool{"": true}
 
@@ -184,7 +244,7 @@ type modules struct {
 }
 
 // Rattle names a module by its path with "-" between the parts.
-func leftOut(sources map[string]string, unproved []string) map[string]bool {
+func leftOut(sources map[string]*source, unproved []string) map[string]bool {
 	tree := moduleTree(sources)
 	whole, inline := map[string]bool{}, map[string]bool{}
 
@@ -277,24 +337,10 @@ func number(props []Property) {
 	}
 }
 
-func fileProperties(text, raw string, from origin, into *collection) {
-	whole := from
-	whole.status = from.marks
-
-	for _, mark := range crateMark.FindAllStringSubmatch(text, -1) {
-		prop := markProperty("crate", mark[1], whole)
-		into.add(&prop, from.module)
-	}
-
-	for _, found := range functions(text, raw) {
-		functionProperties(found, from, into)
-	}
-}
-
 func markProperty(name, mark string, from origin) Property {
 	says := "Never panics"
-	if mark == "total" {
-		says = "Never panics and always ends"
+	if mark == markTotal {
+		says += " and always ends"
 	}
 
 	return Property{
@@ -307,30 +353,143 @@ func markProperty(name, mark string, from origin) Property {
 	}
 }
 
-func functionProperties(item function, from origin, into *collection) {
-	covers := clip(from.module+"::"+item.name, maxName)
-
-	for _, mark := range item.marks {
-		prop := markProperty(item.name, mark, from)
-		prop.Covers = covers
-		into.add(&prop, from.module)
+// of tells what a function of a trait rests on, whether each implementation gives its body or not,
+// and that nothing is proved of foreign code.
+func (o origin) of(item *function) origin {
+	switch {
+	case item.within == wordTrait:
+		o.scope = also("for every implementation of the trait", o.scope)
+	case item.within == wordExtern && !item.body:
+		o.status, o.scope = statusAssumed, also("assumed of foreign code", o.scope)
+	default:
 	}
 
-	var requires []string
+	return o
+}
 
-	var ensures []clause
+// marked adds what a mark of the function takes as given.
+func (o origin) marked(item *function, mark string) origin {
+	trait, bounds, polls := "", "", ""
+
+	if item.within == wordTrait && item.body {
+		trait = givenTrait
+	}
+
+	if item.bounded {
+		bounds = givenBounds
+	}
+
+	if item.async && mark == markTotal {
+		polls = onlyPolls
+	}
+
+	o.scope = also(trait, bounds, polls, o.scope)
+
+	return o
+}
+
+// on names the processor that an asm fn is proved for.
+func (o origin) on(item *function) origin {
+	if item.processor == "" {
+		return o
+	}
+
+	name := "the processor that it names"
+	if found := processor.FindStringSubmatch(item.processor); found != nil {
+		name = found[1] + " processors"
+	}
+
+	o.scope = also("only on "+name, o.scope)
+
+	return o
+}
+
+// contract gives what each ensures of a function rests on, and the ensures.
+func contract(item *function) (string, []clause) {
+	var (
+		premises []string
+		ensures  []clause
+	)
 
 	for _, one := range item.clauses {
-		if one.kind == kindRequires {
-			requires = append(requires, kindRequires+" { "+one.body+" }")
-		} else {
+		star := ""
+		if one.star {
+			star = "*"
+		}
+
+		switch {
+		case one.kind == kindRequires:
+			premises = append(premises, kindRequires+star+" { "+dedent(one.body)+" }\n")
+		case one.kind == wordGhost:
+			premises = append(premises, wordGhost+" "+one.name+": { "+dedent(one.body)+" }\n")
+		case one.kind == kindEnsures && !one.star:
 			ensures = append(ensures, one)
+		default:
 		}
 	}
 
-	before := strings.Join(append(requires, ""), "\n")
+	before := strings.Join(premises, "")
+
 	// clip reads no further, and every ensures repeats this.
-	before = before[:min(len(before), maxStatement+1)]
+	return before[:min(len(before), maxStatement+1)], ensures
+}
+
+func premise(one clause) bool { return one.kind == kindRequires || one.kind == wordGhost }
+
+// premised adds to what a mark says the premises of its function, or that it has some.
+func premised(says string, item *function) string {
+	var parts []string
+
+	for _, one := range item.clauses {
+		if !premise(one) {
+			continue
+		}
+
+		if len(one.body) > maxStatement {
+			return says + unfit
+		}
+
+		_, plain := readAntt(one.body)
+		text := strings.Join(strings.Fields(gap.ReplaceAllString(plain, " ")), " ")
+
+		if one.kind == wordGhost {
+			text = one.name + ": " + text
+		}
+
+		parts = append(parts, text)
+	}
+
+	if len(parts) == 0 {
+		return says
+	}
+
+	full := says + ", when " + strings.Join(parts, " and ")
+	if len(full) > maxSays {
+		return says + unfit
+	}
+
+	return full
+}
+
+func functionProperties(item *function, from origin, into *collection) {
+	from = from.on(item)
+	covers := clip(from.module+"::"+item.name, maxName)
+
+	before, ensures := contract(item)
+
+	for _, mark := range item.marks {
+		if !claimedMark(mark) {
+			continue
+		}
+
+		prop := markProperty(item.name, mark, from.marked(item, mark).of(item))
+		prop.Covers = covers
+		prop.Says = premised(prop.Says, item)
+		prop.state(strings.TrimSpace(prop.Statement + "\n" + before))
+		into.add(&prop, from.module)
+	}
+
+	from = from.of(item)
 	says := "Whenever " + item.name + " returns, this holds of its result"
 
 	for idx, one := range ensures {
@@ -338,7 +497,7 @@ func functionProperties(item function, from origin, into *collection) {
 			return
 		}
 
-		name := item.name
+		name := item.name[:min(len(item.name), maxName+1)]
 
 		if one.name != "" {
 			name += "." + one.name
@@ -346,15 +505,26 @@ func functionProperties(item function, from origin, into *collection) {
 			name += "." + strconv.Itoa(idx+1)
 		}
 
-		into.add(&Property{
+		prop := Property{
 			Name:      clip(name, maxName),
 			Status:    from.status,
 			Says:      says,
 			Scope:     from.scope,
 			Covers:    covers,
-			Statement: clip(before+kindEnsures+" { "+one.body+" }", maxStatement),
-		}, from.module)
+			Statement: "",
+		}
+		prop.state(before + kindEnsures + " { " + dedent(one.body) + " }")
+		into.add(&prop, from.module)
 	}
+}
+
+// state gives a property its statement, and says so where that does not fit.
+func (p *Property) state(text string) {
+	if len(text) > maxStatement {
+		p.Scope = also(cutShort, p.Scope)
+	}
+
+	p.Statement = clip(text, maxStatement)
 }
 
 func clip(text string, limit int) string {
@@ -384,12 +554,12 @@ func modulePath(crate, rel string) string {
 func listFiles(root string, exts ...string) []string {
 	files := []string{}
 
-	walkErr := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !slices.Contains(exts, filepath.Ext(path)) {
+	walkErr := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !slices.Contains(exts, filepath.Ext(file)) {
 			return nil //nolint:nilerr // a missing folder has no files
 		}
 
-		rel, relErr := filepath.Rel(root, path)
+		rel, relErr := filepath.Rel(root, file)
 		if relErr == nil {
 			files = append(files, filepath.ToSlash(rel))
 		}
@@ -403,91 +573,6 @@ func listFiles(root string, exts ...string) []string {
 	slices.Sort(files)
 
 	return files
-}
-
-func functions(text, raw string) []function {
-	found := []function{}
-
-	for _, loc := range funcName.FindAllStringSubmatchIndex(text, -1) {
-		item := function{
-			name:    text[loc[2]:loc[3]],
-			marks:   marksBefore(text[:loc[0]]),
-			clauses: scanClauses(text, raw, loc[1]),
-		}
-
-		if len(item.marks) > 0 || len(item.clauses) > 0 {
-			found = append(found, item)
-		}
-	}
-
-	return found
-}
-
-func marksBefore(head string) []string {
-	if cut := strings.LastIndexAny(head, "};"); cut >= 0 {
-		head = head[cut+1:]
-	}
-
-	found := fnMark.FindAllStringSubmatch(head, -1)
-	marks := make([]string, 0, len(found))
-
-	for _, mark := range found {
-		marks = append(marks, mark[1])
-	}
-
-	return marks
-}
-
-func scanClauses(text, raw string, from int) []clause {
-	clauses := []clause{}
-
-	for pos := from; pos < len(text); {
-		next := strings.IndexAny(text[pos:], "{;")
-		if next < 0 || text[pos+next] == ';' {
-			return clauses
-		}
-
-		head := clauseHead.FindStringSubmatch(text[pos : pos+next])
-		if head == nil {
-			return clauses
-		}
-
-		end := closingBrace(text, pos+next+1)
-		if end < 0 {
-			return clauses
-		}
-
-		if head[1] == kindRequires || head[1] == kindEnsures {
-			clauses = append(clauses, clause{
-				kind: head[1],
-				name: strings.Join(strings.Fields(head[2]), " "),
-				body: dedent(raw[pos+next+1 : end]),
-			})
-		}
-
-		pos = end + 1
-	}
-
-	return clauses
-}
-
-func closingBrace(text string, start int) int {
-	depth := 1
-
-	for idx := start; idx < len(text); idx++ {
-		switch text[idx] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return idx
-			}
-		default:
-		}
-	}
-
-	return -1
 }
 
 func dedent(body string) string {
@@ -519,51 +604,139 @@ func dedent(body string) string {
 }
 
 // grow stops once clip would cut, so that joining stays linear.
-func grow(statement, line string) string {
-	if len(statement) > maxStatement {
-		return statement
+func grow(statement *string, line string) {
+	if len(*statement) <= maxStatement {
+		*statement += " " + line
 	}
-
-	return statement + " " + strings.TrimSpace(line)
 }
 
+// lemmaReader keeps what the next line may go on with.
+type lemmaReader struct {
+	open       *string
+	module     string
+	props      []Property
+	statements []string
+	heading    moduleHead
+}
+
+// moduleHead is a module line that may stand over the file, or over a block below it.
+type moduleHead struct {
+	text   string
+	indent int
+	depth  int
+	open   bool
+	ended  bool
+}
+
+// lemmas reads what stands at the start of a line. A declaration goes on until the next such line,
+// over blank lines and comments, and stands below the parameters of its module.
 func lemmas(text string) []Property {
-	props := []Property{}
+	read := lemmaReader{
+		open: nil, module: "", props: []Property{}, statements: nil,
+		heading: moduleHead{text: "", indent: 0, depth: 0, open: false, ended: false},
+	}
+	code, plain := readAntt(text)
+	start := 0
 
-	open := false
+	for line := range strings.Lines(code) {
+		seen := strings.TrimRight(line, "\r\n")
+		read.line(seen, plain[start:start+len(seen)])
+		start += len(line)
+	}
 
-	seen := slices.Collect(strings.Lines(mask(text, "{-", "-}", "--", false)))
+	// A module that has only levels says no more than a lemma that has them.
+	before := ""
+	if strings.ContainsAny(read.module, ":[") {
+		before = strings.TrimSpace(read.module) + "\n"
+		before = before[:min(len(before), maxStatement+1)]
+	}
 
-	for idx, line := range slices.Collect(strings.Lines(text)) {
-		line = strings.TrimRight(line, "\r\n")
+	for idx := range read.props {
+		read.props[idx].state(before + read.statements[idx])
+	}
 
-		var match []string
-		if lemmaStart.MatchString(strings.TrimRight(seen[idx], "\r\n")) {
-			match = lemmaStart.FindStringSubmatch(line)
-		}
+	return read.props
+}
 
-		switch {
-		case match != nil:
-			props = append(props, Property{
-				Name:      clip(match[1], maxName),
-				Status:    "",
-				Says:      "A lemma the build proved",
-				Scope:     "",
-				Covers:    "",
-				Statement: strings.TrimSpace(match[2]),
-			})
-			open = true
-		case open && strings.TrimSpace(line) != "" && (line[0] == ' ' || line[0] == '\t'):
-			last := &props[len(props)-1]
-			last.Statement = grow(last.Statement, line)
+// line takes the code of a line, and the same with its strings and with zeros for its comments.
+func (l *lemmaReader) line(code, plain string) {
+	if l.headed(code, plain) {
+		return
+	}
+
+	switch loc := lemmaStart.FindStringSubmatchIndex(code); {
+	case loc != nil:
+		l.props = append(l.props, Property{
+			Name:   clip(plain[loc[2]:loc[3]], maxName),
+			Status: "", Says: "A lemma the build proved", Scope: "", Covers: "", Statement: "",
+		})
+		l.statements = append(l.statements, tidy(plain[loc[4]:]))
+		l.open = &l.statements[len(l.statements)-1]
+	case len(l.props) == 0 && moduleLine.MatchString(code):
+		l.open = nil
+		l.heading = moduleHead{text: "", indent: indentOf(code), depth: 0, open: true, ended: false}
+		l.heading.read(code, plain)
+	case tidy(plain) == "":
+	case !continues(plain):
+		l.open = nil
+	case l.open != nil:
+		grow(l.open, tidy(plain))
+	default:
+	}
+}
+
+// headed goes on with a module line. Text further in below its where is a block of its own, and
+// without one the module is the whole file.
+func (l *lemmaReader) headed(code, plain string) bool {
+	head := &l.heading
+	if !head.open || tidy(plain) == "" {
+		return false
+	}
+
+	deeper := indentOf(code) > head.indent
+
+	if !head.ended && (deeper || head.depth > 0 || continues(plain)) {
+		head.read(code, plain)
+
+		return true
+	}
+
+	head.open = false
+
+	if head.ended && deeper {
+		return true
+	}
+
+	grow(&l.module, head.text)
+
+	return false
+}
+
+func (h *moduleHead) read(code, plain string) {
+	grow(&h.text, tidy(plain))
+
+	for _, loc := range anttPart.FindAllStringIndex(code, -1) {
+		switch word := code[loc[0]:loc[1]]; word {
+		case "(", "{", "⦃":
+			h.depth++
+		case ")", "}", "⦄":
+			h.depth--
 		default:
-			open = false
+			h.ended = h.ended || h.depth <= 0 && word == "where"
 		}
 	}
+}
 
-	for idx := range props {
-		props[idx].Statement = clip(props[idx].Statement, maxStatement)
-	}
+func indentOf(line string) int { return len(line) - len(strings.TrimLeft(line, " \t")) }
 
-	return props
+// tidy gives a line without its comments.
+func tidy(line string) string {
+	return strings.TrimSpace(gap.ReplaceAllString(line, " "))
+}
+
+// continues tells a line that goes on with a declaration: it stands to the right, or starts with
+// what closes a bracket.
+func continues(line string) bool {
+	return strings.ContainsAny(line[:1], " \t\x00)]}") || strings.HasPrefix(line, "⦄") ||
+		strings.HasPrefix(line, "!}")
 }
