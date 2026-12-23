@@ -163,12 +163,12 @@ func TestPackageSaysWhatToChange(t *testing.T) {
 	out := claimed(t, map[string]string{
 		aBuild:  rulesLoad + `rattle_library(name = "a", proved = False)`,
 		aSource: source,
-		bBuild: `load("@rules_cc//cc:cc_library.bzl", "cc_library")` + "\n" +
+		bBuild: `load("@rules_rust//rust:defs.bzl", "rust_library")` + "\n" +
 			rulesLoad + `rattle_library(name = "b")`,
 		bSource: source,
 	})
 	for _, want := range []string{
-		"set proved = True", bBuild, "@rules_cc", "move what needs that to a BUILD file",
+		"set proved = True", bBuild, "@rules_rust", "move what needs that to a BUILD file",
 	} {
 		if !strings.Contains(out.warnings, want) {
 			t.Errorf("%q is not in %s", want, out.warnings)
@@ -207,8 +207,8 @@ func TestPackageClaimsNoLibraryBesideAStandIn(t *testing.T) {
 	const lib = rulesLoad + `rattle_library(name = "b"`
 
 	for why, tree := range map[string]map[string]string{
-		"rules_cc": {
-			bBuild: lib + ")\n" + `load("@rules_cc//cc:cc_library.bzl", "cc_library")`,
+		"rules_rust": {
+			bBuild: lib + ")\n" + `load("@rules_rust//rust:defs.bzl", "rust_library")`,
 		},
 		`"//:src/table.txt"`: {
 			bBuild:            lib + ")\n" + `genrule(name = "g", outs = ["//:src/table.txt"])`,

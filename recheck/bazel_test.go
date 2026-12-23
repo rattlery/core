@@ -19,6 +19,9 @@ func TestBazelRecipe(t *testing.T) {
 	t.Parallel()
 
 	module := "module(name = \"recheck\", version = \"0.0.0\")\n\nbazel_dep(name = \"rattle\")\n" +
+		"bazel_dep(name = \"rules_cc\", version = \"0.2.18\")\n" +
+		"bazel_dep(name = \"rules_python\", version = \"1.7.0\")\n" +
+		"bazel_dep(name = \"rules_shell\", version = \"0.8.0\")\n" +
 		"local_path_override(module_name = \"rattle\", path = \"/opt/rattle\")\n"
 	if got := string(recheck.BazelModule("/opt/rattle")); got != module {
 		t.Fatalf("module %q", got)
