@@ -22,11 +22,36 @@ func declaredDeps(root string) map[string]string {
 		return nil
 	}
 
-	out := make(map[string]string, len(man.Deps))
+	return depModules(man.Deps)
+}
 
-	for _, dep := range man.Deps {
-		owner, name, _ := strings.Cut(dep.Name, "/")
-		out["rtly_"+owner+"_"+name] = dep.Name + " " + dep.Version
+// depModules also gives a dependency with a full name the module name it had before the move,
+// unless another dependency has that name too.
+func depModules(deps []manifest.Dep) map[string]string {
+	out := make(map[string]string, len(deps))
+	older := map[string][]string{}
+
+	for _, dep := range deps {
+		owner, name, err := manifest.ParseName(dep.Name)
+		if err != nil {
+			continue
+		}
+
+		what := dep.Name + " " + dep.Version
+		out[manifest.ModuleName(owner, name)] = what
+
+		account := manifest.Account(owner)
+		if manifest.HasHost(owner) && !strings.Contains(account, "/") {
+			short := manifest.ModuleName(account, name)
+			older[short] = append(older[short], what)
+		}
+	}
+
+	for module, found := range older {
+		_, taken := out[module]
+		if len(found) == 1 && !taken {
+			out[module] = found[0]
+		}
 	}
 
 	return out

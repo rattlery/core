@@ -20,10 +20,15 @@ const (
 	filegroupRule  = "filegroup"
 )
 
+// IsToolchain reports whether name is ToolchainPackage, with or without its host.
+func IsToolchain(name string) bool {
+	return name == ToolchainPackage || name == "github.com/"+ToolchainPackage
+}
+
 // Published plans the files of the package under root. name is the one the hub holds the package
 // under, which only its owner can publish to, since it decides which rules apply.
 func Published(name, root string) (Bundle, error) {
-	if name == ToolchainPackage {
+	if IsToolchain(name) {
 		return Standard(filepath.Join(root, filepath.FromSlash(ToolchainTree)))
 	}
 
