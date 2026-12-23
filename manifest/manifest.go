@@ -66,6 +66,7 @@ const (
 	roleSource = "source"
 	digits     = "0123456789"
 	alphaNum   = digits + "abcdefghijklmnopqrstuvwxyz"
+	upper      = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 )
 
 type Dep struct{ Name, Version, Manifest string }
@@ -266,7 +267,12 @@ func ValidVersion(text string) bool {
 		return false
 	}
 
-	core, pre, hasPre := strings.Cut(text, "-")
+	release, build, hasBuild := strings.Cut(text, "+")
+	core, pre, hasPre := strings.Cut(release, "-")
+
+	if hasBuild && !buildOK(build) {
+		return false
+	}
 
 	nums := strings.Split(core, ".")
 	if len(nums) != versionParts {
@@ -284,11 +290,21 @@ func ValidVersion(text string) bool {
 
 func preOK(pre string) bool {
 	for part := range strings.SplitSeq(pre, ".") {
-		if part == "" || strings.Trim(part, alphaNum) != "" {
+		if part == "" || strings.Trim(part, alphaNum+"-") != "" {
 			return false
 		}
 
 		if strings.Trim(part, digits) == "" && !numberOK(part) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func buildOK(build string) bool {
+	for part := range strings.SplitSeq(build, ".") {
+		if part == "" || strings.Trim(part, alphaNum+upper+"-") != "" {
 			return false
 		}
 	}

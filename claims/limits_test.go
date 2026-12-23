@@ -10,7 +10,7 @@ import (
 	"github.com/rattlery/core/claims"
 )
 
-func convertNames(names []string) ([]byte, error) {
+func convertNames(names []string) error {
 	decls := make([]string, 0, len(names))
 	for _, name := range names {
 		decls = append(decls, `{"name":"`+name+`","status":"admitted"}`)
@@ -18,12 +18,12 @@ func convertNames(names []string) ([]byte, error) {
 
 	report := `{"antt":"1","declarations":[` + strings.Join(decls, ",") + `]}`
 
-	out, err := claims.Convert([]byte(report), "sha256:ab")
+	_, err := claims.Convert([]byte(report), "sha256:ab")
 	if err != nil {
-		return nil, fmt.Errorf("convert: %w", err)
+		return fmt.Errorf("convert: %w", err)
 	}
 
-	return out, nil
+	return nil
 }
 
 func TestConvertLimitsProperties(t *testing.T) {
@@ -34,12 +34,12 @@ func TestConvertLimitsProperties(t *testing.T) {
 		names = append(names, strconv.Itoa(i))
 	}
 
-	_, err := convertNames(names[:claims.MaxProperties])
+	err := convertNames(names[:claims.MaxProperties])
 	if err != nil {
 		t.Errorf("at the limit: %v", err)
 	}
 
-	_, err = convertNames(names)
+	err = convertNames(names)
 	if !errors.Is(err, claims.ErrBad) {
 		t.Errorf("over the limit: %v", err)
 	}
@@ -97,19 +97,23 @@ func TestSourcePropertiesLongLemma(t *testing.T) {
 func TestConvertLimitsBytes(t *testing.T) {
 	t.Parallel()
 
-	small, err := convertNames([]string{"a"})
+	convert := func(hash string) ([]byte, error) {
+		return claims.Convert([]byte(`{"antt":"1"}`), hash)
+	}
+
+	small, err := convert("a")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	longest := claims.MaxBytes - len(small) + 1
 
-	out, err := convertNames([]string{strings.Repeat("a", longest)})
+	out, err := convert(strings.Repeat("a", longest))
 	if err != nil || len(out) != claims.MaxBytes {
 		t.Errorf("at the limit: %d bytes, %v", len(out), err)
 	}
 
-	_, err = convertNames([]string{strings.Repeat("a", longest+1)})
+	_, err = convert(strings.Repeat("a", longest+1))
 	if !errors.Is(err, claims.ErrBad) {
 		t.Errorf("over the limit: %v", err)
 	}

@@ -206,12 +206,10 @@ unknown-tier	UNKNOWN_FIELD	-	a field format 1 does not have
 unknown-two	UNKNOWN_FIELD	-	two unknown fields, one code
 version-65-bytes	VERSION	-	see version.tsv
 version-and-cache-key	VERSION	CACHE_KEY	the derived key is checked last
-version-build	VERSION	-	see version.tsv
 version-empty	VERSION	-	see version.tsv
 version-empty-part	VERSION	-	see version.tsv
 version-empty-prerelease	VERSION	-	see version.tsv
 version-four-parts	VERSION	-	see version.tsv
-version-hyphen-in-part	VERSION	-	see version.tsv
 version-leading-zero	VERSION	-	see version.tsv
 version-leading-zero-patch	VERSION	-	see version.tsv
 version-letters	VERSION	-	see version.tsv

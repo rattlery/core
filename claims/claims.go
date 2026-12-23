@@ -2,6 +2,8 @@
 package claims
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 const (
 	statusProved  = "proved"
 	statusAssumed = "assumed"
+	nameHashBytes = 8
 )
 
 const (
@@ -96,7 +99,7 @@ func Convert(raw []byte, compilerHash string) ([]byte, error) {
 		claims.Properties = append(
 			claims.Properties,
 			Property{
-				Name:      decl.Name,
+				Name:      Name(decl.Name),
 				Status:    status,
 				Says:      "",
 				Scope:     "",
@@ -112,11 +115,23 @@ func Convert(raw []byte, compilerHash string) ([]byte, error) {
 
 	for _, mod := range rep.Modules {
 		if mod.Verdict != "accepted" {
-			claims.UnprovedModules = append(claims.UnprovedModules, mod.Name)
+			claims.UnprovedModules = append(claims.UnprovedModules, Name(mod.Name))
 		}
 	}
 
 	return encode(&claims)
+}
+
+// Name is a declaration or module name as claimed: a long one is cut and ends in a hash of the whole.
+func Name(full string) string {
+	if len(full) <= maxName {
+		return full
+	}
+
+	sum := sha256.Sum256([]byte(full))
+	mark := "#" + hex.EncodeToString(sum[:nameHashBytes])
+
+	return clip(full, maxName-len(mark)) + mark
 }
 
 func version(rep *report) string {
