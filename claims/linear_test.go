@@ -98,6 +98,27 @@ func TestSourceCostIsLinear(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // the memory of other tests would count
+func TestLongAxiomsCostIsLinear(t *testing.T) {
+	axioms := []string{strings.Repeat("a", hugeSource/2)}
+
+	for name, code := range map[string]string{
+		"one function repeated": bounds.Grown("fn a()ensures{x}{}\n", hugeSource/2),
+		"trait functions":       "trait T{" + bounds.Grown("fn a();fn b()ensures{y};", hugeSource/2) + "}",
+		"many claims of two scopes": "fn f() " + manyEnsures(claims.MaxProperties/2) + "{}trait T{fn g()" +
+			manyEnsures(claims.MaxProperties/2) + ";}",
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeTree(t, map[string]string{libFile: code})
+			bounds.Check(
+				t,
+				hugeSource,
+				func() { claims.SourceProperties(dir, "demo", axioms, nil) },
+			)
+		})
+	}
+}
+
 // The bound is many times what a linear cost takes, and a part of what the square of these takes.
 //
 //nolint:paralleltest // the load of other tests would count

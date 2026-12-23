@@ -94,6 +94,6 @@ func restOn(props []Property, deps []string) {
 	rests := "rests on " + strings.Join(deps, ", ")
 
 	for idx := range props {
-		props[idx].Scope = clip(also(props[idx].Scope, rests), maxName)
+		props[idx].Scope = noted(props[idx].Scope, rests)
 	}
 }

@@ -88,15 +88,13 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 }
 
 func sourced(dir string, pkg *target) *collection {
-	scope := ""
+	into := &collection{seen: newDistinct(), said: "", props: nil, modules: nil, warnings: nil}
+	fromCode(dir, pkg, into)
+	fromLemmas(dir, pkg.library, into)
 
 	if len(pkg.axioms) > 0 {
-		scope = "assumes " + strings.Join(pkg.axioms, ", ")
+		into.assuming("assumes " + strings.Join(pkg.axioms, ", "))
 	}
-
-	into := &collection{seen: newDistinct(), said: "", props: nil, modules: nil, warnings: nil}
-	fromCode(dir, scope, pkg, into)
-	fromLemmas(dir, scope, pkg.library, into)
 
 	return into
 }
@@ -114,6 +112,25 @@ type collection struct {
 
 func (c *collection) full() bool {
 	return len(c.props) > MaxProperties
+}
+
+// assuming ends every scope with the axioms. They come last, so that a long list is joined once for
+// each distinct scope and never for each function.
+func (c *collection) assuming(axioms string) {
+	axioms = strings.ToValidUTF8(axioms, string(utf8.RuneError))
+	joined := map[string]string{}
+
+	for idx := range c.props {
+		own := c.props[idx].Scope
+
+		whole, found := joined[own]
+		if !found {
+			whole = also(own, axioms)
+			joined[own] = whole
+		}
+
+		c.props[idx].Scope = whole
+	}
 }
 
 func (c *collection) add(prop *Property, module string) {
@@ -139,7 +156,7 @@ func (c *collection) add(prop *Property, module string) {
 	c.props, c.modules = append(c.props, *prop), append(c.modules, module)
 }
 
-func fromCode(dir, scope string, pkg *target, into *collection) {
+func fromCode(dir string, pkg *target, into *collection) {
 	sources, unread := reachable(dir)
 	open := leftOut(sources, pkg.unproved)
 
@@ -166,7 +183,7 @@ func fromCode(dir, scope string, pkg *target, into *collection) {
 		from := origin{
 			module: modulePath(pkg.library, rel),
 			status: statusProved,
-			scope:  scope,
+			scope:  "",
 		}
 		if open[rel] {
 			from.status = statusAssumed
@@ -189,11 +206,9 @@ func fromCode(dir, scope string, pkg *target, into *collection) {
 
 // crateMarks claims the marks of the crate, which only its root can carry.
 func crateMarks(marks []string, from origin, left *spared, into *collection) {
-	whole := from.scope
-
 	for _, mark := range marks {
 		if claimedMark(mark) {
-			from.scope = also(left.except(mark), left.under(mark), left.given(mark), whole)
+			from.scope = also(left.except(mark), left.under(mark), left.given(mark))
 			prop := markProperty("crate", mark, from)
 			into.add(&prop, from.module)
 		}
@@ -202,7 +217,7 @@ func crateMarks(marks []string, from origin, left *spared, into *collection) {
 
 func claimedMark(mark string) bool { return mark == markTotal || mark == markPanics }
 
-func fromLemmas(dir, scope, crate string, into *collection) {
+func fromLemmas(dir, crate string, into *collection) {
 	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
 		raw, err := os.ReadFile( //nolint:gosec // the package folder
 			filepath.Join(dir, "lemmas", filepath.FromSlash(rel)),
@@ -221,7 +236,6 @@ func fromLemmas(dir, scope, crate string, into *collection) {
 		for _, lemma := range lemmas(string(raw)) {
 			lemma.Covers = clip(module+"::"+lemma.Name, maxName)
 			lemma.Status = statusProved
-			lemma.Scope = also(lemma.Scope, scope)
 			into.add(&lemma, module)
 		}
 	}

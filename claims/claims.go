@@ -173,7 +173,7 @@ func encode(claims *Claims) ([]byte, error) {
 	// Encoding never makes a text shorter, and many properties can share one long name.
 	least := 0
 	for idx := range claims.Properties {
-		least += len(claims.Properties[idx].Says)
+		least += len(claims.Properties[idx].Says) + len(claims.Properties[idx].Scope)
 	}
 
 	if least > MaxBytes {
