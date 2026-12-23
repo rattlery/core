@@ -1,4 +1,5 @@
-// Command twindiff runs the Rattle accept twin and the Go rules on the same inputs and fails on any difference.
+// Command twindiff proves and builds the Rattle accept twin, then fails if it differs from the Go rules on any input.
+// Run it from the repository root on a builder. Given a TWIN-BINARY, it skips the build and compares that one.
 package main
 
 import (
@@ -14,30 +15,58 @@ import (
 )
 
 const (
-	vectors = "testdata/manifest/hash.tsv"
-	argc    = 2
+	hashes  = "testdata/manifest/hash.tsv"
+	names   = "testdata/manifest/names.tsv"
+	built   = "twin/bazel-bin/cmd/twin"
+	maxArgs = 2
 )
 
 var (
-	errUsage  = errors.New("usage: twindiff TWIN-BINARY")
+	errUsage  = errors.New("usage: twindiff [TWIN-BINARY]")
 	errDiffer = errors.New("the twin differs from Go")
 )
 
-func run(binary string) error {
-	tsv, err := os.ReadFile(vectors)
+func build(ctx context.Context) error {
+	cmd := exec.CommandContext(ctx, "bazel", "build", "//:accept", "//cmd:twin")
+	cmd.Dir = "twin"
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	err := cmd.Run()
 	if err != nil {
-		return fmt.Errorf("read vectors: %w", err)
+		return fmt.Errorf("prove and build the twin: %w", err)
 	}
 
-	texts := twin.Texts(string(tsv))
+	return nil
+}
+
+func inputs() ([]twin.Input, error) {
+	hashRows, err := os.ReadFile(hashes)
+	if err != nil {
+		return nil, fmt.Errorf("read vectors: %w", err)
+	}
+
+	nameRows, err := os.ReadFile(names)
+	if err != nil {
+		return nil, fmt.Errorf("read vectors: %w", err)
+	}
+
+	return append(twin.Hashes(string(hashRows)), twin.Names(string(nameRows))...), nil
+}
+
+func compare(ctx context.Context, binary string) error {
+	all, err := inputs()
+	if err != nil {
+		return err
+	}
 
 	var reply bytes.Buffer
 
 	cmd := exec.CommandContext( //nolint:gosec // the binary is the argument of this tool
-		context.Background(),
+		ctx,
 		binary,
 	)
-	cmd.Stdin = bytes.NewBufferString(twin.Request(texts))
+	cmd.Stdin = bytes.NewBufferString(twin.Request(all))
 	cmd.Stdout = &reply
 	cmd.Stderr = os.Stderr
 
@@ -46,7 +75,7 @@ func run(binary string) error {
 		return fmt.Errorf("run the twin: %w", err)
 	}
 
-	diffs, err := twin.Differences(texts, reply.String())
+	diffs, err := twin.Differences(all, reply.String())
 	if err != nil {
 		return fmt.Errorf("read the reply: %w", err)
 	}
@@ -56,22 +85,37 @@ func run(binary string) error {
 	}
 
 	if len(diffs) > 0 {
-		return fmt.Errorf("%w: %d of %d inputs", errDiffer, len(diffs), len(texts))
+		return fmt.Errorf("%w: %d of %d inputs", errDiffer, len(diffs), len(all))
 	}
 
-	log.Printf("the twin agrees with Go on %d inputs", len(texts))
+	log.Printf("the twin agrees with Go on %d inputs", len(all))
 
 	return nil
+}
+
+func run(args []string) error {
+	ctx := context.Background()
+
+	if len(args) > maxArgs {
+		return errUsage
+	}
+
+	if len(args) == maxArgs {
+		return compare(ctx, args[1])
+	}
+
+	err := build(ctx)
+	if err != nil {
+		return err
+	}
+
+	return compare(ctx, built)
 }
 
 func main() {
 	log.SetFlags(0)
 
-	if len(os.Args) != argc {
-		log.Fatal(errUsage)
-	}
-
-	err := run(os.Args[1])
+	err := run(os.Args)
 	if err != nil {
 		log.Fatal(err)
 	}

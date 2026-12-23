@@ -12,13 +12,19 @@ fn nibble(c: u8) -> u8 {
 fn main() {
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap();
-        let hex = line.trim().as_bytes();
+        let (rule, hex) = line.split_once(' ').unwrap();
+        let hex = hex.trim().as_bytes();
         let mut bytes: Vec<u8> = Vec::new();
         let mut i = 0;
         while i + 1 < hex.len() {
             bytes.push(nibble(hex[i]) * 16 + nibble(hex[i + 1]));
             i += 2;
         }
-        println!("{}", if accept::hash_form(&bytes) { "ok" } else { "refuse" });
+        let ok = match rule {
+            "hash" => accept::hash_form(&bytes),
+            "name" => accept::name_form(&bytes),
+            _ => panic!("no such rule"),
+        };
+        println!("{}", if ok { "ok" } else { "refuse" });
     }
 }
