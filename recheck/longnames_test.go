@@ -2,6 +2,7 @@ package recheck_test
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -42,5 +43,27 @@ func TestLongNamesAreClaimedAndProved(t *testing.T) {
 	props, shared, err := recheck.Judge(got.Properties, statuses)
 	if err != nil || len(shared) != 0 || !props[0].Proved || props[1].Proved {
 		t.Errorf("props %v, shared %v, err %v", props, shared, err)
+	}
+}
+
+func TestAShortNameNeverStandsInForACutOne(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", recheck.MaxName+1)
+	declared := func(name, status string) recheck.Status {
+		return recheck.Status{
+			Name: name, Status: status, Says: "", Scope: "", Covers: "", Statement: "",
+		}
+	}
+	hole, planted := declared(long, holeStatus), declared(claims.Name(long), admitted)
+	claimed := []claims.Property{{
+		Name: planted.Name, Status: provedStatus, Says: "", Scope: "", Covers: "", Statement: "",
+	}}
+
+	for _, statuses := range [][]recheck.Status{{hole, planted}, {planted, hole}} {
+		props, _, err := recheck.Judge(claimed, statuses)
+		if !errors.Is(err, recheck.ErrDuplicate) || len(props) != 0 {
+			t.Errorf("props %v, err %v", props, err)
+		}
 	}
 }
