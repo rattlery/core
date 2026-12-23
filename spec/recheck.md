@@ -53,6 +53,7 @@ const (
 func (v *Verdict) Encode() ([]byte, error)
 func ParseVerdict(line []byte) (Verdict, error)
 func Unpack(data []byte, hash, dir string) error
+func UnpackFrom(src io.ReaderAt, size int64, hash, dir string) error
 func ParseReport(raw []byte) ([]Status, error)
 func Duplicates(claimed []claims.Property) []string
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, []string, error)
@@ -93,6 +94,8 @@ func AllProved(props []Property) bool
 ## Unpack
 
 `Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. After extraction it removes every file of the root named, in any ASCII case, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ending in `.bazelrc`, since only the checker writes these and an ordinary Bazel project has its own. A folder with such a name stays, since Bazel does not read it. A folder named `.bazelrc`, or whose name starts with `MODULE.bazel`, is removed too, since the checker writes a file there. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+
+`UnpackFrom` does the same with the first `size` bytes of `src`, such as a file, without holding the archive in memory. It reads them twice.
 
 ## Invocation
 
