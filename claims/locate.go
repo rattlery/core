@@ -519,6 +519,7 @@ type folder struct {
 }
 
 type node struct {
+	rests    []string
 	deps     []label
 	open     bool
 	unproved bool
@@ -529,6 +530,7 @@ type closure struct {
 	nodes    map[label]node
 	claims   map[label]bool
 	seen     map[label]bool
+	outside  map[string]string
 	root     string
 	standard bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
@@ -542,6 +544,7 @@ func newClosure(root string, claimed map[label]bool) *closure {
 		nodes:    map[label]node{},
 		claims:   claimed,
 		seen:     map[label]bool{},
+		outside:  declaredDeps(root),
 		standard: false,
 		loose:    false,
 	}
@@ -670,7 +673,8 @@ func repeats(test, lib *call, key string) bool {
 
 func (c *closure) deps(lib *call, from string) error {
 	for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
-		if strings.HasPrefix(dep, rattlePrefix) {
+		_, declared := c.declared(dep)
+		if declared || strings.HasPrefix(dep, rattlePrefix) {
 			continue
 		}
 
@@ -725,18 +729,25 @@ func (c *closure) openBelow(want label) []string {
 }
 
 func (c *closure) below(want label, picked func(node) bool) []string {
-	seen, queue, out := map[label]bool{want: true}, []label{want}, []string{}
+	out := []string{}
 
-	for len(queue) > 0 {
-		next := queue[0]
-		queue = queue[1:]
-		lib := c.node(next)
-
-		if next != want && picked(lib) {
+	for _, next := range c.reached(want) {
+		if next != want && picked(c.node(next)) {
 			out = append(out, next.name)
 		}
+	}
 
-		for _, below := range lib.deps {
+	slices.Sort(out)
+
+	return out
+}
+
+// reached lists want and every own library under it.
+func (c *closure) reached(want label) []label {
+	seen, queue := map[label]bool{want: true}, []label{want}
+
+	for at := 0; at < len(queue); at++ {
+		for _, below := range c.node(queue[at]).deps {
 			if !seen[below] {
 				seen[below] = true
 				queue = append(queue, below)
@@ -744,9 +755,7 @@ func (c *closure) below(want label, picked func(node) bool) []string {
 		}
 	}
 
-	slices.Sort(out)
-
-	return out
+	return queue
 }
 
 // node reads a library's dependencies once, each named once.
@@ -756,10 +765,19 @@ func (c *closure) node(want label) node {
 	}
 
 	lib := c.folders[want.pkg].libraries[want.name]
-	out := node{deps: nil, open: len(lib.list(attrUnproved)) > 0, unproved: unprovedLibrary(&lib)}
+	out := node{
+		deps:     nil,
+		rests:    nil,
+		open:     len(lib.list(attrUnproved)) > 0,
+		unproved: unprovedLibrary(&lib),
+	}
 	listed := map[label]bool{}
 
 	for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
+		if found, declared := c.declared(dep); declared {
+			out.rests = append(out.rests, found)
+		}
+
 		below, ok := parseLabel(dep, want.pkg)
 		if ok && !listed[below] {
 			listed[below] = true
