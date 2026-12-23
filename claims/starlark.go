@@ -25,6 +25,9 @@ type value struct {
 type call struct {
 	args map[string]value
 	rule string
+	// flaw says why the call at line cannot be taken.
+	flaw string
+	line int
 }
 
 func (c *call) text(key string) string {
@@ -327,9 +330,9 @@ func (l *lexer) statement(rule string) ([]call, error) {
 	}
 
 	switch rule {
-	case "load":
+	case loadStatement:
 		return nil, l.load()
-	case libraryRule, testRule, binaryRule, "package":
+	case libraryRule, testRule, binaryRule, packageRule:
 		return l.declaration(rule)
 	default:
 		return nil, errSyntax
@@ -343,15 +346,11 @@ func (l *lexer) declaration(rule string) ([]call, error) {
 	}
 
 	_, visibility := args["default_visibility"]
-	if rule == "package" && (len(args) != 1 || !visibility) {
+	if rule == packageRule && (len(args) != 1 || !visibility) {
 		return nil, errSyntax
 	}
 
-	return []call{{args: args, rule: rule}}, nil
-}
-
-func parseBuild(text string) ([]call, error) {
-	return parseCalls(&lexer{text: text, at: 0, standard: false})
+	return []call{{args: args, rule: rule, flaw: "", line: 0}}, nil
 }
 
 func parseStandard(text string) ([]call, error) {

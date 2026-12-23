@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -55,12 +56,12 @@ type Plan struct {
 }
 
 func Bazel(dir string) (Plan, error) {
-	text, err := rawBuild(dir)
+	found, err := rawBuild(dir)
 	if err != nil {
 		return Plan{}, err
 	}
 
-	pkg, err := parseTarget(dir, text)
+	pkg, err := parseTarget(dir, found.text)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -165,17 +166,17 @@ func readBuild(dir string) (string, error) {
 	return "", fmt.Errorf("%w: no BUILD.bazel in %s", ErrBad, dir)
 }
 
-func parseTarget(dir, text string) (target, error) {
-	calls, err := parseBuild(text)
-	if err != nil {
-		return target{}, fmt.Errorf("%w: %w", ErrBad, err)
-	}
-
+// splitCalls sorts the calls of a BUILD file into its libraries and the names of its tests.
+func splitCalls(calls []call) ([]call, []string, error) {
 	var libs []call
 
 	var tests []string
 
 	for _, one := range calls {
+		if one.flaw != "" {
+			return nil, nil, fmt.Errorf("%w: BUILD line %d: %s", ErrBad, one.line, one.flaw)
+		}
+
 		switch one.rule {
 		case libraryRule:
 			libs = append(libs, one)
@@ -183,6 +184,20 @@ func parseTarget(dir, text string) (target, error) {
 			tests = append(tests, one.text(attrName))
 		default:
 		}
+	}
+
+	return libs, tests, nil
+}
+
+func parseTarget(dir, text string) (target, error) {
+	build := parseBuild(dir, text)
+	if build.why != "" {
+		return target{}, fmt.Errorf("%w: BUILD line %d: %s", ErrBad, build.line, build.why)
+	}
+
+	libs, tests, err := splitCalls(build.calls)
+	if err != nil {
+		return target{}, err
 	}
 
 	if len(libs) != 1 {
@@ -217,18 +232,36 @@ func parseTarget(dir, text string) (target, error) {
 
 // harmless refuses an attribute that could change what the rules prove, and any unknown one.
 func harmless(dir string, lib *call) error {
+	if key := untaken(dir, lib); key != "" {
+		return fmt.Errorf(
+			"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
+			ErrBad, key,
+		)
+	}
+
+	err := buildSettings(lib, lib.text(attrName))
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	return nil
+}
+
+// untaken names an attribute of a library that could change what is proved, if it has one.
+func untaken(dir string, lib *call) string {
 	unchanging := []string{
 		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
-		"proof_megabytes", "threads", "fuel",
+		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,
 	}
 	layout := map[string][]string{
 		attrSpecs:  {"specs/**/*.antt", "lemmas/**/*.antt"},
 		attrProofs: {"proofs/**/*.antt"},
 	}
 
-	for key, got := range lib.args {
+	for _, key := range slices.Sorted(maps.Keys(lib.args)) {
+		got := lib.args[key]
 		if key == attrRoot && defaultRoot(dir, got) {
 			continue
 		}
@@ -238,20 +271,45 @@ func harmless(dir string, lib *call) error {
 			continue
 		}
 
-		if !slices.Contains(unchanging, key) {
-			return fmt.Errorf(
-				"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
-				ErrBad, key,
-			)
+		if !slices.Contains(unchanging, key) || !unaffecting(key, got) {
+			return key
 		}
 	}
 
-	err := buildSettings(lib, lib.text(attrName))
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrBad, err)
+	return ""
+}
+
+// unaffecting tells whether a value leaves alone what is built and where the build runs.
+func unaffecting(key string, got value) bool {
+	kinds := map[string]kind{
+		attrSources: kindList, attrTestOnly: kindBool, attrEnv: kindDict,
+		attrTags: kindList, attrForeign: kindList,
+	}
+	if want, known := kinds[key]; known && got.kind != want {
+		return false
 	}
 
-	return nil
+	switch key {
+	case attrSources:
+		return got.str == globbed || !slices.ContainsFunc(got.list, elsewhere)
+	case attrTags:
+		return !slices.ContainsFunc(got.list, unconfined)
+	case attrForeign:
+		return len(got.list) == 0
+	default:
+		return true
+	}
+}
+
+// elsewhere tells a source that is not a file of this package which no rule may make.
+func elsewhere(file string) bool {
+	return strings.ContainsAny(file, ":@") || strings.HasPrefix(file, "/") || !shadows(file)
+}
+
+// unconfined tells a tag that lets an action reach past its sandbox.
+func unconfined(tag string) bool {
+	return tag == "local" || tag == "no-sandbox" ||
+		strings.HasPrefix(tag, "requires-") || strings.HasPrefix(tag, "supports-")
 }
 
 func defaultRoot(dir string, root value) bool {

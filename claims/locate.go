@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -40,6 +41,11 @@ const (
 	attrDepth    = "needs_type_depth"
 	attrUsesCore = "uses_core"
 	attrLogic    = "logic"
+	attrTestOnly = "testonly"
+	attrTags     = "tags"
+	attrEnv      = "crate_env"
+	attrForeign  = "cc_deps"
+	packageRule  = "package"
 	defaultDepth = 128
 
 	// The pinned Rattle's own lemmas, checked with no hole and no axiom.
@@ -93,7 +99,7 @@ func Locate(root, library string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	want, err := only(found, library)
+	want, err := found.want(library)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -112,24 +118,179 @@ func Locate(root, library string) (Plan, error) {
 	return plan, nil
 }
 
-func only(found map[string][]string, library string) (label, error) {
-	folders := found[library]
-	if len(folders) != 1 {
-		return label{}, refuse(
-			"%d packages hold a rattle_library named %.60q",
-			len(folders),
-			library,
-		)
-	}
-
-	if folders[0] != "" && !packagePath.MatchString(folders[0]) {
-		return label{}, refuse("the library is in a folder Bazel cannot name")
-	}
-
-	return label{pkg: folders[0], name: library}, nil
+// candidate is one declaration of a library, and why it cannot be read when it cannot.
+type candidate struct {
+	pkg  string
+	file string
+	why  string
+	line int
 }
 
-func scan(root string) (map[string][]string, error) {
+func (c *candidate) place() string { return fmt.Sprintf("%.100q line %d", c.file, c.line) }
+
+type libraries struct {
+	chosen   map[string]candidate
+	refused  map[string]string
+	warnings []string
+}
+
+func (l *libraries) want(library string) (label, error) {
+	found, ok := l.chosen[library]
+	if ok {
+		return label{pkg: found.pkg, name: library}, nil
+	}
+
+	if why, known := l.refused[library]; known {
+		return label{}, refuse("%s", why)
+	}
+
+	return label{}, refuse("0 packages hold a rattle_library named %.60q", library)
+}
+
+// pick claims the one declaration of a name that is nearest to the root, so that a copy kept
+// deeper in the folders neither blocks it nor takes its place.
+func (l *libraries) pick(name string, all []candidate) {
+	first := all[0]
+	tied := len(all) > 1 && depth(all[1].pkg) == depth(first.pkg)
+
+	if why := unclaimable(name, all, tied); why != "" {
+		l.refused[name] = why
+		l.warnings = append(l.warnings, fmt.Sprintf(
+			"the rattle_library %.60q is not claimed: %s", name, why,
+		))
+
+		return
+	}
+
+	l.chosen[name] = first
+
+	for _, other := range all[1:] {
+		l.warnings = append(l.warnings, fmt.Sprintf(
+			"%s: the rattle_library %.60q is not claimed, the one in %s is",
+			other.place(), name, first.place(),
+		))
+	}
+}
+
+func depth(pkg string) int {
+	if pkg == "" {
+		return 0
+	}
+
+	return 1 + strings.Count(pkg, "/")
+}
+
+// shadowed tells why the declaration of a name nearest to the root may not be what that name
+// means: a file in a folder above it may declare a library whose name cannot be read, or an alias
+// nearer to the root takes the name elsewhere.
+func (l *libraries) shadowed(name string, first candidate, over *overhead) bool {
+	if why := over.above(first.pkg); why != "" {
+		if !over.told[why] {
+			over.told[why] = true
+			l.warnings = append(l.warnings, why)
+		}
+
+		l.refused[name] = why
+
+		return true
+	}
+
+	for _, one := range over.aliases[name] {
+		to, ok := parseLabel(one.said.actual, one.pkg)
+		if depth(one.pkg) >= depth(first.pkg) || ok && to == (label{pkg: first.pkg, name: name}) {
+			continue
+		}
+
+		why := fmt.Sprintf(
+			"%.100q line %d: an alias of this name leads elsewhere",
+			one.file,
+			one.said.line,
+		)
+		l.refused[name] = why
+		l.warnings = append(l.warnings, fmt.Sprintf(
+			"the rattle_library %.60q is not claimed: %s", name, why,
+		))
+
+		return true
+	}
+
+	return false
+}
+
+const unreadName = "a macro, or a name that cannot be read, may declare any library here, so " +
+	"none in the folders below this one is claimed (call rattle_library itself, with the name " +
+	"written out)"
+
+// overhead is what BUILD files say about names beside their libraries.
+type overhead struct {
+	// hidden is the line of each folder where a library may be declared under an unread name.
+	hidden  map[string]candidate
+	told    map[string]bool
+	aliases map[string][]aliased
+}
+
+type aliased struct {
+	pkg  string
+	file string
+	said alias
+}
+
+func (o *overhead) add(one *held, line int) {
+	if line > 0 {
+		o.hidden[one.rel] = candidate{pkg: one.rel, file: one.file, why: "", line: line}
+	}
+
+	for _, each := range one.build.aliases {
+		o.aliases[each.name] = append(
+			o.aliases[each.name], aliased{said: each, pkg: one.rel, file: one.file},
+		)
+	}
+}
+
+// above tells of a library that may be hidden in a folder above pkg. One hidden beside pkg has a
+// label of its own, and only the libraries of the root have one that names no folder.
+func (o *overhead) above(pkg string) string {
+	for pkg != "" {
+		pkg = above(pkg)
+		if from, ok := o.hidden[pkg]; ok {
+			return from.place() + ": " + unreadName
+		}
+	}
+
+	return ""
+}
+
+// settle picks the declaration of each name that stands for it.
+func (l *libraries) settle(found map[string][]candidate, over *overhead) {
+	for _, name := range slices.Sorted(maps.Keys(found)) {
+		all := found[name]
+		slices.SortStableFunc(all, func(a, b candidate) int { return depth(a.pkg) - depth(b.pkg) })
+
+		if !l.shadowed(name, all[0], over) {
+			l.pick(name, all)
+		}
+	}
+}
+
+func unclaimable(name string, all []candidate, tied bool) string {
+	first := all[0]
+
+	switch {
+	case tied:
+		return fmt.Sprintf(
+			"%d packages hold a rattle_library named %.60q, such as %s and %s",
+			len(all), name, first.place(), all[1].place(),
+		)
+	case first.why != "":
+		return first.place() + ": " + first.why
+	case first.pkg != "" && !packagePath.MatchString(first.pkg):
+		return first.place() + ": the library is in a folder Bazel cannot name"
+	default:
+		return ""
+	}
+}
+
+func scan(root string) (libraries, error) {
 	var walk shipped
 
 	err := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
@@ -157,27 +318,29 @@ func scan(root string) (map[string][]string, error) {
 			return nil
 		}
 
-		return macro(file, rel)
+		return walk.macro(file, rel)
 	})
 	if err != nil {
-		return nil, fmt.Errorf("look for the library: %w", err)
+		return libraries{}, fmt.Errorf("look for the library: %w", err)
 	}
 
-	return walk.claimable()
+	return walk.claimable(), nil
 }
 
 type held struct {
-	err    error
-	rel    string
-	names  []string
-	sample bool
+	rel      string
+	file     string
+	build    parsed
+	mentions bool
+	sample   bool
 }
 
 type shipped struct {
+	files   map[string]bzl
 	modules []string
 	held    []held
-	// main tells that a library outside the sample folders exists, so theirs are not claimed.
-	main bool
+	macros  []string
+	main    bool
 }
 
 func (s *shipped) inModule(rel string) bool {
@@ -198,42 +361,106 @@ func (s *shipped) visit(dir, rel string) {
 		return
 	}
 
-	names, err := holds(dir)
-	if names == nil && err == nil {
+	found, err := rawBuild(dir)
+	if err != nil {
 		return
 	}
 
+	raw, file := found.text, found.name
+
 	sample := isSample(rel)
 	s.main = s.main || !sample && IsBazel(dir)
-	s.held = append(s.held, held{err: err, rel: rel, names: names, sample: sample})
+	s.held = append(s.held, held{
+		rel:      rel,
+		file:     path.Join(rel, file),
+		build:    parseBuild(dir, raw),
+		mentions: strings.Contains(raw, libraryRule) || escapedLoad.MatchString(raw),
+		sample:   sample,
+	})
 }
 
-func (s *shipped) claimable() (map[string][]string, error) {
-	found := map[string][]string{}
+func (s *shipped) claimable() libraries {
+	out := libraries{chosen: map[string]candidate{}, refused: map[string]string{}, warnings: nil}
+	found := map[string][]candidate{}
+	over := &overhead{
+		hidden: map[string]candidate{}, told: map[string]bool{}, aliases: map[string][]aliased{},
+	}
 
-	for _, one := range s.held {
+	s.spread()
+
+	for idx := range s.held {
+		one := &s.held[idx]
 		if one.sample && s.main {
 			continue
 		}
 
-		if one.err != nil && isTest(one.rel) && s.readable() {
-			continue
+		if one.build.why != "" && one.mentions {
+			out.warnings = append(out.warnings, fmt.Sprintf(
+				"%.100q line %d: %s, so no library of this file is claimed",
+				one.file, one.build.line, one.build.why,
+			))
 		}
 
-		if one.err != nil {
-			return nil, fmt.Errorf("look for the library: %w", one.err)
-		}
+		over.add(one, s.hides(one))
 
-		for _, name := range one.names {
-			found[name] = append(found[name], one.rel)
+		for name, from := range s.declared(one) {
+			found[name] = append(found[name], from)
 		}
 	}
 
-	return found, nil
+	out.settle(found, over)
+
+	for _, file := range s.macros {
+		out.warnings = append(out.warnings, fmt.Sprintf(
+			"%.100q can declare a %s that no BUILD file shows, and none such is claimed",
+			file,
+			libraryRule,
+		))
+	}
+
+	return out
 }
 
-func (s *shipped) readable() bool {
-	return slices.ContainsFunc(s.held, func(one held) bool { return len(one.names) > 0 })
+// hides gives the line where a BUILD file may declare a library under a name that cannot be read,
+// or 0. A macro can declare one under any name, whatever name it is given.
+func (s *shipped) hides(one *held) int {
+	if one.build.hidden > 0 {
+		return one.build.hidden
+	}
+
+	for _, each := range one.build.uses {
+		if each.module != "" && s.mayDeclare(each.module, one.rel) {
+			return each.line
+		}
+	}
+
+	return 0
+}
+
+// declared gives the libraries that one BUILD file declares, or may declare.
+func (s *shipped) declared(one *held) map[string]candidate {
+	out := map[string]candidate{}
+	found := func(line int, why string) candidate {
+		return candidate{pkg: one.rel, file: one.file, why: why, line: line}
+	}
+
+	for _, name := range one.build.names {
+		out[name] = found(one.build.line, one.build.why)
+	}
+
+	for _, each := range one.build.uses {
+		if each.name != "" && s.mayDeclare(each.module, one.rel) {
+			out[each.name] = found(one.build.line, one.build.why)
+		}
+	}
+
+	for _, lib := range one.build.calls {
+		if lib.rule == libraryRule {
+			out[lib.text(attrName)] = found(lib.line, lib.flaw)
+		}
+	}
+
+	return out
 }
 
 func isTest(rel string) bool { return under(rel, "test", "tests", "testdata") }
@@ -249,32 +476,7 @@ func isSample(rel string) bool {
 	return isTest(rel) || under(rel, "example", "examples", "research", "notes", "bench")
 }
 
-// holds refuses a BUILD file that names the rule in a form that may hide which libraries it has.
-func holds(dir string) ([]string, error) {
-	raw, err := rawBuild(dir)
-	if err != nil || !strings.Contains(raw, libraryRule) && !escapedLoad.MatchString(raw) {
-		return nil, nil //nolint:nilerr // a folder with no BUILD file holds no library
-	}
-
-	calls, err := parseBuild(raw)
-	if err != nil {
-		return nil, refuse("a BUILD file names %s: %v", libraryRule, err)
-	}
-
-	names := []string{}
-
-	for _, lib := range calls {
-		if lib.rule == libraryRule {
-			names = append(names, lib.text(attrName))
-		}
-	}
-
-	slices.Sort(names)
-
-	return slices.Compact(names), nil
-}
-
-func macro(file, rel string) error {
+func (s *shipped) macro(file, rel string) error {
 	if filepath.Ext(file) != ".bzl" {
 		return nil
 	}
@@ -284,9 +486,15 @@ func macro(file, rel string) error {
 		return fmt.Errorf("read %s: %w", rel, err)
 	}
 
-	if strings.Contains(string(raw), libraryRule) || escapedLoad.Match(raw) {
-		return refuse("%.100q can declare a %s that no BUILD file shows", rel, libraryRule)
+	if mayDeclare(string(raw)) {
+		s.macros = append(s.macros, rel)
 	}
+
+	if s.files == nil {
+		s.files = map[string]bzl{}
+	}
+
+	s.files[rel] = readModule(string(raw))
 
 	return nil
 }
@@ -307,6 +515,7 @@ func obeyed(rel string, entry fs.DirEntry) bool {
 type folder struct {
 	libraries map[string]call
 	tests     map[label][]call
+	file      string
 }
 
 type node struct {
@@ -381,7 +590,7 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, refuse("%s names an unproved module too long to be one", want.name)
 	}
 
-	pkg.tests, err = c.tests(want, &lib)
+	pkg.tests, err = testsOf(&lib, want.name, c.folders[want.pkg].tests[want])
 	if err != nil {
 		return target{}, err
 	}
@@ -397,36 +606,63 @@ func (c *closure) claimed(want label) (target, error) {
 	return pkg, c.deps(&lib, want.pkg)
 }
 
-func (c *closure) tests(want label, lib *call) ([]string, error) {
-	var out []string
+// testsOf names the tests of a library, and refuses a setting that could change what it proves.
+func testsOf(lib *call, name string, tests []call) ([]string, error) {
+	var names []string
 
-	for _, test := range c.folders[want.pkg].tests[want] {
-		if !targetName.MatchString(test.text(attrName)) {
-			return nil, refuse("a test of %s has no plain name", want.name)
+	for _, test := range tests {
+		if test.flaw != "" {
+			return nil, refuse("a test of %s, line %d: %s", name, test.line, test.flaw)
 		}
 
-		for key := range test.args {
-			if !slices.Contains([]string{attrName, "crate", "size", "timeout"}, key) &&
-				!repeats(&test, lib, key) {
-				return nil, refuse("a test of %s sets %.40s", want.name, key)
+		if !targetName.MatchString(test.text(attrName)) {
+			return nil, refuse("a test of %s has no plain name", name)
+		}
+
+		for _, key := range slices.Sorted(maps.Keys(test.args)) {
+			if !harmlessOnTest(&test, key) && !repeats(&test, lib, key) {
+				return nil, refuse("a test of %s, line %d, sets %.40s", name, test.line, key)
 			}
 		}
 
-		out = append(out, test.text(attrName))
+		names = append(names, test.text(attrName))
 	}
 
-	return out, nil
+	return names, nil
 }
 
+// harmlessOnTest tells a setting of a test that leaves alone what the library's proofs cover.
+func harmlessOnTest(test *call, key string) bool {
+	switch key {
+	case attrName, "crate", "size", "timeout":
+		return true
+	case attrLarge, "flaky":
+		return test.args[key].kind == kindBool
+	case attrTestOnly, attrTags, attrForeign:
+		return unaffecting(key, test.args[key])
+	default:
+		return false
+	}
+}
+
+// same tells that a test gives the value its library gives.
+func same(set value, lib *call, key string) bool {
+	return set.kind == lib.args[key].kind && set.str == lib.text(key) &&
+		slices.Equal(set.list, lib.list(key))
+}
+
+// repeats tells a setting of a test that leaves its library's proofs as they are.
 func repeats(test, lib *call, key string) bool {
 	set := test.args[key]
 
 	switch key {
 	case attrProved:
-		return set.kind == kindBool && (set.str == pyFalse) == unprovedLibrary(lib)
-	case attrLogic:
-		return set.kind == kindString && lib.args[key].kind == kindString &&
-			set.str == lib.args[key].str
+		// The library is built and proved as a target of its own, whatever a test of it sets.
+		return set.kind == kindBool && (set.str == pyFalse || !unprovedLibrary(lib))
+	case attrAxioms:
+		return unprovedLibrary(lib) && same(set, lib, key)
+	case attrEnv, attrLogic:
+		return same(set, lib, key)
 	default:
 		return false
 	}
@@ -567,25 +803,40 @@ func (c *closure) library(want label) (call, error) {
 		delete(lib.args, attrUsesCore)
 	}
 
-	err = strict(&lib, want.name)
+	if lib.flaw != "" {
+		return call{}, refuse("%.100q line %d: %s", loaded.file, lib.line, lib.flaw)
+	}
+
+	err = c.strict(filepath.Join(c.root, filepath.FromSlash(want.pkg)), &lib, want.name)
 
 	return lib, err
 }
 
-func strict(lib *call, name string) error {
+func (c *closure) strict(dir string, lib *call, name string) error {
+	// The standard libraries keep the shorter list: their rules let a library do more.
 	allowed := []string{
 		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 	}
 
-	for key := range lib.args {
-		if !slices.Contains(allowed, key) {
-			return refuse(
-				"the rattle_library %s sets %.40s, which the hub does not take: remove it",
-				name, key,
-			)
+	key := ""
+
+	if c.standard {
+		for _, given := range slices.Sorted(maps.Keys(lib.args)) {
+			if !slices.Contains(allowed, given) {
+				key = given
+			}
 		}
+	} else {
+		key = untaken(dir, lib)
+	}
+
+	if key != "" {
+		return refuse(
+			"the rattle_library %s sets %.40s, which the hub does not take: remove it",
+			name, key,
+		)
 	}
 
 	proved, set := lib.args[attrProved]
@@ -644,14 +895,16 @@ func (c *closure) load(pkg string) (folder, error) {
 
 	dir := filepath.Join(c.root, filepath.FromSlash(pkg))
 
-	raw, err := rawBuild(dir)
+	found, err := rawBuild(dir)
 	if err != nil {
 		return folder{}, refuse("//%.100s has no BUILD file", pkg)
 	}
 
-	calls, err := c.parse(raw)
+	file := path.Join(pkg, found.name)
+
+	calls, err := c.parse(dir, found.text)
 	if err != nil {
-		return folder{}, refuse("//%.100s: %v", pkg, err)
+		return folder{}, refuse("%.100q: %v", file, err)
 	}
 
 	err = noSubpackages(dir)
@@ -659,14 +912,21 @@ func (c *closure) load(pkg string) (folder, error) {
 		return folder{}, err
 	}
 
-	c.folders[pkg] = index(calls, pkg)
+	loaded := index(calls, pkg)
+	loaded.file = file
+	c.folders[pkg] = loaded
 
 	return c.folders[pkg], nil
 }
 
-func (c *closure) parse(raw string) ([]call, error) {
+func (c *closure) parse(dir, raw string) ([]call, error) {
 	if !c.standard {
-		return parseBuild(raw)
+		build := parseBuild(dir, raw)
+		if build.why != "" {
+			return nil, fmt.Errorf("line %d: %w: %s", build.line, errSyntax, build.why)
+		}
+
+		return build.calls, nil
 	}
 
 	calls, err := parseStandard(raw)
@@ -675,7 +935,7 @@ func (c *closure) parse(raw string) ([]call, error) {
 }
 
 func index(calls []call, pkg string) folder {
-	out := folder{libraries: map[string]call{}, tests: map[label][]call{}}
+	out := folder{libraries: map[string]call{}, tests: map[label][]call{}, file: ""}
 
 	for _, one := range calls {
 		switch one.rule {
@@ -744,15 +1004,17 @@ func parseLabel(text, from string) (label, bool) {
 	return out, targetName.MatchString(out.name)
 }
 
-func rawBuild(dir string) (string, error) {
+type buildText struct{ name, text string }
+
+func rawBuild(dir string) (buildText, error) {
 	for _, name := range buildNames() {
 		raw, err := os.ReadFile(filepath.Join(dir, name)) //nolint:gosec // the package folder
 		if err == nil {
-			return string(raw), nil
+			return buildText{name: name, text: string(raw)}, nil
 		}
 	}
 
-	return "", fmt.Errorf("%w: no BUILD.bazel in %s", ErrBad, dir)
+	return buildText{name: "", text: ""}, fmt.Errorf("%w: no BUILD.bazel in %s", ErrBad, dir)
 }
 
 func buildNames() []string { return []string{"BUILD.bazel", "BUILD"} }

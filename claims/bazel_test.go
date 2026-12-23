@@ -149,7 +149,7 @@ func TestBazelRefusesHiddenValues(t *testing.T) {
 	for name, text := range map[string]string{
 		"single quoted unknown": library("unproved = ['bad'] + MORE"),
 		"name":                  library("unproved = OPEN"),
-		"concatenation":         library(`unproved = [] + ["bad"]`),
+		"unknown function":      library(`unproved = sorted(["bad"])`),
 		"not a list":            library(`unproved_tests = "bad"`),
 		"axioms":                library("axioms = AXIOMS"),
 		"deps":                  library(`deps = select({})`),

@@ -14,30 +14,149 @@ type Bundle struct {
 	Libraries  []Plan
 	Properties []Property
 	Unproved   []string
+	// Warnings say which libraries are not claimed, and why.
+	Warnings []string
 }
 
-// Package plans every rattle_library of the workspace at root.
+// Package plans every rattle_library of the workspace at root that can be read, and warns about
+// each one it leaves unclaimed.
 func Package(root string) (Bundle, error) {
 	found, err := scan(root)
 	if err != nil {
 		return Bundle{}, err
 	}
 
-	wanted, err := everyLibrary(found)
+	wanted := make([]label, 0, len(found.chosen))
+	for _, name := range slices.Sorted(maps.Keys(found.chosen)) {
+		wanted = append(wanted, label{pkg: found.chosen[name].pkg, name: name})
+	}
+
+	walk, wanted, err := readable(root, &found, wanted)
 	if err != nil {
 		return Bundle{}, err
 	}
 
+	out, err := bundle(walk, wanted)
+	out.Warnings = found.warnings
+
+	if err != nil && len(found.warnings) > 0 {
+		err = fmt.Errorf("%w. Left out: %s", err, leading(found.warnings))
+	}
+
+	return out, err
+}
+
+// leading gives the first warning, and how many more there are.
+func leading(warnings []string) string {
+	if len(warnings) == 1 {
+		return warnings[0]
+	}
+
+	return fmt.Sprintf("%s (and %d more)", warnings[0], len(warnings)-1)
+}
+
+// readable drops the libraries that cannot be planned until the rest all can, since a library
+// below another is checked again as a dependency once it is not claimed itself.
+func readable(root string, found *libraries, wanted []label) (*closure, []label, error) {
+	var first error
+
+	for len(wanted) > 0 {
+		walk, kept, err := found.pass(root, wanted)
+		if first == nil {
+			first = err
+		}
+
+		if len(kept) == len(wanted) {
+			return walk, kept, nil
+		}
+
+		wanted = kept
+	}
+
+	switch {
+	case first != nil:
+		return nil, nil, first
+	case len(found.warnings) > 0:
+		return nil, nil, refuse("there is no rattle_library to claim: %s", leading(found.warnings))
+	default:
+		return nil, nil, refuse("there is no rattle_library")
+	}
+}
+
+// pass plans each library once, and gives those that can be claimed together and the first
+// failure among the others.
+func (l *libraries) pass(root string, wanted []label) (*closure, []label, error) {
 	claimed := make(map[label]bool, len(wanted))
 	for _, want := range wanted {
 		claimed[want] = true
 	}
 
-	return bundle(newClosure(root, claimed), wanted)
+	walk := newClosure(root, claimed)
+	kept := make([]label, 0, len(wanted))
+	folders := map[string]Plan{}
+
+	var first error
+
+	for _, want := range wanted {
+		plan, err := walk.claim(want, len(wanted))
+		if err != nil {
+			at := l.chosen[want.name]
+			l.warnings = append(l.warnings, fmt.Sprintf(
+				"%s: the rattle_library %.60q is not claimed: %v", at.place(), want.name, err,
+			))
+
+			if first == nil {
+				first = err
+			}
+
+			continue
+		}
+
+		other, taken := folders[want.pkg]
+		if !taken || plan.pkg.proved && !other.pkg.proved {
+			folders[want.pkg] = plan
+		}
+
+		kept = append(kept, want)
+	}
+
+	return walk, l.apart(kept, folders), first
+}
+
+func (c *closure) claim(want label, among int) (Plan, error) {
+	if !targetName.MatchString(want.name) {
+		return Plan{}, refuse("a rattle_library has no plain name")
+	}
+
+	if among > 1 && len(want.name)+len("::"+memorySafe) > maxName {
+		return Plan{}, refuse("the name of the library %.60q is too long", want.name)
+	}
+
+	return c.plan(want)
+}
+
+// apart keeps one library of each folder, since the claims of two there would cover the same files.
+func (l *libraries) apart(wanted []label, folders map[string]Plan) []label {
+	return slices.DeleteFunc(wanted, func(want label) bool {
+		kept := folders[want.pkg].Library
+		if kept == want.name {
+			return false
+		}
+
+		at := l.chosen[want.name]
+		l.warnings = append(l.warnings, fmt.Sprintf(
+			"%s: the rattle_library %.60q is not claimed, as it shares the sources of %.60q",
+			at.place(), want.name, kept,
+		))
+
+		return true
+	})
 }
 
 func bundle(walk *closure, wanted []label) (Bundle, error) {
-	out := Bundle{Libraries: nil, Properties: nil, Unproved: []string{}, root: walk.root}
+	out := Bundle{
+		Libraries: nil, Properties: nil, Unproved: []string{}, Warnings: nil, root: walk.root,
+	}
 
 	for _, want := range wanted {
 		plan, err := walk.plan(want)
@@ -50,7 +169,8 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 
 	if !slices.ContainsFunc(out.Libraries, func(plan Plan) bool { return plan.pkg.proved }) {
 		return Bundle{}, refuse(
-			"every rattle_library sets proved = False, so nothing is proved: set proved = True on one",
+			"every rattle_library that can be claimed sets proved = False, so nothing is proved: " +
+				"set proved = True on one",
 		)
 	}
 
@@ -131,39 +251,6 @@ func relyOn(props []Property, open []string) {
 	for idx := range props {
 		props[idx].Scope = scope
 	}
-}
-
-func everyLibrary(found map[string][]string) ([]label, error) {
-	if len(found) == 0 {
-		return nil, refuse("there is no rattle_library")
-	}
-
-	wanted := make([]label, 0, len(found))
-	taken := make(map[string]bool, len(found))
-
-	for _, name := range slices.Sorted(maps.Keys(found)) {
-		want, err := only(found, name)
-		if err != nil {
-			return nil, err
-		}
-
-		if !targetName.MatchString(name) {
-			return nil, refuse("a rattle_library has no plain name")
-		}
-
-		if len(found) > 1 && len(name)+len("::"+memorySafe) > maxName {
-			return nil, refuse("the name of the library %.60q is too long", name)
-		}
-
-		if taken[want.pkg] {
-			return nil, refuse("two libraries share the sources of //%.100s", want.pkg)
-		}
-
-		taken[want.pkg] = true
-		wanted = append(wanted, want)
-	}
-
-	return wanted, nil
 }
 
 func share(plans []Plan, props []Property) {
