@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/rattlery/core/claims"
@@ -135,10 +134,6 @@ func TestBazelUnbuilt(t *testing.T) {
 	proved := func(p claims.Property) bool { return p.Status != stateAssumed }
 	if len(got.Properties) != 4 || slices.ContainsFunc(got.Properties, proved) {
 		t.Errorf("out = %s", out)
-	}
-
-	if !strings.HasPrefix(got.Properties[0].Scope, claims.LeftOpen) {
-		t.Errorf("open memory safety: %s", out)
 	}
 }
 

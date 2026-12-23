@@ -15,9 +15,7 @@ import (
 )
 
 const (
-	memorySafe = "memory safe, no undefined behaviour"
-	// LeftOpen starts the scope of an unbuilt claim that its source leaves unproved.
-	LeftOpen      = "left unproved by the source"
+	memorySafe    = "memory safe, no undefined behaviour"
 	versionPrefix = "rattle sha256:"
 	versionDigits = 16
 )
@@ -104,17 +102,7 @@ func (plan *Plan) Claims(root, hash string) ([]byte, error) {
 
 // Unbuilt gives the claims of a source that no build has proved: every property is assumed.
 func (plan *Plan) Unbuilt(hash string) ([]byte, error) {
-	return plan.encode(hash, unbuilt(properties(plan.dir, &plan.pkg)), 0)
-}
-
-func unbuilt(props []Property) []Property {
-	for idx := range props {
-		if props[idx].Status != statusProved {
-			props[idx].Scope = noted(LeftOpen, props[idx].Scope)
-		}
-	}
-
-	return assume(props)
+	return plan.encode(hash, assume(properties(plan.dir, &plan.pkg)), 0)
 }
 
 func assume(props []Property) []Property {
