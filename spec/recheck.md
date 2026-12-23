@@ -26,10 +26,12 @@ const (
 
 type Property struct{ Name string; Proved bool }
 type Verdict struct { Kind, Name, Version, SHA256, CompilerHash, ToolchainHash, Time string; Properties []Property; Method int }
-type Status struct{ Name, Status string }
+type Status struct{ Name, Status, Says, Scope, Covers, Statement string } // the last four are not on the wire
 type Outcome string // "match" or "differs"
 
 type Runner interface { Run(ctx context.Context, dir string) ([]Status, error) }
+
+const BazelProgram = "bazel"
 
 func Command(pkg string) []string
 func Env(home string) []string
@@ -37,7 +39,10 @@ func UsesBazel(pkg string) bool
 func BazelModule(rattle string) []byte
 func BazelRC(repositoryCache string) []byte
 func BazelCommand(outputRoot, verb string, args ...string) []string
+func BazelVerb(plan *claims.Plan) string
 func BazelTargets(plan *claims.Plan) []string
+func StandardTargets(plan *claims.Plan) []string
+func StandardRefused(exit int, stderr string) bool
 func BazelRefused(exit int, stderr string) bool
 func BazelStatuses(plan *claims.Plan) []Status
 const (
@@ -103,7 +108,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 1. `claims.Library` takes the library from the first claim named "memory safe, no undefined behaviour", alone or as `<library>::memory safe, no undefined behaviour`: its `covers`.
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle, `MODULE.bazel` also names `rules_cc` 0.2.18, `rules_python` 1.7.0 and `rules_shell` 0.8.0, and `cache` is a repository cache folder.
-4. In that root, run `BazelCommand(out, "test", BazelTargets(&plan)...)`, with a `HOME` outside the root. `out` is a private output folder.
+4. In that root, run `BazelCommand(out, BazelVerb(&plan), BazelTargets(&plan)...)`, with a `HOME` outside the root and `out` as a private output folder. `BazelVerb` gives `build` for a plan without tests, where `bazel test` would fail, and `test` otherwise.
 5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It declares only the properties the plan has as `proved`. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
 `BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
@@ -202,7 +207,7 @@ To re-check such a package, plan it with `Package` in place of steps 1 and 2, wr
 
 ### Reproducing a verdict
 
-1. Read the version from `https://rattlery.dev/v0/packages/{owner}/{name}/{version}`, which holds the claims, and its verdict from the same address with `/recheck` added. Fetch the archive from `https://rattlery.dev/v0/archive/{sha256}`.
+1. Read the version from `https://api.rattlery.dev/v0/packages/{owner}/{name}/{version}`, which holds the claims, and its verdict from the same address with `/recheck` added. Fetch the archive from `https://api.rattlery.dev/v0/archive/{sha256}`.
 2. Use x86-64 Linux (the checker runs Debian 13) with `ca-certificates`, `git`, `curl`, `zstd`, `util-linux` and `iproute2`, and [Bazel 9.3.1](https://github.com/bazelbuild/bazel/releases/tag/9.3.1).
 3. Unpack the [Rattle release](https://github.com/apenugon/maraca/releases/tag/v0.1.0) (`rattle-0.1.0-x86_64-linux.tar.zst`) into the `rattle` folder and add an empty `user.bazelrc` there. Its `build/rattle` must hash to the verdict's `compiler_hash`.
 4. `Unpack` the archive, so a shipped lockfile is gone, then follow the steps above. The first run needs the network and `--lockfile_mode=update`, to fill the repository cache and write the lockfile. The checker builds with the network off and `--lockfile_mode=error`, as an unprivileged user, with the environment of `Env` and at most 32 GiB of memory, 65536 open files and 4096 processes.

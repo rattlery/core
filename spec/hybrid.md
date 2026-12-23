@@ -16,7 +16,7 @@ The algorithm is the composite ML-DSA of RFC 10073, "Composite Module-Lattice-Ba
 | Pre-hash PH | SHA-512 |
 | Components | ML-DSA-65 of FIPS 204, and Ed25519 of RFC 8032 |
 
-We use the RFC's key, signature and message encodings. We use none of its X.509 wrapping. The OID is never written into any byte we produce. The name `mldsa65-ed25519` is our one name for the algorithm. It appears in exactly these places: the key id input below, the key file line, the TUF key object (`keytype` is the name, `scheme` is `mldsa65-ed25519-sha512` and the key is in `keyval.public`), the `algorithm` field of `inventory.json`, and the two signed-note type names `rattlery.dev/mldsa65-ed25519/v1` and `rattlery.dev/cosignature-mldsa65-ed25519/v1`. The envelope carries no algorithm name. The public key is the 1984 bytes. It is base64 in JSON (`pub`, `key`, `keyval.public`), and raw in the key id input and in the note's 4-byte key hash. The text form of a key inside a signed note is named by log.md.
+We use the RFC's key, signature and message encodings. We use none of its X.509 wrapping. The OID is never written into any byte we produce. The name `mldsa65-ed25519` is our one name for the algorithm. It appears in exactly these places: the key id input below, the key file line, the TUF key object (`keytype` is the name, `scheme` is `mldsa65-ed25519-sha512` and the key is in `keyval.public`), the `algorithm` field of `inventory.json`, and the two signed-note type names `rattlery.dev/mldsa65-ed25519/v1` and `rattlery.dev/cosignature-mldsa65-ed25519/v1`. The envelope carries no algorithm name. The public key is the 1984 bytes. It is base64 in JSON (`pub`, `key`, `keyval.public`), and raw in the key id input and in the note's 4-byte key hash.
 
 ## Sizes
 
@@ -189,7 +189,7 @@ An envelope is a signature beside the key that made it. It is exactly these byte
 - The whole envelope is 4594 bytes. It is also canonical JSON, so a reader needs no JSON parser and refuses anything that is not these bytes.
 - A format number other than 1 is not an envelope of this contract. It gets its own contract, and Open refuses it.
 
-The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as the statement wrapper. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. A statement may also carry `also`, an array of one or two objects, each with `key` and `sig` in the two field grammars above, the key in the key id grammar. Each is checked by rebuilding a bare envelope over the same bytes. No byte of the envelope changes. Each `also` signature is over the same bytes and under the same context as the wrapper's own signature. The order, distinctness and maximum count of the entries, the rule that no `also` key equals the wrapper's key, and which statement kinds may carry `also` belong to the format's contract (log.md). The wrapper's own `format` number belongs to that format. The rebuilt envelope always has the literal `"format":1` of this contract, so the two numbers do not depend on each other.
+The same two field grammars (the key id and the signature text) apply wherever another format carries `key` and `sig` beside its own fields, such as a signature line of the root file. That format's contract names its extra fields. To check one, rebuild the bare envelope from its `key` and `sig` and call Open. The rebuilt envelope always has the literal `"format":1` of this contract, so it does not depend on a `format` number of the other format.
 
 Every base64 field follows the Base64 section of `canon.md`, which leaves the length to the caller. So the length is checked first (4500 characters for a signature, 2648 for a key, 88 for a seed), and then the text is decoded and must give exactly 3373, 1984 or 64 bytes. A text of the right length with one `=` is canonical base64 of one byte more, and is refused the same way. The code `BASE64`, or a wrong length, is `bad_envelope` in an envelope, `bad_public_key` in key text and `bad_key_file` in a key file.
 
@@ -207,9 +207,8 @@ Open returns the key it verified with.
 
 A key id is not a key. The public key always travels as its 1984 bytes, in one of these ways:
 
-- In JSON, as the string field `pub` (or `key` inside a trust file, or `keyval.public` in a TUF key object): base64 of `canon.md`, 2648 characters. MarshalText and UnmarshalText are this form, and UnmarshalText refuses any other, and any key ParsePublicKey refuses, with `bad_public_key`.
-- At `key/<key id>` on the server, as the 1984 raw bytes. A reader checks it by computing the id from the body and comparing.
-- In the trust files, for the server, witness, operator, release and root keys.
+- In JSON, as the string field `pub` (or in the `keys` lists of the root file, or `keyval.public` in a TUF key object): base64 of `canon.md`, 2648 characters. MarshalText and UnmarshalText are this form, and UnmarshalText refuses any other, and any key ParsePublicKey refuses, with `bad_public_key`.
+- In the root file, for the hub, re-check, release and root keys.
 
 A key that is carried with `pub` is compared with a key id, and a reader refuses the statement when they differ. The format that carries `pub` says when. This file fixes only what `pub` is compared with:
 
