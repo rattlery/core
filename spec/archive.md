@@ -39,6 +39,7 @@ type Source struct {
 }
 
 func SourceHash(tar []byte) (Source, error)
+func SourceHashFrom(r io.Reader, size int64) (Source, error)
 
 func (c Code) Error() string
 ```
@@ -52,6 +53,7 @@ func (c Code) Error() string
 - `Extract` unpacks one archive into the path `into`, which must not exist. It runs every check of `Validate` on the way, and on success gives the same stats. The hash given must parse with `manifest.ParseHash` and be equal to the one that `manifest.Hash` gives for the bytes read, else `HASH_MISMATCH`. On any error the stats are zero. The rules of the section Extraction apply.
 
 - `SourceHash` runs every check of `Validate` on `tar` and gives the hash and size of the source: the archive with the file entry `rattlery.json` left out, whole entries removed and the end blocks kept, so it is the archive `Write` makes for the same tree without that file, except that every file has the mode `0000644`. The hash then does not depend on the executable bit, which a file system may not keep. A manifest states these as the hash and size of its file with role `source`. On any error of `Validate` the result is the zero `Source`.
+- `SourceHashFrom` gives what `SourceHash` gives, for an archive that `r` streams and whose stated size is `size`. It reads `r` as `Validate` does, once and in bounded memory, and returns an error of `r` as it came.
 
 ## Format
 

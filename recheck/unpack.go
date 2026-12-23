@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,11 @@ var owned = []string{
 // Unpack extracts the archive into dir, which must not exist but whose parent must, after checking
 // it against hash. The build files that only the checker writes are left out, and a folder is never replaced.
 func Unpack(data []byte, hash, dir string) error {
+	return UnpackFrom(bytes.NewReader(data), int64(len(data)), hash, dir)
+}
+
+// UnpackFrom is Unpack for the archive in the first size bytes of src, which it reads twice.
+func UnpackFrom(src io.ReaderAt, size int64, hash, dir string) error {
 	dir = filepath.Clean(dir)
 
 	_, err := os.Lstat(dir)
@@ -35,12 +41,12 @@ func Unpack(data []byte, hash, dir string) error {
 		return fmt.Errorf("recheck: unpack: %w", err)
 	}
 
-	_, _, err = archive.Validate(bytes.NewReader(data), int64(len(data)))
+	_, _, err = archive.Validate(io.NewSectionReader(src, 0, size), size)
 	if err != nil {
 		return fmt.Errorf("recheck: unpack: %w", err)
 	}
 
-	_, err = archive.Extract(bytes.NewReader(data), int64(len(data)), hash, dir)
+	_, err = archive.Extract(io.NewSectionReader(src, 0, size), size, hash, dir)
 	if err != nil {
 		return fmt.Errorf("recheck: unpack: %w", err)
 	}

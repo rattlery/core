@@ -16,14 +16,14 @@ func mapFile(data []byte) *fstest.MapFile {
 	return &fstest.MapFile{Data: data, Mode: 0, ModTime: time.Time{}, Sys: nil}
 }
 
-func packed(t *testing.T, files fstest.MapFS) []byte {
-	t.Helper()
+func packed(tb testing.TB, files fstest.MapFS) []byte {
+	tb.Helper()
 
 	var buf bytes.Buffer
 
 	err := archive.Write(&buf, files)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	return buf.Bytes()

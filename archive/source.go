@@ -3,7 +3,8 @@ package archive
 import (
 	"bytes"
 	"crypto/sha256"
-	"fmt"
+	"hash"
+	"io"
 
 	"github.com/rattlery/core/manifest"
 )
@@ -15,61 +16,62 @@ type Source struct {
 	Size int64
 }
 
-func plain(blk *[block]byte) {
-	copy(blk[offMode:], modeFile)
-
-	for pos := offSum; pos < offSum+sumLen; pos++ {
-		blk[pos] = ' '
-	}
-
-	copy(blk[offSum:], fmt.Sprintf("%06o", checksum(blk)))
-	blk[offSum+sumDigits] = 0
+func SourceHash(tar []byte) (Source, error) {
+	return SourceHashFrom(bytes.NewReader(tar), int64(len(tar)))
 }
 
-func SourceHash(tar []byte) (Source, error) {
-	_, _, err := Validate(bytes.NewReader(tar), int64(len(tar)))
+func SourceHashFrom(r io.Reader, size int64) (Source, error) {
+	snk := &source{digest: sha256.New(), size: endBlocks * block, pad: 0, skip: false}
+
+	_, _, err := scan(r, size, snk)
 	if err != nil {
 		return Source{}, err
 	}
 
-	var size int64
-
-	digest := sha256.New()
-
-	for off := 0; off+block <= len(tar); {
-		blk := (*[block]byte)(tar[off : off+block])
-		if *blk == [block]byte{} {
-			break
-		}
-
-		ent, perr := parseHeader(blk)
-		if perr != nil {
-			return Source{}, perr
-		}
-
-		end := off + block + int(padded(ent.size))
-		if ent.path != ManifestName || ent.leaf == dirKind {
-			head := *blk
-			if ent.leaf != dirKind {
-				plain(&head)
-			}
-
-			_, _ = digest.Write(head[:])
-			_, _ = digest.Write(tar[off+block : end])
-
-			size += int64(end - off)
-		}
-
-		off = end
-	}
-
-	_, _ = digest.Write(make([]byte, endBlocks*block))
-
-	size += endBlocks * block
+	_, _ = snk.digest.Write(make([]byte, endBlocks*block))
 
 	var sum [sha256.Size]byte
 
-	digest.Sum(sum[:0])
+	snk.digest.Sum(sum[:0])
 
-	return Source{Hash: manifest.FormatHash(sum), Size: size}, nil
+	return Source{Hash: manifest.FormatHash(sum), Size: snk.size}, nil
+}
+
+type source struct {
+	digest hash.Hash
+	size   int64
+	pad    int64
+	skip   bool
+}
+
+func (s *source) begin(ent entry) error {
+	s.skip = ent.path == ManifestName && ent.leaf != dirKind
+	if s.skip {
+		return nil
+	}
+
+	leaf := ent.leaf
+	if leaf == execKind {
+		leaf = fileKind
+	}
+
+	head := header(ent.path, leaf, ent.size)
+	s.pad = padded(ent.size) - ent.size
+	s.size += block + padded(ent.size)
+
+	return s.write(head[:])
+}
+
+func (s *source) write(p []byte) error {
+	if !s.skip {
+		_, _ = s.digest.Write(p)
+	}
+
+	return nil
+}
+
+func (s *source) end() error {
+	var zero [block]byte
+
+	return s.write(zero[:s.pad])
 }

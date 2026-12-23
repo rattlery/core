@@ -6,6 +6,9 @@ import (
 	"math"
 	"path/filepath"
 	"testing"
+	"testing/fstest"
+	"testing/iotest"
+	"time"
 
 	"github.com/rattlery/core/archive"
 	"github.com/rattlery/core/manifest"
@@ -60,6 +63,32 @@ func FuzzValidate(f *testing.F) {
 		err = archive.Write(&out, tarTree(t, data))
 		if err != nil || !bytes.Equal(out.Bytes(), data) {
 			t.Fatalf("Write gives %v and other bytes for an accepted archive", err)
+		}
+	})
+}
+
+func FuzzSourceHash(f *testing.F) {
+	seedArchives(f, math.MaxInt)
+	f.Add(packed(f, fstest.MapFS{
+		manifestName: mapFile([]byte("{}")),
+		"run.sh":     {Data: []byte("echo"), Mode: 0o755, ModTime: time.Time{}, Sys: nil},
+	}), int16(0))
+	f.Add(packed(f, fstest.MapFS{manifestName + "/a": mapFile(nil)}), int16(0))
+
+	f.Fuzz(func(t *testing.T, data []byte, delta int16) {
+		want, wantErr := archive.SliceSourceHash(data)
+
+		got, err := archive.SourceHash(data)
+		if got != want || !errors.Is(err, wantErr) {
+			t.Fatalf("SourceHash %+v %v, before %+v %v", got, err, want, wantErr)
+		}
+
+		size := int64(len(data)) + int64(delta)
+		_, _, checked := archive.Validate(bytes.NewReader(data), size)
+
+		got, err = archive.SourceHashFrom(iotest.HalfReader(bytes.NewReader(data)), size)
+		if !errors.Is(err, checked) || delta == 0 && got != want {
+			t.Fatalf("SourceHashFrom %+v %v, want %+v %v", got, err, want, checked)
 		}
 	})
 }
