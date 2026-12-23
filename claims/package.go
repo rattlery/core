@@ -186,6 +186,7 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 			return Bundle{}, err
 		}
 
+		restOn(props, walk.restsOn(want))
 		out.Properties, modules = append(out.Properties, props...), append(modules, from...)
 
 		if len(out.Properties) > MaxProperties {

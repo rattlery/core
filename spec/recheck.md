@@ -119,7 +119,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 - The library `Locate` plans sets `proved = False`, or one that is proved depends on one that does. Only `Package` takes such a library, beside a proved one.
 - A test of the library sets any argument but `name`, `crate`, `size`, `timeout`, `large`, `flaky`, `testonly`, `tags` and an empty `cc_deps`, with the limits above, `proved = False`, or one that says its library's setting again: `proved = True` when the library does not set `proved = False`, `logic` with the same value, `crate_env` with the same entries, and `axioms` with the same list when the library sets `proved = False`. A test that sets `proved = False` takes nothing from the claims, since the library is built and proved as a target of its own.
 - A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
-- A dependency is neither under `@rattle//` nor a `rattle_library` in the archive.
+- A dependency is neither under `@rattle//`, nor a `rattle_library` in the archive, nor a label `@rtly_<owner>_<name>//...` of a package that `rattlery.json` at the root lists in `deps`.
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
 
@@ -181,6 +181,14 @@ An `alias` nearer to the root than a library, with its name and another `actual`
 A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
 
 A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
+
+#### Dependencies on other packages
+
+A label of a package in `deps` is followed no further. That package's libraries are never claimed here. A library of the archive may use such a label itself or through other libraries of the archive. Every property of that library names the package in its `scope`.
+
+The note reads `rests on <owner>/<name> <version>`. Several are in the order of the names, separated by commas. A `scope` the property already has comes first, then a semicolon and a space. The whole is cut to 200 bytes. A listed package that no library uses is not named.
+
+A re-check must also give Bazel each listed package as the module `rtly_<owner>_<name>`.
 
 #### Partly proved packages
 
