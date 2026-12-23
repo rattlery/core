@@ -18,7 +18,13 @@
 1.2.3.4	refuse	four parts
 01.2.3	refuse	leading zero
 1.2.03	refuse	leading zero patch
-1.2.3+build	refuse	build
+1.2.3+build	ok	build metadata
+1.2.3-rc.1+20130313144700	ok	pre-release and build
+1.2.3+Exp-sha.001	ok	build takes capitals, hyphens and leading zeros
+1.2.3+	refuse	empty build
+1.2.3+a..b	refuse	empty build part
+1.2.3+a+b	refuse	two plus signs
+1.2.3+a_b	refuse	underscore in build
 1.2.3-	refuse	empty prerelease
 1.2.3-01	refuse	prerelease leading zero
 1.2.3-Alpha	refuse	prerelease capital
@@ -29,7 +35,7 @@ v1.2.3	refuse	v prefix
 1.2.3-a..b	refuse	empty part
 1.0.0-9999999999	refuse	prerelease far over int
 1.2.3-a_b	refuse	underscore
-1.2.3-a-b	refuse	hyphen in part
+1.2.3-a-b	ok	hyphen in part
 	refuse	empty
 1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	refuse	65 bytes
 1.2.3 	refuse	space

@@ -18,3 +18,4 @@ prerelease-mixed	numeric and alphanumeric pre-release parts
 size-at-cap	exactly the largest manifest, 65536 bytes
 smallest	version 0.0.0 and a source file of 91204 bytes
 version-64-bytes	a version of the largest length
+version-build	a hyphen in a pre-release part and build metadata with a capital and a leading zero

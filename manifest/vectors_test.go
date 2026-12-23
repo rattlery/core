@@ -16,7 +16,7 @@ import (
 
 const (
 	number      = "(0|[1-9][0-9]*)"
-	versionTail = `(-[0-9a-z]+(\.[0-9a-z]+)*)?$`
+	versionTail = `(-[0-9a-z-]+(\.[0-9a-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`
 	refuseText  = "refuse"
 	maxManifest = 65536
 	maxVersion  = 64
@@ -37,12 +37,21 @@ var (
 	constRow    = regexp.MustCompile("(?m)^\\| `(MAX_[A-Z_]+)` \\| (\\d+) \\|")
 )
 
+func withoutBuild(version string) string {
+	release, _, _ := strings.Cut(version, "+")
+
+	return release
+}
+
 func versionOK(text string) bool {
 	if len(text) > maxVersion || !versionForm.MatchString(text) {
 		return false
 	}
 
-	for part := range strings.FieldsFuncSeq(text, func(r rune) bool { return r == '.' || r == '-' }) {
+	release, _, _ := strings.Cut(text, "+")
+	numbers, pre, _ := strings.Cut(release, "-")
+
+	for part := range strings.FieldsFuncSeq(numbers+"."+pre, func(r rune) bool { return r == '.' }) {
 		if strings.Trim(part, "0123456789") != "" {
 			continue
 		}
@@ -370,7 +379,8 @@ func TestOrderVectors(t *testing.T) {
 
 	for _, row := range tsv(t, "order.tsv", 3) {
 		want, err := strconv.Atoi(row[2])
-		if err != nil || want < -1 || want > 1 || (row[0] == row[1]) != (want == 0) {
+		if err != nil || want < -1 || want > 1 ||
+			(withoutBuild(row[0]) == withoutBuild(row[1])) != (want == 0) {
 			t.Errorf("bad order line %q", row)
 		}
 

@@ -18,7 +18,7 @@ var ErrReplace = errors.New("the replace entry is not valid")
 func ValidEntry(name, version string) bool {
 	number, found := strings.CutPrefix(version, "v")
 
-	plain := found && !strings.Contains(number, "-") && manifest.ValidVersion(number)
+	plain := found && !strings.ContainsAny(number, "-+") && manifest.ValidVersion(number)
 
 	return name == "rtly" && plain
 }

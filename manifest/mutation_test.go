@@ -302,6 +302,7 @@ func numeric(text string) bool {
 }
 
 func refCompare(left, right string) int {
+	left, right = withoutBuild(left), withoutBuild(right)
 	leftCore, leftPre, _ := strings.Cut(left, "-")
 	rightCore, rightPre, _ := strings.Cut(right, "-")
 
@@ -378,6 +379,7 @@ func TestVersionOrderAgainstReference(t *testing.T) {
 	pres := []string{
 		"", "alpha", "alpha.1", "alpha.beta", "alpha.2", "alpha.10", "beta", "beta.2", "beta.11",
 		"rc.1", "0", "1", "2", "11", "1.2", "1.a", "a-b", "A", "a", "0a", "alpha.1.2",
+		"alpha+b", "rc.1+a.001",
 	}
 
 	all := make([]string, 0, len(cores)*len(pres))

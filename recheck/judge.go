@@ -100,12 +100,14 @@ func Judge(claimed []claims.Property, statuses []Status) ([]Property, []string, 
 	covering := make(map[string][]Status, len(statuses))
 
 	for _, stat := range statuses {
-		_, dup := declared[stat.Name]
+		name := claims.Name(stat.Name)
+
+		_, dup := declared[name]
 		if dup {
 			return nil, nil, fmt.Errorf("%w: declaration %q", ErrDuplicate, stat.Name)
 		}
 
-		declared[stat.Name] = stat
+		declared[name] = stat
 		covering[stat.Covers] = append(covering[stat.Covers], stat)
 	}
 

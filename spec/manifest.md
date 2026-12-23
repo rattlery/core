@@ -107,7 +107,7 @@ The fields, in bytewise key order, which is the order of the checks:
 | `license` | 1 to `MAX_LICENCE_IDS` identifiers, each a line of `licences.txt` compared byte for byte, so in the exact case of the SPDX list. Joined all by ` OR ` or all by ` AND `, with a single space each side. No brackets, no `WITH`. At most `MAX_LICENCE` bytes. The same identifier twice is allowed |
 | `name` | `owner/name` with one slash. Each part is `a-z`, `0-9` and hyphen, with no leading, trailing or double hyphen, and is no Windows device name. The owner is 1 to `MAX_OWNER` bytes and may start with a digit, since it is a GitHub login in lower case. The name is 1 to `MAX_NAME` bytes and starts with a letter |
 | `toolchain` | A hash: the toolchain archive the build used. For the compiler's own package, the hash of its `antt` binary |
-| `version` | `MAJOR.MINOR.PATCH`, each without a leading zero and at most `MAX_VERSION_PART`. Optionally a hyphen and dot-separated pre-release parts of `0-9a-z`, none empty. A numeric pre-release part has no leading zero and is at most `MAX_VERSION_PART`. No build metadata. At most `MAX_VERSION` bytes |
+| `version` | `MAJOR.MINOR.PATCH`, each without a leading zero and at most `MAX_VERSION_PART`. Optionally a hyphen and dot-separated pre-release parts of `0-9a-z`, none empty. A pre-release part may hold a hyphen. A numeric pre-release part has no leading zero and is at most `MAX_VERSION_PART`. Optionally then `+` and dot-separated build parts of `0-9A-Za-z` and hyphen, none empty. At most `MAX_VERSION` bytes |
 
 A hash is the form of `ParseHash`.
 
@@ -121,7 +121,9 @@ A Windows device name is `CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9` and `LPT1`
 
 ### Versions
 
-The order is semver 2.0.0 section 11 for versions without build metadata: the three numbers compared as numbers, a version with a pre-release below the same version without one, pre-release parts compared from the left, a numeric part below an alphanumeric one, numeric parts as numbers and alphanumeric parts bytewise, and the shorter list below the longer when all earlier parts are equal. `x/mod/semver` gives the same order for these texts, and `order.tsv` is made by it.
+Build metadata is kept and shown as written, and has no part in the order, as in Cargo. Two versions are the same version when `CompareVersions` gives 0, which is when they differ in build metadata at most. The hub refuses the second of them as already published. Pre-release parts take no capital, since `RC1` and `rc1` would be two versions that share one folder on a disk that ignores case.
+
+The order is semver 2.0.0 section 11: the three numbers compared as numbers, a version with a pre-release below the same version without one, pre-release parts compared from the left, a numeric part below an alphanumeric one, numeric parts as numbers and alphanumeric parts bytewise, and the shorter list below the longer when all earlier parts are equal. `x/mod/semver` gives the same order for these texts, and `order.tsv` is made by it.
 
 ## Order of the checks
 
