@@ -18,7 +18,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
-A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass. The files read.md, log.md, ledger.md and trust.md are short notes saying the v1 design is not planned.
+A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass.
 
 ## Commands
 

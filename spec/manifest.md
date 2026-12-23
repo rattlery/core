@@ -172,7 +172,7 @@ source=sha256:c3d2...
 dep=acme/algebra 2.1.0 sha256:77c0...
 ```
 
-The key is `Hash` of those lines, each ended by a newline, with one `dep` line for each dependency in manifest order: its name, its version and its manifest hash, each after a single space. The `source` line holds the hash of the file with role `source`. The rule for using a hit is in read.md.
+The key is `Hash` of those lines, each ended by a newline, with one `dep` line for each dependency in manifest order: its name, its version and its manifest hash, each after a single space. The `source` line holds the hash of the file with role `source`.
 
 ## Skeleton
 
