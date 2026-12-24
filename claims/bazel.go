@@ -53,7 +53,10 @@ type Plan struct {
 	Axioms   []string
 
 	dir string
-	pkg target
+	// own is OwnName by the name in Properties.
+	own       plainNames
+	uncovered string
+	pkg       target
 }
 
 func Bazel(dir string) (Plan, error) {
@@ -72,15 +75,19 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
+	props, own := properties(dir, &pkg)
+
 	return Plan{
 		Library:    pkg.library,
 		Package:    "",
 		Tests:      pkg.tests,
-		Properties: properties(dir, &pkg),
+		Properties: props,
 		Unproved:   pkg.unproved,
 		Axioms:     pkg.axioms,
 		dir:        dir,
 		pkg:        pkg,
+		own:        own,
+		uncovered:  "",
 	}, nil
 }
 
@@ -97,12 +104,16 @@ func (plan *Plan) Claims(root, hash string) ([]byte, error) {
 		plan.Library+".verdict.axioms",
 	)
 
-	return plan.encode(hash, properties(plan.dir, &plan.pkg), countAxioms(listed))
+	props, _ := properties(plan.dir, &plan.pkg)
+
+	return plan.encode(hash, props, countAxioms(listed))
 }
 
 // Unbuilt gives the claims of a source that no build has proved: every property is assumed.
 func (plan *Plan) Unbuilt(hash string) ([]byte, error) {
-	return plan.encode(hash, assume(properties(plan.dir, &plan.pkg)), 0)
+	props, _ := properties(plan.dir, &plan.pkg)
+
+	return plan.encode(hash, assume(props), 0)
 }
 
 func assume(props []Property) []Property {
@@ -133,7 +144,7 @@ func isMemorySafe(prop *Property) bool {
 	return prop.Name == memorySafe || prop.Name == prop.Covers+"::"+memorySafe
 }
 
-func properties(dir string, pkg *target) []Property {
+func properties(dir string, pkg *target) ([]Property, plainNames) {
 	found := unqualified(dir, pkg)
 
 	return qualify(found.props, found.modules, found.again)

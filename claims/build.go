@@ -639,7 +639,7 @@ func (p *parsed) statement(words []lexeme) {
 		p.assign(head, words[2:])
 	case second != "(":
 		p.forget(words)
-		p.doubtf(head.line, "it has a statement that begins with %.40q", head.text)
+		p.doubtf(head.line, "it has a statement that begins with %s", quoted(head.text, quotedWord))
 	case head.text == loadStatement:
 		p.load(head.line, words[2:])
 	default:
@@ -671,7 +671,7 @@ func (p *parsed) assign(head lexeme, words []lexeme) {
 
 	if reserved(head.text) || expr.failed || expr.opaque || expr.at < len(words) {
 		p.forget([]lexeme{head})
-		p.doubtf(head.line, "it sets %.40q to more than a plain value", head.text)
+		p.doubtf(head.line, "it sets %s to more than a plain value", quoted(head.text, quotedWord))
 
 		return
 	}
@@ -729,15 +729,18 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 	rattle := !module.opaque && module.text == rulesFile && alias == symbol
 
 	if reserved(alias) && !rattle {
-		p.doubtf(line, "it loads %.40q from %.100q", alias, module.text)
+		p.doubtf(
+			line, "it loads %s from %s",
+			quoted(alias, quotedWord), quoted(module.text, quotedPath),
+		)
 	}
 
 	neighbour := offered(module, alias, symbol)
 	if external(module.text) && !neighbour {
 		p.doubtf(
-			line, "it loads from %.100q, which the checker does not have (move what needs that "+
+			line, "it loads from %s, which the checker does not have (move what needs that "+
 				"to a BUILD file in another folder)",
-			module.text,
+			quoted(module.text, quotedPath),
 		)
 	}
 
@@ -798,7 +801,11 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 	args := expr.arguments()
 
 	if expr.failed || expr.at < len(words) {
-		p.doubtf(head.line, "the call of %.40q holds more than plain values", head.text)
+		p.doubtf(
+			head.line,
+			"the call of %s holds more than plain values",
+			quoted(head.text, quotedWord),
+		)
 
 		return
 	}
@@ -812,8 +819,8 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 		p.outputs(head, args)
 	default:
 		p.doubtf(
-			head.line, "it calls %.40q, which can declare targets and files that it does not show",
-			head.text,
+			head.line, "it calls %s, which can declare targets and files that it does not show",
+			quoted(head.text, quotedWord),
 		)
 	}
 }
@@ -826,7 +833,7 @@ func (p *parsed) settings(head lexeme, args map[string]value, positional int) {
 
 	for key := range args {
 		if positional > 0 || !slices.Contains(harmless, key) {
-			p.doubtf(head.line, "package() sets %.40q", key)
+			p.doubtf(head.line, "package() sets %s", quoted(key, quotedWord))
 		}
 	}
 }
@@ -840,16 +847,16 @@ func (p *parsed) outputs(head lexeme, args map[string]value) {
 		}
 
 		if unreadable(got) {
-			p.doubtf(head.line, "%.40q has outputs that cannot be read", head.text)
+			p.doubtf(head.line, "%s has outputs that cannot be read", quoted(head.text, quotedWord))
 		}
 
 		for _, out := range append([]string{got.str}, got.list...) {
 			if shadows(out) || p.standsIn(ownName(out)) {
 				p.doubtf(
 					head.line,
-					"%.40q makes %.100q, which would stand in for a source",
-					head.text,
-					out,
+					"%s makes %s, which would stand in for a source",
+					quoted(head.text, quotedWord),
+					quoted(out, quotedPath),
 				)
 			}
 		}

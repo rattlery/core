@@ -51,7 +51,8 @@ func FuzzParseReport(f *testing.F) {
 
 		seen := map[string]bool{}
 
-		for _, st := range got {
+		for idx := range got {
+			st := &got[idx]
 			if st.Name == "" || st.Status == "" || seen[st.Name] {
 				t.Fatalf("accepted %q as %+v", raw, got)
 			}

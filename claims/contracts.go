@@ -85,7 +85,9 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		proved:   true,
 	})
 
-	return qualify(found.props, found.modules, found.again)
+	props, _ := qualify(found.props, found.modules, found.again)
+
+	return props
 }
 
 func sourced(dir string, pkg *target) *collection {
@@ -190,7 +192,7 @@ func fromCode(dir string, pkg *target, into *collection) {
 
 		if one.why != "" {
 			into.warnings = append(into.warnings, fmt.Sprintf(
-				"%.100q line %d: %s", "src/"+rel, one.line, one.why,
+				"%s line %d: %s", quoted("src/"+rel, quotedPath), one.line, one.why,
 			))
 		}
 
@@ -364,8 +366,9 @@ func (d *distinct) number(last *numbered, text string) int {
 }
 
 // qualify drops repeated properties and tells apart the names that two of them share. Those at the
-// places in again come once more after all others, so that no other name moves.
-func qualify(props []Property, modules []string, again []int) []Property {
+// places in again come once more after all others, so that no other name moves. It also gives the
+// names without a module of those that the module made too long.
+func qualify(props []Property, modules []string, again []int) ([]Property, plainNames) {
 	seen := newDistinct()
 	uses := make(map[string]int, len(props))
 
@@ -378,6 +381,7 @@ func qualify(props []Property, modules []string, again []int) []Property {
 	}
 
 	out := make([]Property, 0, len(seen.met))
+	plain := make([]naming, 0, len(seen.met))
 	places := make([]int, len(props))
 
 	for idx, prop := range props {
@@ -390,6 +394,10 @@ func qualify(props []Property, modules []string, again []int) []Property {
 
 		places[idx], seen.met[key] = len(out), len(out)
 
+		plain = append(plain, naming{
+			module: modules[idx], name: prop.Name, shared: uses[prop.Name] > 1,
+		})
+
 		if uses[prop.Name] > 1 {
 			prop.Name = clip(modules[idx]+"::"+prop.Name, maxName)
 		}
@@ -397,13 +405,68 @@ func qualify(props []Property, modules []string, again []int) []Property {
 		out = append(out, prop)
 	}
 
-	number(out)
+	numberAll(out)
 
 	for idx, at := range again {
 		again[idx] = places[at]
 	}
 
-	return repeated(out, again)
+	first := len(out)
+	out = repeated(out, again)
+
+	for _, at := range again[:len(out)-first] {
+		plain = append(plain, plain[at])
+	}
+
+	return out, ownNames(out, plain, first)
+}
+
+// plainNames holds the names of properties before their module was put in front, by the final name.
+type plainNames map[string]string
+
+// naming is the name of a property before its module was put in front.
+type naming struct {
+	module string
+	name   string
+	shared bool
+}
+
+// ownNames gives the plain name of each property whose name the module made too long, by that
+// name. The repeats, which start at first, are numbered as their library alone would number them.
+func ownNames(props []Property, plain []naming, first int) plainNames {
+	if !slices.ContainsFunc(plain, func(one naming) bool { return one.shared }) {
+		return nil
+	}
+
+	places := map[string][]int{}
+
+	for idx := range plain {
+		library, _, _ := strings.Cut(plain[idx].module, "::")
+		places[library] = append(places[library], idx)
+	}
+
+	own := plainNames{}
+
+	for _, among := range places {
+		names, fixed := make([]string, len(among)), 0
+
+		for idx, at := range among {
+			names[idx] = plain[at].name
+			if at < first {
+				fixed++
+			}
+		}
+
+		number(names, fixed)
+
+		for idx, at := range among {
+			if plain[at].shared && len(plain[at].module+"::"+names[idx]) > maxName {
+				own[props[at].Name] = names[idx]
+			}
+		}
+	}
+
+	return own
 }
 
 // repeated adds the properties at these places once more, or none of them where one is assumed or
@@ -421,7 +484,7 @@ func repeated(props []Property, again []int) []Property {
 		all = append(all, props[at])
 	}
 
-	number(all)
+	numberAll(all)
 
 	size := 1
 
@@ -437,19 +500,32 @@ func repeated(props []Property, again []int) []Property {
 	return all
 }
 
-// number gives .2, .3 and so on to the names that a module could not tell apart.
-func number(props []Property) {
-	taken := make(map[string]bool, len(props))
-	for _, prop := range props {
-		taken[prop.Name] = true
+func numberAll(props []Property) {
+	names := make([]string, len(props))
+	for idx := range props {
+		names[idx] = props[idx].Name
 	}
 
-	used := make(map[string]bool, len(props))
-	last := map[string]int{}
+	number(names, 0)
 
 	for idx := range props {
-		name := props[idx].Name
-		if !used[name] {
+		props[idx].Name = names[idx]
+	}
+}
+
+// number gives .2, .3 and so on to the names that a module could not tell apart, after the first
+// ones, which stay.
+func number(names []string, first int) {
+	taken := make(map[string]bool, len(names))
+	for _, name := range names {
+		taken[name] = true
+	}
+
+	used := make(map[string]bool, len(names))
+	last := map[string]int{}
+
+	for idx, name := range names {
+		if idx < first || !used[name] {
 			used[name] = true
 
 			continue
@@ -460,7 +536,7 @@ func number(props []Property) {
 
 			next := clip(name, maxName-len(suffix)) + suffix
 			if !taken[next] {
-				taken[next], last[name], props[idx].Name = true, count, next
+				taken[next], last[name], names[idx] = true, count, next
 
 				break
 			}

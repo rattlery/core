@@ -367,7 +367,10 @@ func plainModules(dir string) error {
 		}
 
 		if stems, _ := declared(rel, one.text); len(stems) > 0 {
-			return refuse("src/%.100q declares a module in a file of its own", rel)
+			return refuse(
+				"%s declares a module in a file of its own",
+				quoted("src/"+rel, quotedPath),
+			)
 		}
 	}
 

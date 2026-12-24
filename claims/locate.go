@@ -113,7 +113,8 @@ func Locate(root, library string, opts ...Options) (Plan, error) {
 		return Plan{}, refuse("%s sets proved = False, so building it proves nothing", library)
 	}
 
-	plan.Properties = properties(plan.dir, &plan.pkg)
+	plan.Properties, plan.own = properties(plan.dir, &plan.pkg)
+	plan.uncovered = uncovered(found.beside(library))
 
 	return plan, nil
 }
@@ -126,14 +127,31 @@ type candidate struct {
 	line int
 }
 
-func (c *candidate) place() string { return fmt.Sprintf("%.100q line %d", c.file, c.line) }
+func (c *candidate) place() string {
+	return fmt.Sprintf("%s line %d", quoted(c.file, quotedPath), c.line)
+}
 
 type libraries struct {
 	chosen   map[string]candidate
 	refused  map[string]string
 	laid     layout
 	warnings []string
-	opts     []Options
+	// missing names the libraries that are left out, or that may be there unseen.
+	missing []string
+	opts    []Options
+}
+
+// beside names every library of the workspace but this one, and those that may be there unseen.
+func (l *libraries) beside(library string) []string {
+	out := slices.Clone(l.missing)
+
+	for name := range l.chosen {
+		if name != library {
+			out = append(out, quoted(name, quotedName))
+		}
+	}
+
+	return out
 }
 
 func (l *libraries) want(library string) (label, error) {
@@ -146,7 +164,7 @@ func (l *libraries) want(library string) (label, error) {
 		return label{}, refuse("%s", why)
 	}
 
-	return label{}, refuse("0 packages hold a rattle_library named %.60q", library)
+	return label{}, refuse("0 packages hold a rattle_library named %s", quoted(library, quotedName))
 }
 
 // pick claims the one declaration of a name that is nearest to the root, so that a copy kept
@@ -156,10 +174,7 @@ func (l *libraries) pick(name string, all []candidate) {
 	tied := len(all) > 1 && depth(all[1].pkg) == depth(first.pkg)
 
 	if why := unclaimable(name, all, tied); why != "" {
-		l.refused[name] = why
-		l.warnings = append(l.warnings, fmt.Sprintf(
-			"the rattle_library %.60q is not claimed: %s", name, why,
-		))
+		l.refuse(name, why)
 
 		return
 	}
@@ -167,11 +182,20 @@ func (l *libraries) pick(name string, all []candidate) {
 	l.chosen[name] = first
 
 	for _, other := range all[1:] {
+		l.missing = append(l.missing, "another "+quoted(name, quotedName)+" in "+other.place())
 		l.warnings = append(l.warnings, fmt.Sprintf(
-			"%s: the rattle_library %.60q is not claimed, the one in %s is",
-			other.place(), name, first.place(),
+			"%s: the rattle_library %s is not claimed, the one in %s is",
+			other.place(), quoted(name, quotedName), first.place(),
 		))
 	}
+}
+
+func (l *libraries) refuse(name, why string) {
+	l.refused[name] = why
+	l.missing = append(l.missing, quoted(name, quotedName))
+	l.warnings = append(l.warnings, fmt.Sprintf(
+		"the rattle_library %s is not claimed: %s", quoted(name, quotedName), why,
+	))
 }
 
 func depth(pkg string) int {
@@ -193,6 +217,7 @@ func (l *libraries) shadowed(name string, first candidate, over *overhead) bool 
 		}
 
 		l.refused[name] = why
+		l.missing = append(l.missing, quoted(name, quotedName))
 
 		return true
 	}
@@ -204,14 +229,11 @@ func (l *libraries) shadowed(name string, first candidate, over *overhead) bool 
 		}
 
 		why := fmt.Sprintf(
-			"%.100q line %d: an alias of this name leads elsewhere",
-			one.file,
+			"%s line %d: an alias of this name leads elsewhere",
+			quoted(one.file, quotedPath),
 			one.said.line,
 		)
-		l.refused[name] = why
-		l.warnings = append(l.warnings, fmt.Sprintf(
-			"the rattle_library %.60q is not claimed: %s", name, why,
-		))
+		l.refuse(name, why)
 
 		return true
 	}
@@ -280,8 +302,8 @@ func unclaimable(name string, all []candidate, tied bool) string {
 	switch {
 	case tied:
 		return fmt.Sprintf(
-			"%d packages hold a rattle_library named %.60q, such as %s and %s",
-			len(all), name, first.place(), all[1].place(),
+			"%d packages hold a rattle_library named %s, such as %s and %s",
+			len(all), quoted(name, quotedName), first.place(), all[1].place(),
 		)
 	case first.why != "":
 		return first.place() + ": " + first.why
@@ -307,7 +329,7 @@ func scan(root string) (libraries, error) {
 
 		rel = filepath.ToSlash(rel)
 		if obeyed(rel, entry) {
-			return refuse("Bazel would obey the file %.100q", rel)
+			return refuse("Bazel would obey the file %s", quoted(rel, quotedPath))
 		}
 
 		if entry.IsDir() {
@@ -392,8 +414,9 @@ func (h *held) unproved(why string) []string {
 	for idx := range h.build.calls {
 		if lib := &h.build.calls[idx]; lib.rule == libraryRule && unprovedLibrary(lib) {
 			out = append(out, fmt.Sprintf(
-				"%.100q line %d: the rattle_library %.60q sets proved = False and is not claimed, "+
-					"as its folder %s", h.file, lib.line, lib.text(attrName), why,
+				"%s line %d: the rattle_library %s sets proved = False and is not claimed, "+
+					"as its folder %s", quoted(h.file, quotedPath), lib.line,
+				quoted(lib.text(attrName), quotedName), why,
 			))
 		}
 	}
@@ -401,11 +424,27 @@ func (h *held) unproved(why string) []string {
 	return out
 }
 
+// unseen names what a file may declare beside the libraries whose names it shows.
+func (h *held) unseen(hidden int) []string {
+	switch {
+	case hidden > 0:
+		return []string{fmt.Sprintf(
+			"any library that %s may declare by a macro or an unread name, as on line %d",
+			quoted(h.file, quotedPath), hidden,
+		)}
+	case h.build.why != "" && h.mentions:
+		return []string{"any library of " + quoted(h.file, quotedPath)}
+	default:
+		return nil
+	}
+}
+
 func (s *shipped) claimable() libraries {
 	out := libraries{
 		chosen:   map[string]candidate{},
 		refused:  map[string]string{},
 		warnings: s.aside,
+		missing:  nil,
 		opts:     nil,
 		laid:     usualGlob,
 	}
@@ -426,12 +465,14 @@ func (s *shipped) claimable() libraries {
 
 		if one.build.why != "" && one.mentions {
 			out.warnings = append(out.warnings, fmt.Sprintf(
-				"%.100q line %d: %s, so no library of this file is claimed",
-				one.file, one.build.line, one.build.why,
+				"%s line %d: %s, so no library of this file is claimed",
+				quoted(one.file, quotedPath), one.build.line, one.build.why,
 			))
 		}
 
-		over.add(one, s.hides(one))
+		line := s.hides(one)
+		over.add(one, line)
+		out.missing = append(out.missing, one.unseen(line)...)
 
 		for name, from := range s.declared(one) {
 			found[name] = append(found[name], from)
@@ -442,8 +483,8 @@ func (s *shipped) claimable() libraries {
 
 	for _, file := range s.macros {
 		out.warnings = append(out.warnings, fmt.Sprintf(
-			"%.100q can declare a %s that no BUILD file shows, and none such is claimed",
-			file,
+			"%s can declare a %s that no BUILD file shows, and none such is claimed",
+			quoted(file, quotedPath),
 			libraryRule,
 		))
 	}
@@ -603,6 +644,8 @@ func (c *closure) plan(want label) (Plan, error) {
 		Axioms:     pkg.axioms,
 		dir:        filepath.Join(c.root, filepath.FromSlash(want.pkg)),
 		pkg:        pkg,
+		own:        nil,
+		uncovered:  "",
 	}, nil
 }
 
@@ -716,7 +759,7 @@ func (c *closure) deps(lib *call, from string) error {
 
 		next, ok := parseLabel(dep, from)
 		if !ok {
-			return refuse("it depends on %.100q, which is outside the archive", dep)
+			return refuse("it depends on %s, which is outside the archive", quoted(dep, quotedPath))
 		}
 
 		if c.seen[next] || c.claims[next] {
@@ -858,7 +901,7 @@ func (c *closure) library(want label) (call, error) {
 	}
 
 	if lib.flaw != "" {
-		return call{}, refuse("%.100q line %d: %s", loaded.file, lib.line, lib.flaw)
+		return call{}, refuse("%s line %d: %s", quoted(loaded.file, quotedPath), lib.line, lib.flaw)
 	}
 
 	err = c.strict(filepath.Join(c.root, filepath.FromSlash(want.pkg)), &lib, want.name)
@@ -922,8 +965,8 @@ func proofSettings(lib *call, name string) error {
 	logic, given := lib.args[attrLogic]
 	if given && (logic.kind != kindString || logic.str != frontLogic) {
 		return refuse(
-			"the rattle_library %s sets logic to other than %q, the one the hub takes",
-			name, frontLogic,
+			"the rattle_library %s sets logic to other than %s, the one the hub takes",
+			name, quoted(frontLogic, quotedPath),
 		)
 	}
 
@@ -958,7 +1001,7 @@ func (c *closure) load(pkg string) (folder, error) {
 
 	calls, err := c.parse(dir, found.text)
 	if err != nil {
-		return folder{}, refuse("%.100q: %v", file, err)
+		return folder{}, refuse("%s: %v", quoted(file, quotedPath), err)
 	}
 
 	err = noSubpackages(dir)

@@ -21,7 +21,7 @@ func oldAndNew(t *testing.T) ([]claims.Property, []claims.Plan) {
 
 	dir := t.TempDir()
 
-	for _, name := range []string{covered, "two"} {
+	for _, name := range []string{covered, secondName} {
 		folder := filepath.Join(dir, name, "src")
 
 		err := os.MkdirAll(folder, 0o750)

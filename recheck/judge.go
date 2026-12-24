@@ -91,36 +91,54 @@ func Duplicates(claimed []claims.Property) []string {
 // claim is proved when a declaration that the compiler admitted or accepted has its name and every
 // text the claim shows, or covers it under a name that gained a module.
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, []string, error) {
-	err := validateClaims(claimed)
+	met, err := meet(claimed, statuses)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	declared := make(map[string]Status, len(statuses))
-	covering := make(map[string][]Status, len(statuses))
+	props := make([]Property, 0, len(claimed))
+	for idx := range claimed {
+		props = append(props, Property{Name: claimed[idx].Name, Proved: met[idx] != nil})
+	}
 
-	for _, stat := range statuses {
+	return props, Duplicates(claimed), nil
+}
+
+// meet gives the proved declaration that each claim is, or nil.
+func meet(claimed []claims.Property, statuses []Status) ([]*Status, error) {
+	err := validateClaims(claimed)
+	if err != nil {
+		return nil, err
+	}
+
+	declared := make(map[string]*Status, len(statuses))
+	covering := make(map[string][]*Status, len(statuses))
+
+	for idx := range statuses {
+		stat := &statuses[idx]
 		name := claims.Name(stat.Name)
 
 		_, dup := declared[name]
 		if dup {
-			return nil, nil, fmt.Errorf("%w: declaration %q", ErrDuplicate, stat.Name)
+			return nil, fmt.Errorf("%w: declaration %q", ErrDuplicate, stat.Name)
 		}
 
 		declared[name] = stat
 		covering[stat.Covers] = append(covering[stat.Covers], stat)
 	}
 
-	shared := Duplicates(claimed)
-	props := make([]Property, 0, len(claimed))
+	met := make([]*Status, len(claimed))
 
-	for _, prop := range claimed {
-		stat := declared[prop.Name]
-		proved := proves(&stat, &prop) || renamed(covering[prop.Covers], &prop)
-		props = append(props, Property{Name: prop.Name, Proved: proved})
+	for idx := range claimed {
+		prop := &claimed[idx]
+
+		met[idx] = declared[prop.Name]
+		if met[idx] == nil || !proves(met[idx], prop) {
+			met[idx] = renamed(covering[prop.Covers], prop)
+		}
 	}
 
-	return props, shared, nil
+	return met, nil
 }
 
 func proves(stat *Status, prop *claims.Property) bool {
@@ -129,24 +147,39 @@ func proves(stat *Status, prop *claims.Property) bool {
 		same(prop.Covers, stat.Covers) && same(prop.Statement, stat.Statement)
 }
 
-// renamed holds when exactly one declaration is the claim under a longer name, and it is proved.
-// Its scope has to be the claim's own, so that no new assumption passes unsaid.
-func renamed(covered []Status, prop *claims.Property) bool {
+// renamed gives the one declaration that is the claim under a longer name, if it is proved. A name
+// that was cut no longer ends in the claim's, so its own name stands in where no other fits.
+func renamed(covered []*Status, prop *claims.Property) *Status {
 	if prop.Covers == "" {
-		return false
+		return nil
 	}
 
-	found, proved := 0, false
+	fit := fitting(covered, prop, func(stat *Status) bool {
+		return strings.HasSuffix(stat.Name, "::"+prop.Name)
+	})
+	if len(fit) == 0 {
+		fit = fitting(covered, prop, func(stat *Status) bool { return stat.ownName == prop.Name })
+	}
 
-	for idx := range covered {
-		stat := &covered[idx]
-		if strings.HasSuffix(stat.Name, "::"+prop.Name) && stat.Scope == prop.Scope &&
+	if len(fit) != 1 || !proves(fit[0], prop) {
+		return nil
+	}
+
+	return fit[0]
+}
+
+// fitting wants the claim's own scope, so that no new assumption passes unsaid.
+func fitting(covered []*Status, prop *claims.Property, named func(*Status) bool) []*Status {
+	var fit []*Status
+
+	for _, stat := range covered {
+		if named(stat) && stat.Scope == prop.Scope &&
 			same(prop.Says, stat.Says) && same(prop.Statement, stat.Statement) {
-			found, proved = found+1, proves(stat, prop)
+			fit = append(fit, stat)
 		}
 	}
 
-	return found == 1 && proved
+	return fit
 }
 
 // same holds when a claim gives no text to show, or the source's own.
