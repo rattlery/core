@@ -57,6 +57,7 @@ func UnpackFrom(src io.ReaderAt, size int64, hash, dir string) error
 func ParseReport(raw []byte) ([]Status, error)
 func Duplicates(claimed []claims.Property) []string
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, []string, error)
+func InDoubt(claimed []claims.Property, statuses []Status) ([]string, error)
 func Stated(claimed []claims.Property, statuses []Status) ([]claims.Property, error)
 func Differing(claimed []claims.Property, checked []Property) ([]string, error)
 func Compare(claimed []claims.Property, checked []Property) (Outcome, error)
@@ -84,6 +85,12 @@ func AllProved(props []Property) bool
 - A valid property name is non-empty, at most `MaxName` bytes, valid UTF-8, and holds no control character: none of U+0000 to U+001F and U+007F. A name that breaks this is `ErrClaim` for a claim and refuses the verdict.
 - `Judge` reads each status name through `claims.Name`. A claim of a long declaration still finds it.
 - `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and the names that several claims share. A claim is met, and so `proved`, when the declaration of its name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A claim that no declaration of its name meets is matched by what it covers, since a name can gain a library or module in front (`sha1::memory safe, no undefined behaviour`). It is met when exactly one declaration has a name ending in `::` and the claim's name, the same `covers` and `scope`, and the claim's `says` and `statement` where it gives them, and that one is proved. When none fits so, the declaration's own name (Properties, below) may equal the claim's name instead, under the same rules. A claim with no `covers`, or that two declarations fit, is not met. A declaration that no claim names is ignored.
+- A claim that gives no `statement` may fit two properties, such as `f.2` for the second clause of `f` and for the second `f`.
+- It is in doubt when the property it would be met by is proved and another that it fits is not. A claim in doubt is not proved.
+- A property fits when its name, that name without the module in front or its own name is the claim's. It also has the `says`, `scope` and `covers` that the claim gives.
+- Where all that fit are proved, or the claim gives its `statement`, there is no doubt.
+- `InDoubt` takes and refuses what `Judge` does. For each claim, in claim order, it gives the reason for the doubt or an empty text.
+- The reason names both properties and asks for the statement.
 - `Stated` takes and refuses what `Judge` does, and gives the claims to show. It never changes a verdict.
 - A claim that `Judge` finds proved comes back with the `says`, `scope`, `covers` and `statement` of its declaration. So one that left them out reads no wider than its proof. Every other claim comes back unchanged.
 - A proved property of a whole library also gets `Plan.Uncovered` at the end of its `scope`, after a semicolon and a space. That may take the `scope` over 200 bytes.
@@ -123,7 +130,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle, `MODULE.bazel` also names `rules_cc` 0.2.18, `rules_python` 1.7.0 and `rules_shell` 0.8.0, and `cache` is a repository cache folder.
 4. In that root, run `BazelCommand(out, BazelVerb(&plan), BazelTargets(&plan)...)`, with a `HOME` outside the root and `out` as a private output folder. `BazelVerb` gives `build` for a plan without tests, where `bazel test` would fail, and `test` otherwise.
-5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It declares only the properties the plan has as `proved`. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It gives the properties the plan has as `proved` the status `accepted`. The others keep theirs. They are never proved and can only put a claim in doubt. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
 `BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
 

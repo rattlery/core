@@ -9,7 +9,7 @@ import (
 // Stated gives each claim that Judge finds proved the words of its declaration, with the libraries
 // it does not cover at the end of its scope. Every other claim comes back as it was made.
 func Stated(claimed []claims.Property, statuses []Status) ([]claims.Property, error) {
-	met, err := meet(claimed, statuses)
+	met, _, err := meet(claimed, statuses)
 	if err != nil {
 		return nil, err
 	}
