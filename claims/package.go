@@ -27,13 +27,13 @@ func Package(root string, opts ...Options) (Bundle, error) {
 	}
 
 	found.opts = opts
-	before := slices.Clip(found.warnings)
-	found.warnings = before
+	before, missing := slices.Clip(found.warnings), slices.Clip(found.missing)
+	found.warnings, found.missing = before, missing
 
 	out, err := found.bundle(root)
 	if err != nil {
 		// Only here, so that a package claimed without lists keeps its claims.
-		found.warnings, found.laid = before, globOrList
+		found.warnings, found.missing, found.laid = before, missing, globOrList
 		out, err = found.bundle(root)
 	}
 
@@ -53,6 +53,11 @@ func (l *libraries) bundle(root string) (Bundle, error) {
 
 	out, err := bundle(walk, wanted)
 	out.Warnings = slices.Concat(l.warnings, out.Warnings)
+
+	left := uncovered(l.missing)
+	for idx := range out.Libraries {
+		out.Libraries[idx].uncovered = left
+	}
 
 	if err != nil && len(l.warnings) > 0 {
 		err = fmt.Errorf("%w. Left out: %s", err, leading(l.warnings))
@@ -116,9 +121,10 @@ func (l *libraries) pass(root string, wanted []label) (*closure, []label, error)
 	for _, want := range wanted {
 		plan, err := walk.claim(want, len(wanted))
 		if err != nil {
-			at := l.chosen[want.name]
+			at, name := l.chosen[want.name], quoted(want.name, quotedName)
+			l.missing = append(l.missing, name)
 			l.warnings = append(l.warnings, fmt.Sprintf(
-				"%s: the rattle_library %.60q is not claimed: %v", at.place(), want.name, err,
+				"%s: the rattle_library %s is not claimed: %v", at.place(), name, err,
 			))
 
 			if first == nil {
@@ -145,7 +151,10 @@ func (c *closure) claim(want label, among int) (Plan, error) {
 	}
 
 	if among > 1 && len(want.name)+len("::"+memorySafe) > maxName {
-		return Plan{}, refuse("the name of the library %.60q is too long", want.name)
+		return Plan{}, refuse(
+			"the name of the library %s is too long",
+			quoted(want.name, quotedName),
+		)
 	}
 
 	return c.plan(want)
@@ -159,10 +168,11 @@ func (l *libraries) apart(wanted []label, folders map[string]Plan) []label {
 			return false
 		}
 
-		at := l.chosen[want.name]
+		at, name := l.chosen[want.name], quoted(want.name, quotedName)
+		l.missing = append(l.missing, name)
 		l.warnings = append(l.warnings, fmt.Sprintf(
-			"%s: the rattle_library %.60q is not claimed, as it shares the sources of %.60q",
-			at.place(), want.name, kept,
+			"%s: the rattle_library %s is not claimed, as it shares the sources of %s",
+			at.place(), name, quoted(kept, quotedName),
 		))
 
 		return true
@@ -225,10 +235,19 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		out.Unproved = append(out.Unproved, leftUnproved(plan, len(wanted))...)
 	}
 
-	out.Properties = qualify(out.Properties, modules, again)
-	share(out.Libraries, out.Properties)
+	nameAll(&out, modules, again)
 
 	return out, nil
+}
+
+func nameAll(out *Bundle, modules []string, again []int) {
+	props, own := qualify(out.Properties, modules, again)
+	out.Properties = props
+	share(out.Libraries, props)
+
+	for idx := range out.Libraries {
+		out.Libraries[idx].own = own
+	}
 }
 
 // standing assumes every property of a library that is not proved, and says so beside each.

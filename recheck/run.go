@@ -21,6 +21,9 @@ type Status struct {
 	Scope     string `json:"-"`
 	Covers    string `json:"-"`
 	Statement string `json:"-"`
+	// ownName is Plan.OwnName, and uncovered is Plan.Uncovered of Covers.
+	ownName   string
+	uncovered string
 }
 
 type Runner interface {
@@ -239,6 +242,7 @@ func readDeclaration(dec *json.Decoder) (Status, error) {
 
 	return Status{
 		Name: *decl.name, Status: *decl.status, Says: "", Scope: "", Covers: "", Statement: "",
+		ownName: "", uncovered: "",
 	}, nil
 }
 

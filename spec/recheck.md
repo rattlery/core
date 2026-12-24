@@ -57,6 +57,8 @@ func UnpackFrom(src io.ReaderAt, size int64, hash, dir string) error
 func ParseReport(raw []byte) ([]Status, error)
 func Duplicates(claimed []claims.Property) []string
 func Judge(claimed []claims.Property, statuses []Status) ([]Property, []string, error)
+func InDoubt(claimed []claims.Property, statuses []Status) ([]string, error)
+func Stated(claimed []claims.Property, statuses []Status) ([]claims.Property, error)
 func Differing(claimed []claims.Property, checked []Property) ([]string, error)
 func Compare(claimed []claims.Property, checked []Property) (Outcome, error)
 func Check(claimed []claims.Property, statuses []Status) (Outcome, []Property, error)
@@ -82,7 +84,16 @@ func AllProved(props []Property) bool
 - A longer name is cut on a character boundary, to `MaxName` bytes at most. It ends in `...#` and 16 hex digits of the SHA-256 of the whole name, which keeps long names apart.
 - A valid property name is non-empty, at most `MaxName` bytes, valid UTF-8, and holds no control character: none of U+0000 to U+001F and U+007F. A name that breaks this is `ErrClaim` for a claim and refuses the verdict.
 - `Judge` reads each status name through `claims.Name`. A claim of a long declaration still finds it.
-- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`). It gives one property per claim, in claim order, and the names that several claims share. A claim is met, and so `proved`, when the declaration of its name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A claim that no declaration of its name meets is matched by what it covers, since a name can gain a library or module in front (`sha1::memory safe, no undefined behaviour`). It is met when exactly one declaration has a name ending in `::` and the claim's name, the same `covers` and `scope`, and the claim's `says` and `statement` where it gives them, and that one is proved. A claim with no `covers`, or that two declarations fit, is not met. A declaration that no claim names is ignored.
+- `Judge` refuses a status list that holds a name twice (`ErrDuplicate`), where a property that has a `covers` and is not proved does not count. It gives one property per claim, in claim order, and the names that several claims share. A claim is met, and so `proved`, when the declaration of its name has the status `admitted` or `accepted` and every `says`, `scope`, `covers` and `statement` that the claim gives equals that declaration's. An antt report gives none of the four, so a claim that holds one is not proved there. A claim that no declaration of its name meets is matched by what it covers, since a name can gain a library or module in front (`sha1::memory safe, no undefined behaviour`). It is met when exactly one declaration has a name ending in `::` and the claim's name, the same `covers` and `scope`, and the claim's `says` and `statement` where it gives them, and that one is proved. When none fits so, the declaration's own name (Properties, below) may equal the claim's name instead, under the same rules. A claim with no `covers`, or that two declarations fit, is not met. A declaration that no claim names is ignored.
+- A claim that gives no `statement` may fit two properties, such as `f.2` for the second clause of `f` and for the second `f`.
+- It is in doubt when the property it would be met by is proved and another that it fits is not. A claim in doubt is not proved.
+- A property fits when its name, that name without the module in front or its own name is the claim's. It also has the `says`, `scope` and `covers` that the claim gives.
+- Where all that fit are proved, or the claim gives its `statement`, there is no doubt.
+- `InDoubt` takes and refuses what `Judge` does. For each claim, in claim order, it gives the reason for the doubt or an empty text.
+- The reason names both properties and asks for the statement.
+- `Stated` takes and refuses what `Judge` does, and gives the claims to show. It never changes a verdict.
+- A claim that `Judge` finds proved comes back with the `says`, `scope`, `covers` and `statement` of its declaration. So one that left them out reads no wider than its proof. Every other claim comes back unchanged.
+- A proved property of a whole library also gets `Plan.Uncovered` at the end of its `scope`, after a semicolon and a space. That may take the `scope` over 200 bytes.
 - Claims that share a name are each judged by the same rule, as if the others were not there. A claim never passes because another claim of its name did. Claims equal in every field get the same result.
 - `Compare` refuses a checked list that does not hold each name as many times as the claims do (`ErrVerdict`). The claims of a name pair with its checked properties in order. It is `differs` when the checked property of a claim with the status `proved` is not proved, and `match` otherwise. Beside a claim with the status `proved`, a claim with the status `assumed` or `failed` that the check reproduces as not proved stays `match`. When no claim has the status `proved`, as for a source that no build has proved, it is `differs` when any claim is not proved in the checked list, so `match` then means every property was proved but those whose `scope` starts with the mark `left unproved by the source`. Those stay not proved.
 - The mark is a hub's own finding, so a publisher's own mark is not trusted. A hub takes every mark off with `claims.DropOpen` before it compares, whoever wrote it.
@@ -119,7 +130,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle, `MODULE.bazel` also names `rules_cc` 0.2.18, `rules_python` 1.7.0 and `rules_shell` 0.8.0, and `cache` is a repository cache folder.
 4. In that root, run `BazelCommand(out, BazelVerb(&plan), BazelTargets(&plan)...)`, with a `HOME` outside the root and `out` as a private output folder. `BazelVerb` gives `build` for a plan without tests, where `bazel test` would fail, and `test` otherwise.
-5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It declares only the properties the plan has as `proved`. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
+5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It gives the properties the plan has as `proved` the status `accepted`. The others keep theirs. They are never proved and can only put a claim in doubt. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
 `BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
 
@@ -223,6 +234,10 @@ A property's name is that of its function or lemma, with the clause name or numb
 
 When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are. A name still taken after that gets `.2`, `.3` and so on, in claim order, skipping a name in use, and is cut so that the whole stays within 200 bytes.
 
+A cut name may no longer end in the name that its library alone gives it. `Plan.OwnName` keeps that name when the module and the name together are over 200 bytes. `BazelStatuses` hands it to `Judge`.
+
+There is no such name when `covers` was cut, since two functions may then share it. There is none either when it could mean another property of the library with the same `covers`, proved or not. A claim that only such a name could meet is not proved.
+
 Several functions of one library can give a property that is the same in every field, as methods of two types do. It is then listed once more for each further function. The mark of the crate and a lemma are never listed again.
 
 These repeats come after all other properties, so no other name moves. They keep the order of the libraries and of the source. Each takes the name of the property it repeats, with `.2` or the next number that is free. None of them is listed in three cases:
@@ -249,6 +264,16 @@ A name is read from a string, from strings joined with `+`, and in a plain call 
 An `alias` nearer to the root than a library, with its name and another `actual`, leaves it unclaimed too. BUILD files in the sample folders block nothing outside them.
 
 A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. It also names each source file that could not be read to its end, with the line. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
+
+A warning shows a text of the package between double quotes, as it is written. A double quote in it, curly ones included, reads `'`, a character that cannot be printed reads U+FFFD, and a long text is cut.
+
+`Plan.Uncovered` says what a claim about the whole library leaves out. It is empty when nothing is, and otherwise reads as `does not cover "b" or any library that "c/BUILD" may declare by a macro or an unread name, as on line 3`.
+
+- It stands on properties whose `covers` is the library's name, or that name cut to 200 bytes.
+- It names each library that is left out, a deeper copy of a name, and each BUILD file that may hold one unseen. After ten it reads `or 4 more`.
+- A plan of `Locate` also names the other libraries that are claimed.
+- A library in a sample folder or a nested module, and one that only a `.bzl` file no BUILD file uses could declare, is not named.
+- A plan of `Bazel` reads one BUILD file, so it never says anything.
 
 `Package` first claims no library with a plain list in `specs` or `proofs`, and none that depends on one. When it would refuse the workspace, it starts again and takes such lists. Every other rule stays the same. So a workspace keeps its claims when a library with a list stands beside one that is claimed without it. `Locate` and `Bazel`, which plan one library, always take the lists.
 

@@ -107,17 +107,21 @@ func BazelRefused(exit int, stderr string) bool {
 	return exit == 1 && failedProof.MatchString(stderr) && openGoals.MatchString(stderr)
 }
 
-// BazelStatuses is the result of a test of the BazelTargets that passed.
+// BazelStatuses is the result of a test of the BazelTargets that passed. A property that the source
+// leaves unproved keeps its status.
 func BazelStatuses(plan *claims.Plan) []Status {
 	statuses := make([]Status, 0, len(plan.Properties))
+
 	for _, prop := range plan.Properties {
-		if prop.Status != statusProved {
-			continue
+		status := prop.Status
+		if status == statusProved {
+			status = statusAccepted
 		}
 
 		statuses = append(statuses, Status{
-			Name: prop.Name, Status: statusAccepted, Says: prop.Says,
+			Name: prop.Name, Status: status, Says: prop.Says,
 			Scope: prop.Scope, Covers: prop.Covers, Statement: prop.Statement,
+			ownName: plan.OwnName(prop.Name), uncovered: plan.Uncovered(prop.Covers),
 		})
 	}
 

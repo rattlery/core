@@ -60,9 +60,6 @@ func TestBazelRecipe(t *testing.T) {
 		t.Fatalf("command %q", command)
 	}
 
-	plan.Properties = append(plan.Properties, claims.Property{
-		Name: "left out", Status: "assumed", Says: "", Scope: "", Covers: bazelCrate, Statement: "",
-	})
 	statuses := recheck.BazelStatuses(&plan)
 
 	want2 := recheck.Status{
@@ -75,6 +72,27 @@ func TestBazelRecipe(t *testing.T) {
 	}
 	if !slices.Equal(statuses, []recheck.Status{want2}) {
 		t.Fatalf("statuses %v", statuses)
+	}
+}
+
+func TestAnOpenPropertyKeepsItsStatus(t *testing.T) {
+	t.Parallel()
+
+	open := claims.Property{
+		Name: "f", Status: "assumed", Says: "", Scope: "", Covers: bazelCrate, Statement: "",
+	}
+
+	statuses := recheck.BazelStatuses(&claims.Plan{
+		Library: bazelCrate, Package: "", Tests: nil, Properties: []claims.Property{open},
+		Unproved: nil, Axioms: nil,
+	})
+	if len(statuses) != 1 || statuses[0].Status != open.Status {
+		t.Errorf("got %v", statuses)
+	}
+
+	props, _, err := recheck.Judge([]claims.Property{open}, statuses)
+	if err != nil || props[0].Proved {
+		t.Errorf("got %v %v", props, err)
 	}
 }
 
