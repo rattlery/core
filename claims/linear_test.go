@@ -119,26 +119,38 @@ func TestLongAxiomsCostIsLinear(t *testing.T) {
 	}
 }
 
-// The bound is many times what a linear cost takes, and a part of what the square of these takes.
+// Compares two sizes, so a busy machine slows both.
 //
 //nolint:paralleltest // the load of other tests would count
 func TestSharedTextCostIsLinear(t *testing.T) {
-	const most = 30 * time.Second
+	const (
+		growth = 8
+		most   = 3 * growth
+	)
 
-	for name, file := range map[string]string{
-		"derives that no item ends": bounds.Grown("#[derive()]", hugeSource/2) +
-			bounds.Grown("struct A ", 4*hugeSource),
-		"one name in what every ensures says": "fn " + strings.Repeat("a", 4*hugeSource) + "() " +
-			manyEnsures(claims.MaxProperties+1) + "{}",
+	for name, file := range map[string]func(size int) string{
+		"derives that no item ends": func(size int) string {
+			return bounds.Grown("#[derive()]", size/2) + bounds.Grown("struct A ", 4*size)
+		},
+		"one name in what every ensures says": func(size int) string {
+			return "fn " + strings.Repeat("a", 4*size) + "() " +
+				manyEnsures(claims.MaxProperties*size/hugeSource+1) + "{}"
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := writeTree(t, map[string]string{libFile: file})
-			start := time.Now()
+			took := func(size int) time.Duration {
+				dir := writeTree(t, map[string]string{libFile: file(size)})
+				start := time.Now()
 
-			claims.SourceProperties(dir, "demo", nil, nil)
+				claims.SourceProperties(dir, "demo", nil, nil)
 
-			if took := time.Since(start); took > most {
-				t.Errorf("%d bytes took %v, over %v", len(file), took, most)
+				return time.Since(start)
+			}
+
+			small := min(took(hugeSource/growth), took(hugeSource/growth), took(hugeSource/growth))
+
+			if large := took(hugeSource); large > most*small {
+				t.Errorf("%d times the text took %v, over %d times %v", growth, large, most, small)
 			}
 		})
 	}
