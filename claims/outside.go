@@ -10,19 +10,33 @@ import (
 	"github.com/rattlery/core/manifest"
 )
 
-// declaredDeps maps the module name of each dependency in the manifest to what it is.
-func declaredDeps(root string) map[string]string {
+// declaredDeps maps each repository name of a dependency in the manifest to what it is, and
+// tells which of them the author's MODULE.bazel states.
+func declaredDeps(
+	root string,
+) (whats map[string]string, stated map[string]bool) { //nolint:nonamedreturns // gocritic
 	raw, err := os.ReadFile(filepath.Join(root, archive.ManifestName)) //nolint:gosec // the package
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 
 	man, code := manifest.Parse(raw)
 	if code != "" {
-		return nil
+		return nil, nil
 	}
 
-	return depModules(man.Deps)
+	out := depModules(man.Deps)
+	stated = map[string]bool{}
+
+	for repo, name := range DirRepoNames(root, man.Deps) {
+		for _, dep := range man.Deps {
+			if dep.Name == name {
+				out[repo], stated[repo] = dep.Name+" "+dep.Version, true
+			}
+		}
+	}
+
+	return out, stated
 }
 
 // depModules also gives a dependency with a full name the module name it had before the move,
@@ -62,6 +76,11 @@ func (c *closure) declared(dep string) (string, bool) {
 	rest, external := strings.CutPrefix(dep, "@")
 	module, path, rooted := strings.Cut(rest, "//")
 	found, listed := c.outside[module]
+
+	// A label such as "@name" is the target of that name at the root of the repository.
+	if external && !rooted && c.stated[module] {
+		return found, true
+	}
 
 	if !external || !rooted || !listed {
 		return "", false

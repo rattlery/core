@@ -557,6 +557,7 @@ type closure struct {
 	claims   map[label]bool
 	seen     map[label]bool
 	outside  map[string]string
+	stated   map[string]bool
 	root     string
 	standard bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
@@ -564,13 +565,16 @@ type closure struct {
 }
 
 func newClosure(root string, claimed map[label]bool) *closure {
+	outside, stated := declaredDeps(root)
+
 	return &closure{
 		root:     root,
 		folders:  map[string]folder{},
 		nodes:    map[label]node{},
 		claims:   claimed,
 		seen:     map[label]bool{},
-		outside:  declaredDeps(root),
+		outside:  outside,
+		stated:   stated,
 		standard: false,
 		loose:    false,
 	}

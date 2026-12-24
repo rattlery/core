@@ -248,6 +248,38 @@ func TestUnpackDropsBuildFiles(t *testing.T) {
 	}
 }
 
+func TestUnpackKeepsTheAuthorsDeclarations(t *testing.T) {
+	t.Parallel()
+
+	declared := "bazel_dep(name = \"coil\")\n"
+
+	for name, files := range map[string]map[string]string{
+		"kept":    {buildFile: declared, "Module.Bazel.Authored": "x"},
+		"planted": {"MODULE.bazel.authored": declared},
+	} {
+		data := packageTar(t, files)
+		dir := filepath.Join(t.TempDir(), "pkg")
+
+		err := recheck.Unpack(data, manifest.Hash(data), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		kept := filepath.Join(dir, claims.AuthorFile)
+
+		got, err := os.ReadFile(kept) //nolint:gosec // the test's own folder
+		if name == "kept" && (err != nil || string(got) != declared) ||
+			name == "planted" && !errors.Is(err, os.ErrNotExist) {
+			t.Error(name, string(got), err)
+		}
+
+		_, err = os.Stat(filepath.Join(dir, buildFile))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Error(name, err)
+		}
+	}
+}
+
 func TestUnpackKeepsFoldersWithTheNameOfABuildFile(t *testing.T) {
 	t.Parallel()
 
