@@ -1,9 +1,6 @@
 package claims
 
-import (
-	"regexp"
-	"strings"
-)
+import "regexp"
 
 // limit is a spec that only adds to what the other clauses and the crate's mark say.
 var limit = regexp.MustCompile(`(?s)^\s*λ\s+\S+\.\s+limited_to\s.*\sthis-clauses\s+\S+\s*$`)
@@ -55,12 +52,6 @@ func (r *reader) block() {
 	if top.sig == nil || top.angle > 0 {
 		into := newFrame(top.item, top.owner)
 		into.given = top.bounds
-
-		if top.item != "" {
-			header := strings.Fields(string(r.out[top.start:r.pos]))
-			into.home = top.home + " " + strings.Join(header, " ")
-		}
-
 		r.enter(into, "{")
 
 		return

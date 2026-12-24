@@ -109,15 +109,11 @@ type heading struct {
 	marks []string
 	// bounds says that a type in it is bound by a trait with methods.
 	bounds bool
-	// start is where the item's word stands.
-	start int
 }
 
 type frame struct {
 	heading
 
-	// home is the heading of every block around.
-	home  string
 	sig   *function
 	owner *function
 	// args is the function whose arguments these are.
@@ -222,11 +218,10 @@ func readRust(text string) *reader {
 }
 
 func newFrame(within string, owner *function) *frame {
-	none := heading{item: "", marks: nil, bounds: false, start: 0}
+	none := heading{item: "", marks: nil, bounds: false}
 
 	return &frame{
-		heading: none, past: none, within: within, home: "", sig: nil,
-		owner: owner, angle: 0, binder: 0,
+		heading: none, past: none, within: within, sig: nil, owner: owner, angle: 0, binder: 0,
 		level: 0, where: false, bound: false, args: nil, wants: false, given: false,
 	}
 }
@@ -387,7 +382,7 @@ func (r *reader) named(now rustToken) {
 
 		r.derivesFor(now)
 	case top.sig == nil && top.item == "" && now.is(wordTrait, wordExtern, wordImpl, "mod"):
-		top.item, top.start = now.text, now.at
+		top.item = now.text
 	default:
 	}
 }
@@ -402,7 +397,6 @@ func (r *reader) function(name rustToken) *function {
 		marks:    top.marks,
 		clauses:  nil,
 		within:   top.within,
-		home:     top.home,
 		body:     false,
 		partial:  partial,
 		test:     slices.Contains(top.marks, markTest),
@@ -559,7 +553,7 @@ func (r *reader) angle(text string) {
 func (r *reader) boundary() {
 	top := r.top()
 	if top.sig == nil {
-		top.past, top.heading = top.heading, heading{item: "", marks: nil, bounds: false, start: 0}
+		top.past, top.heading = top.heading, heading{item: "", marks: nil, bounds: false}
 	}
 }
 
@@ -652,10 +646,6 @@ func (r *reader) enter(into *frame, text string) {
 		r.stop(deep)
 
 		return
-	}
-
-	if into.home == "" {
-		into.home = r.top().home
 	}
 
 	r.frames = append(r.frames, *into)
