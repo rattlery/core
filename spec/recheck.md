@@ -255,11 +255,13 @@ A package may use a dependency under the name that its own root `MODULE.bazel` s
 
 - It states it for the `deps` entry at the GitHub or GitLab address that a `git_override` or `archive_override` of its module names. Without such a match, it states it for the entry whose Bazel module name or package name its `name` is, with `-` or `_`.
 - The name starts with an ASCII letter, holds only ASCII letters, digits, `_`, `-` and `.`, and is at most 100 bytes.
-- It is not `rattle`, `bazel_tools`, `bazel_skylib`, `platforms`, `rules_cc`, `rules_python`, `rules_shell` or the file's own `module` name, and does not start with `rtly_`.
+- It is not `rattle`, `recheck`, `checker_cc`, `bazel_tools`, `bazel_skylib`, `platforms`, `rules_cc`, `rules_python`, `rules_shell` or the file's own `module` name, and does not start with `rtly_`.
 - Exactly one `bazel_dep` states the name, it matches exactly one entry, and no other `bazel_dep` with another name matches that entry.
 - A string in a `BUILD`, `BUILD.bazel` or `.bzl` file of the package names it as a repository, and none names the dependency's module name.
 
 A name that breaks one of these is not used, and the module name stays the only one.
+
+`Package`, `Locate` and `Published` take these names only with `claims.Options{StatedNames: true}`, so that an entry from before them keeps its judgement. A checker or hub writes each name on the one module that its dependency resolves to, never on two.
 
 #### Partly proved packages
 

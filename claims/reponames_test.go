@@ -7,7 +7,10 @@ import (
 
 	"github.com/rattlery/core/claims"
 	"github.com/rattlery/core/manifest"
+	"github.com/rattlery/core/recheck"
 )
+
+func taken() claims.Options { return claims.Options{StatedNames: true} }
 
 const (
 	coil    = "github.com/chalfel/coil"
@@ -18,11 +21,11 @@ const (
 	onCoil  = "app: rests on " + coil + " " + release
 )
 
-func stating(t *testing.T, module, deps string, listed ...string) string {
+func stating(t *testing.T, deps string, listed ...string) string {
 	t.Helper()
 
 	dir := using(t, listed, deps)
-	write(t, dir+"/MODULE.bazel", module)
+	write(t, dir+"/MODULE.bazel", plain)
 
 	return dir
 }
@@ -31,20 +34,20 @@ func TestAStatedNameIsADeclaredDependency(t *testing.T) {
 	t.Parallel()
 
 	for _, label := range []string{"@coil//x:y", "@coil//:coil", "@coil"} {
-		got := scopes(t, stating(t, plain, `"`+label+`"`, coil))
+		got := scopes(t, stating(t, `"`+label+`"`, coil), taken())
 		if len(got) != 1 || got[0] != onCoil {
 			t.Error(label, got)
 		}
 	}
 
 	for _, label := range []string{"@@coil//x:y", "@coil:x", "@coil//../x:y", "@other//x:y", "@other"} {
-		_, err := claims.Package(stating(t, plain, `"`+label+`"`, coil))
+		_, err := claims.Package(stating(t, `"`+label+`"`, coil), taken())
 		if !errors.Is(err, claims.ErrRefused) {
 			t.Error(label, err)
 		}
 	}
 
-	_, err := claims.Package(stating(t, plain, `"@coil//x:y"`))
+	_, err := claims.Package(stating(t, `"@coil//x:y"`), taken())
 	if !errors.Is(err, claims.ErrRefused) {
 		t.Error("nothing listed", err)
 	}
@@ -120,6 +123,51 @@ func listing(names ...string) []manifest.Dep {
 	return deps
 }
 
+func TestStatedNamesAreIgnoredUnlessAskedFor(t *testing.T) {
+	t.Parallel()
+
+	dir := stating(t, `"@coil//x:y"`, coil)
+	for _, opts := range [][]claims.Options{nil, {{StatedNames: false}}} {
+		_, err := claims.Package(dir, opts...)
+		if !errors.Is(err, claims.ErrRefused) {
+			t.Error(opts, err)
+		}
+
+		_, err = claims.Locate(dir, "app", opts...)
+		if !errors.Is(err, claims.ErrRefused) {
+			t.Error(opts, err)
+		}
+	}
+
+	_, err := claims.Locate(dir, "app", taken())
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestEveryNameOfTheCheckersRootFileIsReserved(t *testing.T) {
+	t.Parallel()
+
+	root := claims.ReadModuleFile(string(recheck.BazelModule("r")))
+	names := make([]string, 0, len(root.Deps))
+	names = append(names, root.Name, "checker_cc", "platforms")
+
+	for _, dep := range root.Deps {
+		names = append(names, dep.Repo)
+	}
+
+	for _, name := range names {
+		file := claims.ModuleFile{
+			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: name, Source: ""}},
+		}
+
+		got := claims.RepoNames(file, []string{name}, listing(coil))
+		if len(got) != 0 {
+			t.Error(name, got)
+		}
+	}
+}
+
 func TestRepoNames(t *testing.T) {
 	t.Parallel()
 
@@ -139,7 +187,7 @@ func TestAnOddOrReservedRepoNameIsNotUsed(t *testing.T) {
 	t.Parallel()
 
 	for _, odd := range []string{
-		"rattle", "bazel_tools", "bazel_skylib", "platforms", "rules_cc", "rules_python",
+		"rattle", "recheck", "checker_cc", "bazel_tools", "bazel_skylib", "platforms", "rules_cc", "rules_python",
 		"rules_shell", "1coil", "co il", "co/il", "@coil", "co\\til", "",
 	} {
 		file := claims.ModuleFile{
@@ -161,5 +209,17 @@ func TestLabelRepos(t *testing.T) {
 	)
 	if len(got) != 2 || got[0] != "aio" || got[1] != "coil" {
 		t.Fatal(got)
+	}
+}
+
+func TestModuleReposGivesEachModuleOneName(t *testing.T) {
+	t.Parallel()
+
+	names := map[string]string{"b": coil, "a": venom, "c": "nowhere"}
+	one := "rtly_x"
+	got := claims.ModuleRepos(names, map[string]string{coil: one, venom: one})
+
+	if !maps.Equal(got, map[string]string{one: "a"}) {
+		t.Error(got)
 	}
 }

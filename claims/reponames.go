@@ -3,6 +3,7 @@ package claims
 import (
 	"cmp"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -32,10 +33,36 @@ var (
 	statedName = regexp.MustCompile(`^[A-Za-z][-.\w]{0,99}$`)
 )
 
+// Options chooses how a package is read.
+type Options struct {
+	// StatedNames takes the repository names that Repository names in spec/recheck.md gives.
+	// Without it they are ignored, which keeps the judgement of an entry logged before them.
+	StatedNames bool
+}
+
+func statedNames(opts []Options) bool {
+	return slices.ContainsFunc(opts, func(one Options) bool { return one.StatedNames })
+}
+
+// ModuleRepos gives each module one of the names of RepoNames, and no name to two modules. modules
+// maps a dependency to the module it resolves to.
+func ModuleRepos(names, modules map[string]string) map[string]string {
+	out := map[string]string{}
+
+	for _, repo := range slices.Sorted(maps.Keys(names)) {
+		module := modules[names[repo]]
+		if _, has := out[module]; !has && module != "" {
+			out[module] = repo
+		}
+	}
+
+	return out
+}
+
 // Repositories that a build of a package has beside its dependencies, or that claims trust.
 func reservedRepo(name string) bool {
 	switch name {
-	case "rattle", "bazel_tools", "bazel_skylib", "platforms",
+	case "rattle", "recheck", "checker_cc", "bazel_tools", "bazel_skylib", "platforms",
 		"rules_cc", "rules_python", "rules_shell":
 		return true
 	default:
@@ -110,8 +137,8 @@ func LabelRepos(text string) []string {
 	return slices.Compact(repos)
 }
 
-// ModuleNames gives the module names that a manifest dependency can be served under.
-func ModuleNames(dep string) []string {
+// packageModules gives the module names that a manifest dependency can be served under.
+func packageModules(dep string) []string {
 	owner, name, err := manifest.ParseName(dep)
 	if err != nil {
 		return nil
@@ -137,7 +164,7 @@ func RepoNames(file ModuleFile, used []string, deps []manifest.Dep) map[string]s
 		if seen.stated[repo] != 1 || len(seen.repos[found[0]]) != 1 ||
 			!statedName.MatchString(repo) || reservedRepo(repo) || repo == file.Name ||
 			!slices.Contains(used, repo) ||
-			slices.ContainsFunc(ModuleNames(found[0]), func(module string) bool {
+			slices.ContainsFunc(packageModules(found[0]), func(module string) bool {
 				return slices.Contains(used, module)
 			}) {
 			continue
@@ -343,7 +370,7 @@ func matching(stated StatedDep, deps []manifest.Dep) []string {
 		}
 
 		if stated.Module == name || stated.Module == strings.ReplaceAll(name, "-", "_") ||
-			slices.Contains(ModuleNames(dep.Name), stated.Module) {
+			slices.Contains(packageModules(dep.Name), stated.Module) {
 			byName = append(byName, dep.Name)
 		}
 	}

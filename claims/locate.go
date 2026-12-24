@@ -93,7 +93,7 @@ func Library(root string, props []Property) (string, error) {
 
 // Locate plans the build of one library in the Bazel workspace at root, and refuses
 // whatever could make that build pass without the Rattle rules proving the library.
-func Locate(root, library string) (Plan, error) {
+func Locate(root, library string, opts ...Options) (Plan, error) {
 	found, err := scan(root)
 	if err != nil {
 		return Plan{}, err
@@ -104,7 +104,7 @@ func Locate(root, library string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	plan, err := newClosure(root, map[label]bool{want: true}).plan(want)
+	plan, err := newClosure(root, map[label]bool{want: true}, opts...).plan(want)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -132,6 +132,7 @@ type libraries struct {
 	chosen   map[string]candidate
 	refused  map[string]string
 	warnings []string
+	opts     []Options
 }
 
 func (l *libraries) want(library string) (label, error) {
@@ -404,6 +405,7 @@ func (s *shipped) claimable() libraries {
 		chosen:   map[string]candidate{},
 		refused:  map[string]string{},
 		warnings: s.aside,
+		opts:     nil,
 	}
 	found := map[string][]candidate{}
 	over := &overhead{
@@ -564,8 +566,8 @@ type closure struct {
 	loose bool
 }
 
-func newClosure(root string, claimed map[label]bool) *closure {
-	outside, stated := declaredDeps(root)
+func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
+	outside, stated := declaredDeps(root, opts)
 
 	return &closure{
 		root:     root,

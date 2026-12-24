@@ -11,9 +11,10 @@ import (
 )
 
 // declaredDeps maps each repository name of a dependency in the manifest to what it is, and
-// tells which of them the author's MODULE.bazel states.
+// tells which of them the author's MODULE.bazel states, none unless opts takes those.
 func declaredDeps(
 	root string,
+	opts []Options,
 ) (whats map[string]string, stated map[string]bool) { //nolint:nonamedreturns // gocritic
 	raw, err := os.ReadFile(filepath.Join(root, archive.ManifestName)) //nolint:gosec // the package
 	if err != nil {
@@ -26,6 +27,10 @@ func declaredDeps(
 	}
 
 	out := depModules(man.Deps)
+	if !statedNames(opts) {
+		return out, nil
+	}
+
 	stated = map[string]bool{}
 
 	for repo, name := range DirRepoNames(root, man.Deps) {
