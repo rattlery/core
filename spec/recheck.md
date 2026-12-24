@@ -229,6 +229,8 @@ When two would still share a name, each of them puts its module and `::` before 
 
 A cut name may no longer end in the name that its library alone gives it. `Plan.OwnName` keeps that name when the module and the name together are over 200 bytes. `BazelStatuses` hands it to `Judge`.
 
+There is no such name when `covers` was cut, since two functions may then share it. There is none either when it could mean another property of the library with the same `covers`, proved or not. A claim that only such a name could meet is not proved.
+
 Several functions of one library can give a property that is the same in every field, as methods of two types do. It is then listed once more for each further function. The mark of the crate and a lemma are never listed again.
 
 These repeats come after all other properties, so no other name moves. They keep the order of the libraries and of the source. Each takes the name of the property it repeats, with `.2` or the next number that is free. None of them is listed in three cases:
@@ -256,10 +258,11 @@ An `alias` nearer to the root than a library, with its name and another `actual`
 
 A library that cannot be claimed is left out and the others keep their claims. `Bundle.Warnings` says why, with the file and line: a BUILD file that cannot be read, a setting that is not taken, a dependency that cannot be planned, a name that two folders share at one depth, or a deeper copy of a name. It also names each source file that could not be read to its end, with the line. Of two libraries in one folder one is claimed, a proved one before an unproved one. A `.bzl` file that names `rattle_library` is a warning, and none that it declares is claimed. `Package` refuses the workspace only when no library is left.
 
-A warning shows a text of the package between double quotes, as it is written. A double quote in it reads `'`, a character that cannot be printed reads U+FFFD, and a long text is cut.
+A warning shows a text of the package between double quotes, as it is written. A double quote in it, curly ones included, reads `'`, a character that cannot be printed reads U+FFFD, and a long text is cut.
 
 `Plan.Uncovered` says what a claim about the whole library leaves out. It is empty when nothing is, and otherwise reads as `does not cover "b" or any library that "c/BUILD" may declare by a macro or an unread name, as on line 3`.
 
+- It stands on properties whose `covers` is the library's name, or that name cut to 200 bytes.
 - It names each library that is left out, a deeper copy of a name, and each BUILD file that may hold one unseen. After ten it reads `or 4 more`.
 - A plan of `Locate` also names the other libraries that are claimed.
 - A library in a sample folder or a nested module, and one that only a `.bzl` file no BUILD file uses could declare, is not named.

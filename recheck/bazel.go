@@ -110,22 +110,16 @@ func BazelRefused(exit int, stderr string) bool {
 // BazelStatuses is the result of a test of the BazelTargets that passed.
 func BazelStatuses(plan *claims.Plan) []Status {
 	statuses := make([]Status, 0, len(plan.Properties))
-	uncovered := plan.Uncovered()
 
 	for _, prop := range plan.Properties {
 		if prop.Status != statusProved {
 			continue
 		}
 
-		beside := ""
-		if prop.Covers == plan.Library {
-			beside = uncovered
-		}
-
 		statuses = append(statuses, Status{
 			Name: prop.Name, Status: statusAccepted, Says: prop.Says,
 			Scope: prop.Scope, Covers: prop.Covers, Statement: prop.Statement,
-			ownName: plan.OwnName(prop.Name), uncovered: beside,
+			ownName: plan.OwnName(prop.Name), uncovered: plan.Uncovered(prop.Covers),
 		})
 	}
 

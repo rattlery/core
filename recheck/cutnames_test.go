@@ -70,7 +70,7 @@ func statusesOf(t *testing.T, dir string) []recheck.Status {
 func TestLongNamesKeepTheirProofBesideAnotherLibrary(t *testing.T) {
 	t.Parallel()
 
-	for _, size := range []int{187, 188, 189, 193, 194, 195, 199, 200, 201, 300} {
+	for _, size := range []int{187, 188, 189, 193, 194, 195} {
 		code := marked(strings.Repeat("a", size))
 		dir := tree(t, map[string]string{
 			oneBuild: declares(covered), twoBuild: declares(secondName), twoSource: code,
@@ -85,6 +85,104 @@ func TestLongNamesKeepTheirProofBesideAnotherLibrary(t *testing.T) {
 		verdict, props, err := recheck.Check(alone.Properties, statusesOf(t, dir))
 		if err != nil || verdict != recheck.Match || !recheck.AllProved(props) || len(props) != 5 {
 			t.Errorf("%d bytes: %v %v %v", size, verdict, props, err)
+		}
+	}
+}
+
+// From 196 bytes on the covers is cut too, and may stand for another function.
+func TestANameWhoseCoversIsCutIsNotGuessed(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range []int{196, 198, 199, 200} {
+		code := marked(strings.Repeat("a", size))
+		dir := tree(t, map[string]string{
+			oneBuild: declares(covered), twoBuild: declares(secondName), twoSource: code,
+			oneSource: code,
+		})
+
+		alone, err := claims.Bazel(filepath.Join(dir, covered))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_, props, err := recheck.Check(alone.Properties[1:], statusesOf(t, dir))
+		if err != nil || len(props) != 2 || props[0].Proved || props[1].Proved {
+			t.Errorf("%d bytes: %v %v", size, props, err)
+		}
+	}
+}
+
+func TestAnUnprovedFunctionNeverTakesTheProofOfItsTwin(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range []int{60, 90, 96, 97, 98} {
+		upper, lower := strings.Repeat("a", size), strings.Repeat("b", size)
+		below := "src/" + upper + "/" + lower
+		dir := tree(t, map[string]string{
+			rootBuild: ruleLoad + "rattle_library(name = \"onelibrary_xx\", unproved = [\"" +
+				upper + "-" + lower + "-x\"])\n",
+			rootCode: "mod " + upper + ";\n", "src/" + upper + ".rt": "mod " + lower + ";\n",
+			below + ".rt":   "mod x;\nmod y;\n",
+			below + "/x.rt": marked("f"), below + "/y.rt": marked("f"),
+		})
+
+		bundle, err := claims.Package(dir)
+		if err != nil || bundle.Properties[1].Status == provedStatus {
+			t.Fatal(bundle.Properties, err)
+		}
+
+		claim := bundle.Properties[1]
+		claim.Name = "f total"
+
+		props, _, err := recheck.Judge([]claims.Property{claim}, statusesOf(t, dir))
+		if err != nil || props[0].Proved {
+			t.Errorf("%d bytes: %v %v", size, props, err)
+		}
+	}
+}
+
+func ensuring(name, what string) string {
+	return "pub fn " + name + "() ensures { " + what + " } {}\n"
+}
+
+func TestARepeatIsNeverShownAsAnother(t *testing.T) {
+	t.Parallel()
+
+	for size := 193; size <= 201; size++ {
+		stem := strings.Repeat("a", size)
+		first, second := stem+"x", stem+"y"
+		clauses := "pub fn " + first + "() ensures { a } ensures { b } {}\n"
+		both := ensuring(second, "b") + ensuring(first, "a")
+
+		dir := tree(t, map[string]string{
+			oneBuild: declares(covered), twoBuild: declares(secondName),
+			oneSource: "mod z;\nimpl A {\n" + both + "}\nimpl B {\n" + both + "}\nimpl C {\n" +
+				clauses + "}\n",
+			"one/src/z.rt": ensuring(second, "c") + clauses,
+			twoSource:      ensuring(first, "a") + clauses,
+		})
+
+		alone, err := claims.Bazel(filepath.Join(dir, covered))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		statuses := statusesOf(t, dir)
+
+		for idx := range alone.Properties {
+			prop := &alone.Properties[idx]
+			if strings.HasPrefix(prop.Name, "one::") {
+				continue
+			}
+
+			claim := bare(prop.Name)
+			claim.Covers = prop.Covers
+
+			_, got := stated(t, &claim, statuses)
+			if got.Statement != "" && got.Statement != prop.Statement {
+				t.Errorf("%d bytes: %s is %q, shown %q",
+					size, prop.Name, prop.Statement, got.Statement)
+			}
 		}
 	}
 }
@@ -118,7 +216,7 @@ func TestALongNameFromBeforeModulesIsMet(t *testing.T) {
 func TestALongNameNeverTakesTheProofOfAnother(t *testing.T) {
 	t.Parallel()
 
-	stem, deep := strings.Repeat("a", 188), strings.Repeat("m", 30)
+	stem, deep := strings.Repeat("a", 160), strings.Repeat("m", 30)
 	open, proved := stem+"x", stem+"y"
 
 	statuses := statusesOf(t, tree(t, map[string]string{

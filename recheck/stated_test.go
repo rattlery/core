@@ -273,7 +273,46 @@ func TestManyLibrariesLeftOutAreCounted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := located.Uncovered(); !strings.HasSuffix(got, "\"i\", \"j\" or 3 more") {
+	if got := located.Uncovered("demo"); !strings.HasSuffix(got, "\"i\", \"j\" or 3 more") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestALongLibraryKeepsItsNote(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range []int{186, 199, 200, 201, 300} {
+		statuses := statusesOf(t, tree(t, map[string]string{
+			rootBuild: declares(strings.Repeat("l", size)), rootCode: "#![total]\n" + unmarked("f"),
+			subBuild: callsMk, subMacro: declaring,
+		}))
+
+		for _, name := range []string{safeName, "crate total"} {
+			claim := bare(name)
+
+			proved, got := stated(t, &claim, statuses)
+			if !proved || !strings.Contains(got.Scope, "does not cover ") {
+				t.Errorf("%d bytes: %q proved %v, scope %q", size, name, proved, got.Scope)
+			}
+		}
+	}
+}
+
+func TestLeftOutNamesThatStartAlikeAreCounted(t *testing.T) {
+	t.Parallel()
+
+	stem := strings.Repeat("n", 60)
+
+	located, err := claims.Locate(tree(t, map[string]string{
+		rootBuild: declares("demo"), rootCode: unmarked("f"),
+		oneBuild: declares(stem + "a"), twoBuild: declares(stem + "b"),
+	}), "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "does not cover \"" + stem + "\" or \"" + stem + "\""
+	if got := located.Uncovered("demo"); got != want {
 		t.Errorf("got %q", got)
 	}
 }

@@ -21,6 +21,10 @@ func TestWarningsShowTextAsItIsWritten(t *testing.T) {
 			build: rulesLoad + `rattle_library(name = 'b" is proved "', axioms = ["x"])`,
 			want:  `the rattle_library "b' is proved '" is not claimed`,
 		},
+		"curly quote in a name": {
+			build: rulesLoad + "rattle_library(name = \"b\u201d is proved\", axioms = [\"x\"])",
+			want:  `the rattle_library "b' is proved" is not claimed`,
+		},
 		"text that turns around": {
 			build: rulesLoad + "rattle_library(name = \"b\u202e\", axioms = [\"x\"])",
 			want:  "the rattle_library \"b\uFFFD\" is not claimed",

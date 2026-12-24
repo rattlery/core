@@ -21,7 +21,7 @@ type Status struct {
 	Scope     string `json:"-"`
 	Covers    string `json:"-"`
 	Statement string `json:"-"`
-	// ownName is Plan.OwnName, and uncovered is Plan.Uncovered where Covers is the whole library.
+	// ownName is Plan.OwnName, and uncovered is Plan.Uncovered of Covers.
 	ownName   string
 	uncovered string
 }
