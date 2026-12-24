@@ -423,3 +423,26 @@ func TestAllProvedNeedsAProperty(t *testing.T) {
 		t.Fatal("no properties counted as proved")
 	}
 }
+
+func TestDrops(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name        string
+		isDir, want bool
+	}{
+		{name: buildFile, isDir: false, want: true},
+		{name: "Module.Bazel", isDir: true, want: true},
+		{name: claims.AuthorFile, isDir: false, want: true},
+		{name: oldWorkspace, isDir: false, want: true},
+		{name: "user.bazelrc", isDir: false, want: true},
+		{name: "ci.bazelrc", isDir: true, want: false},
+		{name: "workspace", isDir: true, want: false},
+		{name: "defs.bzl", isDir: false, want: false},
+		{name: "tools", isDir: true, want: false},
+	} {
+		if recheck.Drops(test.name, test.isDir) != test.want {
+			t.Error(test.name, test.isDir)
+		}
+	}
+}

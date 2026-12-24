@@ -69,7 +69,7 @@ func dropBuildFiles(dir string) error {
 	authored := authoredModule(dir, entries)
 
 	for _, entry := range entries {
-		if !drops(entry) {
+		if !Drops(entry.Name(), entry.IsDir()) {
 			continue
 		}
 
@@ -91,13 +91,13 @@ func dropBuildFiles(dir string) error {
 	return nil
 }
 
-// drops tells an entry of the root that only the checker writes.
-func drops(entry os.DirEntry) bool {
-	lower := strings.Map(lowerRune, entry.Name())
+// Drops tells whether Unpack leaves out the entry of the archive's root with this name.
+func Drops(name string, isDir bool) bool {
+	lower := strings.Map(lowerRune, name)
 	checkers := lower == strings.Map(lowerRune, claims.AuthorFile) ||
 		slices.Contains(owned, lower) || strings.HasSuffix(lower, bazelrcEnd)
 
-	return checkers && (!entry.IsDir() || stands(lower))
+	return checkers && (!isDir || stands(lower))
 }
 
 // authoredModule gives the author's MODULE.bazel when it declares anything.
