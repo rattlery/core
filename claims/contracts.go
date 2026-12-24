@@ -1,6 +1,7 @@
 package claims
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -51,6 +52,8 @@ type clause struct {
 type function struct {
 	name   string
 	within string
+	// home is the heading of every block around it, which tells the methods of two types apart.
+	home string
 	// processor is the literal that an asm fn names, with its quotes.
 	processor string
 	marks     []string
@@ -84,11 +87,14 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		proved:   true,
 	})
 
-	return qualify(found.props, found.modules)
+	return qualify(found.props, found.places)
 }
 
 func sourced(dir string, pkg *target) *collection {
-	into := &collection{seen: newDistinct(), said: "", props: nil, modules: nil, warnings: nil}
+	into := &collection{
+		seen: newDistinct(), sites: map[site]bool{}, said: "",
+		props: nil, places: nil, kept: 0, warnings: nil,
+	}
 	fromCode(dir, pkg, into)
 	fromLemmas(dir, pkg.library, into)
 
@@ -99,19 +105,36 @@ func sourced(dir string, pkg *target) *collection {
 	return into
 }
 
+// place says where a property was read, and whether its name has to wait for the others.
+type place struct {
+	module string
+	// repeat is another block's property that is the same in every field.
+	repeat bool
+	// late is of a library that only its list of proofs lets in.
+	late bool
+}
+
+type site struct {
+	home string
+	key  identity
+}
+
 // collection holds distinct properties, one past the cap at most, so that encoding refuses them.
 type collection struct {
-	seen distinct
+	seen  distinct
+	sites map[site]bool
 	// said is the last Says that was made valid, which all ensures of a function share.
-	said    string
-	props   []Property
-	modules moduleNames
+	said   string
+	props  []Property
+	places []place
 	// warnings say where a source could not be read to its end.
 	warnings []string
+	// kept counts the properties that are no repeat.
+	kept int
 }
 
 func (c *collection) full() bool {
-	return len(c.props) > MaxProperties
+	return c.kept > MaxProperties
 }
 
 // assuming ends every scope with the axioms. They come last, so that a long list is joined once for
@@ -133,7 +156,7 @@ func (c *collection) assuming(axioms string) {
 	}
 }
 
-func (c *collection) add(prop *Property, module string) {
+func (c *collection) add(prop *Property, module, home string) {
 	if c.full() {
 		return
 	}
@@ -148,12 +171,21 @@ func (c *collection) add(prop *Property, module string) {
 	}
 
 	key := c.seen.key(prop)
-	if _, found := c.seen.met[key]; found {
+
+	here := site{key: key, home: home}
+	_, repeat := c.seen.met[key]
+
+	if c.sites[here] || repeat && len(c.props)-c.kept > MaxProperties {
 		return
 	}
 
-	c.seen.met[key] = false
-	c.props, c.modules = append(c.props, *prop), append(c.modules, module)
+	c.sites[here], c.seen.met[key] = true, false
+	if !repeat {
+		c.kept++
+	}
+
+	c.props = append(c.props, *prop)
+	c.places = append(c.places, place{module: module, repeat: repeat, late: false})
 }
 
 func fromCode(dir string, pkg *target, into *collection) {
@@ -210,7 +242,7 @@ func crateMarks(marks []string, from origin, left *spared, into *collection) {
 		if claimedMark(mark) {
 			from.scope = also(left.except(mark), left.under(mark), left.given(mark))
 			prop := markProperty("crate", mark, from)
-			into.add(&prop, from.module)
+			into.add(&prop, from.module, "")
 		}
 	}
 }
@@ -236,7 +268,7 @@ func fromLemmas(dir, crate string, into *collection) {
 		for _, lemma := range lemmas(string(raw)) {
 			lemma.Covers = clip(module+"::"+lemma.Name, maxName)
 			lemma.Status = statusProved
-			into.add(&lemma, module)
+			into.add(&lemma, module, "")
 		}
 	}
 }
@@ -259,8 +291,6 @@ func moduleTree(sources map[string]*source) modules {
 
 	return modules{below: below, files: files}
 }
-
-type moduleNames []string
 
 type modules struct {
 	below map[string][]string
@@ -349,38 +379,88 @@ func (d *distinct) number(last *numbered, text string) int {
 	return number
 }
 
-// qualify drops repeated properties and tells apart the names that two of them share.
-func qualify(props []Property, modules []string) []Property {
-	seen := newDistinct()
-	uses := make(map[string]int, len(props))
+// qualify drops repeated properties and tells apart the names that two of them share. What is late
+// or a repeat comes last, so that it moves no name of the others.
+func qualify(props []Property, places []place) []Property {
+	names := naming{seen: newDistinct(), at: map[identity]int{}, taken: map[string]bool{}, out: nil}
+	names.first(props, places, false)
+	number(names.out)
 
-	for _, prop := range props {
-		if key := seen.key(&prop); !seen.met[key] {
-			seen.met[key] = true
+	before := len(names.out)
+
+	// A hub marks what a source leaves open only while the claims list all that it proves, so
+	// nothing joins a list that leaves something open.
+	open := func(prop Property) bool { return prop.Status != statusProved }
+	if slices.ContainsFunc(names.out, open) {
+		return names.out
+	}
+
+	for _, prop := range names.out {
+		names.taken[prop.Name] = true
+	}
+
+	names.first(props, places, true)
+
+	for idx, prop := range props {
+		if places[idx].repeat {
+			prop.Name = names.out[names.at[names.seen.key(&prop)]].Name
+			names.out = append(names.out, prop)
+		}
+	}
+
+	if len(names.out) == before || !roomFor(names.out) {
+		return names.out[:before]
+	}
+
+	number(names.out)
+
+	return names.out
+}
+
+type naming struct {
+	seen  distinct
+	at    map[identity]int
+	taken map[string]bool
+	out   []Property
+}
+
+// first adds each property that is neither a repeat nor added yet, of the late ones or the others.
+func (n *naming) first(props []Property, places []place, late bool) {
+	wanted := func(idx int) bool { return !places[idx].repeat && places[idx].late == late }
+	uses := make(map[string]int, len(props))
+	counted := map[identity]bool{}
+
+	for idx, prop := range props {
+		if key := n.seen.key(&prop); wanted(idx) && !counted[key] {
+			counted[key] = true
 			uses[prop.Name]++
 		}
 	}
 
-	out := make([]Property, 0, len(seen.met))
-
 	for idx, prop := range props {
-		key := seen.key(&prop)
-		if !seen.met[key] {
+		key := n.seen.key(&prop)
+		if _, added := n.at[key]; added || !wanted(idx) {
 			continue
 		}
 
-		seen.met[key] = false
-
-		if uses[prop.Name] > 1 {
-			prop.Name = clip(modules[idx]+"::"+prop.Name, maxName)
+		if uses[prop.Name] > 1 || n.taken[prop.Name] {
+			prop.Name = clip(places[idx].module+"::"+prop.Name, maxName)
 		}
 
-		out = append(out, prop)
+		n.at[key] = len(n.out)
+		n.out = append(n.out, prop)
+	}
+}
+
+// roomFor keeps what is added from making claims too large to publish.
+func roomFor(props []Property) bool {
+	if len(props) > MaxProperties {
+		return false
 	}
 
-	number(out)
+	whole, err := json.Marshal(props)
 
-	return out
+	return err == nil && len(whole) <= MaxBytes/2
 }
 
 // number gives .2, .3 and so on to the names that a module could not tell apart.
@@ -563,7 +643,7 @@ func functionProperties(item *function, from origin, into *collection) {
 		prop.Covers = covers
 		prop.Says = premised(prop.Says, item)
 		prop.state(strings.TrimSpace(prop.Statement + "\n" + before))
-		into.add(&prop, from.module)
+		into.add(&prop, from.module, item.home)
 	}
 
 	from = from.of(item)
@@ -591,7 +671,7 @@ func functionProperties(item *function, from origin, into *collection) {
 			Statement: "",
 		}
 		prop.state(before + kindEnsures + " { " + dedent(one.body) + " }")
-		into.add(&prop, from.module)
+		into.add(&prop, from.module, item.home)
 	}
 }
 

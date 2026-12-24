@@ -97,32 +97,76 @@ func (l *libraries) pass(root string, wanted []label) (*closure, []label, error)
 	kept := make([]label, 0, len(wanted))
 	folders := map[string]Plan{}
 
+	plans := make(map[label]Plan, len(wanted))
+
 	var first error
+
+	leave := func(want label, err error) {
+		at := l.chosen[want.name]
+		l.warnings = append(l.warnings, fmt.Sprintf(
+			"%s: the rattle_library %.60q is not claimed: %v", at.place(), want.name, err,
+		))
+
+		if first == nil {
+			first = err
+		}
+	}
 
 	for _, want := range wanted {
 		plan, err := walk.claim(want, len(wanted))
 		if err != nil {
-			at := l.chosen[want.name]
-			l.warnings = append(l.warnings, fmt.Sprintf(
-				"%s: the rattle_library %.60q is not claimed: %v", at.place(), want.name, err,
-			))
-
-			if first == nil {
-				first = err
-			}
+			leave(want, err)
 
 			continue
 		}
 
+		plans[want] = plan
+	}
+
+	// The others are taken first, so that a late library never takes a folder from one of them.
+	for _, group := range walk.split(wanted) {
+		kept = append(kept, take(walk, group, plans, folders, leave)...)
+	}
+
+	slices.SortStableFunc(kept, func(a, b label) int { return strings.Compare(a.name, b.name) })
+
+	return walk, l.apart(kept, folders), first
+}
+
+// take gives a folder to one of the planned libraries, the late ones or the others.
+func take(
+	walk *closure, wanted []label, plans map[label]Plan, folders map[string]Plan,
+	leave func(label, error),
+) []label {
+	var kept []label
+
+	for _, want := range wanted {
+		plan, planned := plans[want]
+		if !planned {
+			continue
+		}
+
+		late := walk.late(want)
+
+		// A late library must not get the whole package refused.
+		if late {
+			err := standing(walk, want, &plan, nil)
+			if err != nil {
+				leave(want, err)
+
+				continue
+			}
+		}
+
 		other, taken := folders[want.pkg]
-		if !taken || plan.pkg.proved && !other.pkg.proved {
+		if !taken || !late && plan.pkg.proved && !other.pkg.proved {
 			folders[want.pkg] = plan
 		}
 
 		kept = append(kept, want)
 	}
 
-	return walk, l.apart(kept, folders), first
+	return kept
 }
 
 func (c *closure) claim(want label, among int) (Plan, error) {
@@ -176,10 +220,12 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		)
 	}
 
-	var modules []string
+	var places []place
+
+	early, kept := len(walk.split(wanted)[0]), 0
 
 	for idx, want := range wanted {
-		plan := &out.Libraries[idx]
+		plan, late := &out.Libraries[idx], walk.late(want)
 		read := unqualified(plan.dir, &plan.pkg)
 		props := read.props
 		relyOn(props, walk.openBelow(want))
@@ -190,20 +236,24 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		}
 
 		restOn(props, walk.restsOn(want))
-		out.Properties, modules = append(out.Properties, props...), append(modules, read.modules...)
+
+		kept += mark(read.places, walk.lateness(want))
+
+		out.Properties, places = append(out.Properties, props...), append(places, read.places...)
 
 		for _, why := range read.warnings {
 			out.Warnings = append(out.Warnings, plan.Library+": "+why)
 		}
 
-		if len(out.Properties) > MaxProperties {
+		if kept > MaxProperties {
 			break
 		}
 
-		out.Unproved = append(out.Unproved, leftUnproved(plan, len(wanted))...)
+		among := map[bool]int{false: early, true: len(wanted)}
+		out.Unproved = append(out.Unproved, leftUnproved(plan, among[late])...)
 	}
 
-	out.Properties = qualify(out.Properties, modules)
+	out.Properties = qualify(out.Properties, places)
 	share(out.Libraries, out.Properties)
 
 	return out, nil
@@ -309,4 +359,38 @@ func (b *Bundle) Claims(root, hash string) ([]byte, error) {
 // Unbuilt claims assume every property.
 func (b *Bundle) Unbuilt(hash string) ([]byte, error) {
 	return encodePlan(hash, assume(slices.Clone(b.Properties)), b.Unproved, 0)
+}
+
+// split puts the late libraries apart from the others, which come first.
+func (c *closure) split(wanted []label) [2][]label {
+	var others, late []label
+
+	for _, want := range wanted {
+		if c.late(want) {
+			late = append(late, want)
+		} else {
+			others = append(others, want)
+		}
+	}
+
+	return [2][]label{others, late}
+}
+
+// lateness is what a place of the library says about its turn.
+func (c *closure) lateness(want label) place {
+	return place{module: "", repeat: false, late: c.late(want)}
+}
+
+// mark says of each place whether it is late, and counts those that the cap is for.
+func mark(places []place, turn place) int {
+	kept := 0
+
+	for at := range places {
+		places[at].late = turn.late
+		if !turn.late && !places[at].repeat {
+			kept++
+		}
+	}
+
+	return kept
 }

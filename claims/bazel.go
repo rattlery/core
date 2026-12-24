@@ -136,7 +136,7 @@ func isMemorySafe(prop *Property) bool {
 func properties(dir string, pkg *target) []Property {
 	found := unqualified(dir, pkg)
 
-	return qualify(found.props, found.modules)
+	return qualify(found.props, found.places)
 }
 
 func unqualified(dir string, pkg *target) *collection {
@@ -155,7 +155,8 @@ func unqualified(dir string, pkg *target) *collection {
 
 	found := sourced(dir, pkg)
 	found.props = append([]Property{safe}, found.props...)
-	found.modules = append(moduleNames{pkg.library}, found.modules...)
+	first := place{module: pkg.library, repeat: false, late: false}
+	found.places = append([]place{first}, found.places...)
 
 	return found
 }
@@ -272,7 +273,7 @@ func untaken(dir string, lib *call) string {
 		}
 
 		patterns, laid := layout[key]
-		if laid && got.str == globbed && slices.Equal(got.list, patterns) {
+		if laid && got.kind == kindList && sameFiles(dir, patterns, got) {
 			continue
 		}
 
@@ -282,6 +283,35 @@ func untaken(dir string, lib *call) string {
 	}
 
 	return ""
+}
+
+// sameFiles tells whether a value is the usual glob, or a list of just the files that it matches.
+func sameFiles(dir string, patterns []string, got value) bool {
+	if got.str == globbed {
+		return slices.Equal(got.list, patterns)
+	}
+
+	var matched []string
+
+	for _, pattern := range patterns {
+		folder, _, _ := strings.Cut(pattern, "/")
+		for _, rel := range listFiles(filepath.Join(dir, folder), ".antt") {
+			matched = append(matched, folder+"/"+rel)
+		}
+	}
+
+	slices.Sort(matched)
+
+	return slices.Equal(slices.Sorted(slices.Values(got.list)), matched)
+}
+
+// listsFiles tells a library that writes out what the usual glob would find.
+func listsFiles(lib *call) bool {
+	return slices.ContainsFunc([]string{attrSpecs, attrProofs}, func(key string) bool {
+		got, set := lib.args[key]
+
+		return set && got.str != globbed
+	})
 }
 
 // unaffecting tells whether a value leaves alone what is built and where the build runs.

@@ -551,6 +551,7 @@ type node struct {
 	deps     []label
 	open     bool
 	unproved bool
+	listed   bool
 }
 
 type closure struct {
@@ -774,6 +775,11 @@ func (c *closure) below(want label, picked func(node) bool) []string {
 	return out
 }
 
+// late tells a library that only a list of proofs lets in, its own or one below.
+func (c *closure) late(want label) bool {
+	return c.node(want).listed || len(c.below(want, func(lib node) bool { return lib.listed })) > 0
+}
+
 // reached lists want and every own library under it.
 func (c *closure) reached(want label) []label {
 	seen, queue := map[label]bool{want: true}, []label{want}
@@ -802,6 +808,7 @@ func (c *closure) node(want label) node {
 		rests:    nil,
 		open:     len(lib.list(attrUnproved)) > 0,
 		unproved: unprovedLibrary(&lib),
+		listed:   listsFiles(&lib),
 	}
 	listed := map[label]bool{}
 
