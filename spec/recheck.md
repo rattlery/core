@@ -93,7 +93,11 @@ func AllProved(props []Property) bool
 
 ## Unpack
 
-`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. After extraction it removes every file of the root named, in any ASCII case, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ending in `.bazelrc`, since only the checker writes these and an ordinary Bazel project has its own. A folder with such a name stays, since Bazel does not read it. A folder named `.bazelrc`, or whose name starts with `MODULE.bazel`, is removed too, since the checker writes a file there. It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
+`Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. After extraction it removes every file of the root named, in any ASCII case, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ending in `.bazelrc`, since only the checker writes these and an ordinary Bazel project has its own. A folder with such a name stays, since Bazel does not read it. A folder named `.bazelrc`, or whose name starts with `MODULE.bazel`, is removed too, since the checker writes a file there.
+
+Whatever the archive holds as `MODULE.bazel.authored`, in any ASCII case, is removed. A file `MODULE.bazel` of the root that has a `bazel_dep` is then written back under that name, so that the names under Repository names can still be read.
+
+It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
 
 `UnpackFrom` does the same with the first `size` bytes of `src`, such as a file, without holding the archive in memory. It reads them twice.
 
@@ -130,7 +134,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 - The library `Locate` plans sets `proved = False`, or one that is proved depends on one that does. Only `Package` takes such a library, beside a proved one.
 - A test of the library sets any argument but `name`, `crate`, `size`, `timeout`, `large`, `flaky`, `testonly`, `tags` and an empty `cc_deps`, with the limits above, `proved = False`, or one that says its library's setting again: `proved = True` when the library does not set `proved = False`, `logic` with the same value, `crate_env` with the same entries, and `axioms` with the same list when the library sets `proved = False`. A test that sets `proved = False` takes nothing from the claims, since the library is built and proved as a target of its own.
 - A `lib.rt` or `lib.rs` below `src/` in a folder of its own declares a module in a file of its own.
-- A dependency is neither under `@rattle//`, nor a `rattle_library` in the archive, nor a label `@rtly_<owner>_<name>//...` of a package that `rattlery.json` at the root lists in `deps`.
+- A dependency is neither under `@rattle//`, nor a `rattle_library` in the archive, nor a label `@rtly_<owner>_<name>//...` of a package that `rattlery.json` at the root lists in `deps`. A label `@<repo>//...` or `@<repo>` of such a package is one too, by Repository names.
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
 
@@ -243,7 +247,21 @@ A label of a package in `deps` is followed no further. That package's libraries 
 
 The note reads `rests on <owner>/<name> <version>`. Several are in the order of the names, separated by commas. A `scope` the property already has comes first, then a semicolon and a space. The whole is cut to 200 bytes. A listed package that no library uses is not named.
 
-A re-check must also give Bazel each listed package as the module `rtly_<owner>_<name>`.
+A re-check must also give Bazel each listed package as the module `rtly_<owner>_<name>`, with `repo_name` when it has one under Repository names.
+
+#### Repository names
+
+A package may use a dependency under the name that its own root `MODULE.bazel` states for it (`claims.RepoNames`). The file is read as text and never evaluated. A `bazel_dep` states the name `repo_name`, or its `name` without one.
+
+- It states it for the `deps` entry at the GitHub or GitLab address that a `git_override` or `archive_override` of its module names. Without such a match, it states it for the entry whose Bazel module name or package name its `name` is, with `-` or `_`.
+- The name starts with an ASCII letter, holds only ASCII letters, digits, `_`, `-` and `.`, and is at most 100 bytes.
+- It is not `rattle`, `recheck`, `checker_cc`, `bazel_tools`, `bazel_skylib`, `platforms`, `rules_cc`, `rules_python`, `rules_shell` or the file's own `module` name, and does not start with `rtly_`.
+- Exactly one `bazel_dep` states the name, it matches exactly one entry, and no other `bazel_dep` with another name matches that entry.
+- A string in a `BUILD`, `BUILD.bazel` or `.bzl` file of the package names it as a repository, and none names the dependency's module name.
+
+A name that breaks one of these is not used, and the module name stays the only one.
+
+`Package`, `Locate` and `Published` take these names only with `claims.Options{StatedNames: true}`, so that an entry from before them keeps its judgement. A checker or hub writes each name on the one module that its dependency resolves to, never on two.
 
 #### Partly proved packages
 

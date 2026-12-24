@@ -20,11 +20,13 @@ type Bundle struct {
 
 // Package plans every rattle_library of the workspace at root that can be read, and warns about
 // each one it leaves unclaimed.
-func Package(root string) (Bundle, error) {
+func Package(root string, opts ...Options) (Bundle, error) {
 	found, err := scan(root)
 	if err != nil {
 		return Bundle{}, err
 	}
+
+	found.opts = opts
 
 	wanted := make([]label, 0, len(found.chosen))
 	for _, name := range slices.Sorted(maps.Keys(found.chosen)) {
@@ -91,7 +93,7 @@ func (l *libraries) pass(root string, wanted []label) (*closure, []label, error)
 		claimed[want] = true
 	}
 
-	walk := newClosure(root, claimed)
+	walk := newClosure(root, claimed, l.opts...)
 	kept := make([]label, 0, len(wanted))
 	folders := map[string]Plan{}
 

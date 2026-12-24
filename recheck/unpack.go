@@ -11,11 +11,16 @@ import (
 	"strings"
 
 	"github.com/rattlery/core/archive"
+	"github.com/rattlery/core/claims"
 )
 
 var ErrExists = errors.New("recheck: folder exists")
 
-const bazelrcEnd = ".bazelrc"
+const (
+	bazelrcEnd   = ".bazelrc"
+	moduleName   = "MODULE.bazel"
+	authoredMode = 0o600
+)
 
 //nolint:gochecknoglobals // read-only list
 var owned = []string{
@@ -23,7 +28,8 @@ var owned = []string{
 }
 
 // Unpack extracts the archive into dir, which must not exist but whose parent must, after checking
-// it against hash. The build files that only the checker writes are left out, and a folder is never replaced.
+// it against hash. The build files that only the checker writes are left out, a MODULE.bazel that declares
+// dependencies is kept as claims.AuthorFile, and a folder is never replaced.
 func Unpack(data []byte, hash, dir string) error {
 	return UnpackFrom(bytes.NewReader(data), int64(len(data)), hash, dir)
 }
@@ -60,16 +66,52 @@ func dropBuildFiles(dir string) error {
 		return fmt.Errorf("recheck: drop build files: %w", err)
 	}
 
+	authored := authoredModule(dir, entries)
+
 	for _, entry := range entries {
-		lower := strings.Map(lowerRune, entry.Name())
-		if !slices.Contains(owned, lower) && !strings.HasSuffix(lower, bazelrcEnd) ||
-			entry.IsDir() && !stands(lower) {
+		if !Drops(entry.Name(), entry.IsDir()) {
 			continue
 		}
 
 		err = os.RemoveAll(filepath.Join(dir, entry.Name()))
 		if err != nil {
 			return fmt.Errorf("recheck: drop build files: %w", err)
+		}
+	}
+
+	if authored == nil {
+		return nil
+	}
+
+	err = os.WriteFile(filepath.Join(dir, claims.AuthorFile), authored, authoredMode)
+	if err != nil {
+		return fmt.Errorf("recheck: keep the author's names: %w", err)
+	}
+
+	return nil
+}
+
+// Drops tells whether Unpack leaves out the entry of the archive's root with this name.
+func Drops(name string, isDir bool) bool {
+	lower := strings.Map(lowerRune, name)
+	checkers := lower == strings.Map(lowerRune, claims.AuthorFile) ||
+		slices.Contains(owned, lower) || strings.HasSuffix(lower, bazelrcEnd)
+
+	return checkers && (!isDir || stands(lower))
+}
+
+// authoredModule gives the author's MODULE.bazel when it declares anything.
+func authoredModule(dir string, entries []os.DirEntry) []byte {
+	for _, entry := range entries {
+		if entry.Name() != moduleName || !entry.Type().IsRegular() {
+			continue
+		}
+
+		path := filepath.Join(dir, moduleName)
+
+		text, err := os.ReadFile(path) //nolint:gosec // the unpacked package
+		if err == nil && len(claims.ReadModuleFile(string(text)).Deps) > 0 {
+			return text
 		}
 	}
 

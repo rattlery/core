@@ -248,6 +248,38 @@ func TestUnpackDropsBuildFiles(t *testing.T) {
 	}
 }
 
+func TestUnpackKeepsTheAuthorsDeclarations(t *testing.T) {
+	t.Parallel()
+
+	declared := "bazel_dep(name = \"coil\")\n"
+
+	for name, files := range map[string]map[string]string{
+		"kept":    {buildFile: declared, "Module.Bazel.Authored": "x"},
+		"planted": {"MODULE.bazel.authored": declared},
+	} {
+		data := packageTar(t, files)
+		dir := filepath.Join(t.TempDir(), "pkg")
+
+		err := recheck.Unpack(data, manifest.Hash(data), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		kept := filepath.Join(dir, claims.AuthorFile)
+
+		got, err := os.ReadFile(kept) //nolint:gosec // the test's own folder
+		if name == "kept" && (err != nil || string(got) != declared) ||
+			name == "planted" && !errors.Is(err, os.ErrNotExist) {
+			t.Error(name, string(got), err)
+		}
+
+		_, err = os.Stat(filepath.Join(dir, buildFile))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Error(name, err)
+		}
+	}
+}
+
 func TestUnpackKeepsFoldersWithTheNameOfABuildFile(t *testing.T) {
 	t.Parallel()
 
@@ -389,5 +421,28 @@ func TestAllProvedNeedsAProperty(t *testing.T) {
 
 	if recheck.AllProved(nil) {
 		t.Fatal("no properties counted as proved")
+	}
+}
+
+func TestDrops(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name        string
+		isDir, want bool
+	}{
+		{name: buildFile, isDir: false, want: true},
+		{name: "Module.Bazel", isDir: true, want: true},
+		{name: claims.AuthorFile, isDir: false, want: true},
+		{name: oldWorkspace, isDir: false, want: true},
+		{name: "user.bazelrc", isDir: false, want: true},
+		{name: "ci.bazelrc", isDir: true, want: false},
+		{name: "workspace", isDir: true, want: false},
+		{name: "defs.bzl", isDir: false, want: false},
+		{name: "tools", isDir: true, want: false},
+	} {
+		if recheck.Drops(test.name, test.isDir) != test.want {
+			t.Error(test.name, test.isDir)
+		}
 	}
 }

@@ -1,0 +1,383 @@
+package claims
+
+import (
+	"cmp"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/rattlery/core/manifest"
+)
+
+// AuthorFile is where an unpacked package keeps the MODULE.bazel its author wrote, when that
+// file declares dependencies.
+const AuthorFile = "MODULE.bazel.authored"
+
+const (
+	moduleBazel   = "MODULE.bazel"
+	maxAuthorDeps = 256
+	maxStarlark   = 1 << 20
+	ownerAndRepo  = 2
+)
+
+var (
+	// The lexemes of Starlark that matter here: comments, strings, words and single marks.
+	starlarkToken = regexp.MustCompile(`#[^\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''|` +
+		`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\w+|[^\s\w#]`)
+	forgeAddress = regexp.MustCompile(
+		`^(?:https?://|git://|ssh://git@|git@)(github\.com|gitlab\.com)[/:]([\w./-]+)`)
+	statedName = regexp.MustCompile(`^[A-Za-z][-.\w]{0,99}$`)
+)
+
+// Options chooses how a package is read.
+type Options struct {
+	// StatedNames takes the repository names that Repository names in spec/recheck.md gives.
+	// Without it they are ignored, which keeps the judgement of an entry logged before them.
+	StatedNames bool
+}
+
+func statedNames(opts []Options) bool {
+	return slices.ContainsFunc(opts, func(one Options) bool { return one.StatedNames })
+}
+
+// ModuleRepos gives each module one of the names of RepoNames, and no name to two modules. modules
+// maps a dependency to the module it resolves to.
+func ModuleRepos(names, modules map[string]string) map[string]string {
+	out := map[string]string{}
+
+	for _, repo := range slices.Sorted(maps.Keys(names)) {
+		module := modules[names[repo]]
+		if _, has := out[module]; !has && module != "" {
+			out[module] = repo
+		}
+	}
+
+	return out
+}
+
+// Repositories that a build of a package has beside its dependencies, or that claims trust.
+func reservedRepo(name string) bool {
+	switch name {
+	case "rattle", "recheck", "checker_cc", "bazel_tools", "bazel_skylib", "platforms",
+		"rules_cc", "rules_python", "rules_shell":
+		return true
+	default:
+		return strings.HasPrefix(name, "rtly_")
+	}
+}
+
+// ModuleFile is what a MODULE.bazel says about names.
+type ModuleFile struct {
+	Name string      `json:"name,omitempty"`
+	Deps []StatedDep `json:"deps,omitempty"`
+}
+
+// StatedDep is one bazel_dep of a MODULE.bazel.
+type StatedDep struct {
+	Module string `json:"module"`
+	Repo   string `json:"repo"`
+	// Source is the github.com or gitlab.com address that an override names.
+	Source string `json:"source,omitempty"`
+}
+
+// ReadModuleFile reads the text and never evaluates it.
+func ReadModuleFile(text string) ModuleFile {
+	tokens := starlarkTokens(text)
+	file := ModuleFile{Name: "", Deps: nil}
+	sources := map[string]string{}
+	depth := 0
+
+	for idx, token := range tokens {
+		depth += bracket(token)
+
+		// The "(" after the word has not been counted yet.
+		if depth != 0 || idx+1 >= len(tokens) || tokens[idx+1] != "(" {
+			continue
+		}
+
+		switch token {
+		case "module":
+			file.Name = firstOf(callArgs(tokens[idx+1:])["name"])
+		case "bazel_dep":
+			file.addDep(callArgs(tokens[idx+1:]))
+		case "git_override", "archive_override":
+			addOverride(sources, callArgs(tokens[idx+1:]))
+		default:
+		}
+	}
+
+	for idx := range file.Deps {
+		file.Deps[idx].Source = sources[file.Deps[idx].Module]
+	}
+
+	return file
+}
+
+// LabelRepos gives the repositories that the strings of a BUILD or .bzl file name.
+func LabelRepos(text string) []string {
+	var repos []string
+
+	for _, token := range starlarkTokens(text) {
+		if len(token) < len(`"@"`) || token[0] != '"' && token[0] != '\'' {
+			continue
+		}
+
+		rest, external := strings.CutPrefix(token[1:len(token)-1], "@")
+		if repo, _, _ := strings.Cut(rest, "//"); external && statedName.MatchString(repo) {
+			repos = append(repos, repo)
+		}
+	}
+
+	slices.Sort(repos)
+
+	return slices.Compact(repos)
+}
+
+// packageModules gives the module names that a manifest dependency can be served under.
+func packageModules(dep string) []string {
+	owner, name, err := manifest.ParseName(dep)
+	if err != nil {
+		return nil
+	}
+
+	names := []string{manifest.ModuleName(owner, name)}
+
+	account := manifest.Account(owner)
+	if manifest.HasHost(owner) && !strings.Contains(account, "/") {
+		names = append(names, manifest.ModuleName(account, name))
+	}
+
+	return names
+}
+
+// RepoNames gives, by repository name, the dependency that the labels of a package may use it
+// for, by the rule in spec/recheck.md. used holds the LabelRepos of the package.
+func RepoNames(file ModuleFile, used []string, deps []manifest.Dep) map[string]string {
+	seen := tally(file, deps)
+	out := map[string]string{}
+
+	for repo, found := range seen.wanted {
+		if seen.stated[repo] != 1 || len(seen.repos[found[0]]) != 1 ||
+			!statedName.MatchString(repo) || reservedRepo(repo) || repo == file.Name ||
+			!slices.Contains(used, repo) ||
+			slices.ContainsFunc(packageModules(found[0]), func(module string) bool {
+				return slices.Contains(used, module)
+			}) {
+			continue
+		}
+
+		out[repo] = found[0]
+	}
+
+	return out
+}
+
+// pairs counts the bazel_deps of each repository name, and pairs those that match one
+// dependency both ways.
+type pairs struct {
+	stated        map[string]int
+	wanted, repos map[string][]string
+}
+
+func tally(file ModuleFile, deps []manifest.Dep) pairs {
+	out := pairs{
+		stated: map[string]int{},
+		wanted: map[string][]string{},
+		repos:  map[string][]string{},
+	}
+
+	for _, dep := range file.Deps {
+		out.stated[dep.Repo]++
+
+		if found := matching(dep, deps); len(found) == 1 {
+			out.wanted[dep.Repo] = append(out.wanted[dep.Repo], found[0])
+			out.repos[found[0]] = append(out.repos[found[0]], dep.Repo)
+		}
+	}
+
+	return out
+}
+
+// DirRepoNames is RepoNames for the package in the folder root.
+func DirRepoNames(root string, deps []manifest.Dep) map[string]string {
+	text := cmp.Or(
+		readStart(filepath.Join(root, AuthorFile)),
+		readStart(filepath.Join(root, moduleBazel)),
+	)
+
+	file := ReadModuleFile(text)
+	if len(file.Deps) == 0 {
+		return map[string]string{}
+	}
+
+	var used []string
+
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		name := entry.Name()
+		if err == nil && entry.Type().IsRegular() &&
+			(slices.Contains(buildNames(), name) || strings.HasSuffix(name, ".bzl")) {
+			used = append(used, LabelRepos(readStart(path))...)
+		}
+
+		return nil
+	})
+	if err != nil {
+		return map[string]string{}
+	}
+
+	return RepoNames(file, used, deps)
+}
+
+func readStart(path string) string {
+	text, err := os.ReadFile(path) //nolint:gosec // the package folder
+	if err != nil {
+		return ""
+	}
+
+	return string(text[:min(len(text), maxStarlark)])
+}
+
+func starlarkTokens(text string) []string {
+	return slices.DeleteFunc(starlarkToken.FindAllString(text, -1), func(token string) bool {
+		return strings.HasPrefix(token, "#")
+	})
+}
+
+func (f *ModuleFile) addDep(args map[string][]string) {
+	module := firstOf(args["name"])
+	if module == "" || len(f.Deps) >= maxAuthorDeps {
+		return
+	}
+
+	f.Deps = append(f.Deps, StatedDep{
+		Module: module, Repo: cmp.Or(firstOf(args["repo_name"]), module), Source: "",
+	})
+}
+
+func addOverride(sources map[string]string, args map[string][]string) {
+	for _, url := range slices.Concat(args["remote"], args["urls"], args["url"]) {
+		if address := sourceAddress(url); address != "" {
+			sources[firstOf(args["module_name"])] = address
+
+			return
+		}
+	}
+}
+
+func bracket(token string) int {
+	switch token {
+	case "(", "[", "{":
+		return 1
+	case ")", "]", "}":
+		return -1
+	default:
+		return 0
+	}
+}
+
+func firstOf(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+
+	return values[0]
+}
+
+// callArgs gives the string arguments, and the strings of list arguments, of the call that
+// tokens opens.
+func callArgs(tokens []string) map[string][]string {
+	args := map[string][]string{}
+	depth, key := 0, ""
+
+	for idx, token := range tokens {
+		depth += bracket(token)
+
+		switch {
+		case depth == 0:
+			return args
+		case depth == 1 && token == ",":
+			key = ""
+		case depth == 1 && followedBy(tokens, idx, "="):
+			key = token
+		case key != "" && plainValue(tokens, idx, depth):
+			args[key] = append(args[key], token[1:len(token)-1])
+		default:
+		}
+	}
+
+	return args
+}
+
+// plainValue tells a string that is a whole argument, or one that a list holds.
+func plainValue(tokens []string, idx, depth int) bool {
+	token := tokens[idx]
+	if len(token) < 2 || (token[0] != '"' && token[0] != '\'') {
+		return false
+	}
+
+	if depth > 1 {
+		return true
+	}
+
+	return tokens[idx-1] == "=" && (followedBy(tokens, idx, ",") || followedBy(tokens, idx, ")"))
+}
+
+func followedBy(tokens []string, idx int, next string) bool {
+	return idx+1 < len(tokens) && tokens[idx+1] == next
+}
+
+func sourceAddress(url string) string {
+	found := forgeAddress.FindStringSubmatch(url)
+	if found == nil {
+		return ""
+	}
+
+	path, _, _ := strings.Cut(found[2], "/-/")
+	parts := strings.Split(strings.TrimSuffix(strings.Trim(path, "/"), ".git"), "/")
+
+	if found[1] == "github.com" && len(parts) > ownerAndRepo {
+		parts = parts[:ownerAndRepo]
+	}
+
+	if len(parts) < ownerAndRepo {
+		return ""
+	}
+
+	return found[1] + "/" + strings.TrimSuffix(strings.Join(parts, "/"), ".git")
+}
+
+// matching gives the dependencies at the address that an override names, or else those that the
+// module name is that of.
+func matching(stated StatedDep, deps []manifest.Dep) []string {
+	var byAddress, byName []string
+
+	for _, dep := range deps {
+		owner, name, err := manifest.ParseName(dep.Name)
+		if err != nil {
+			continue
+		}
+
+		if !manifest.HasHost(owner) {
+			owner = "github.com/" + owner
+		}
+
+		if strings.EqualFold(owner+"/"+name, stated.Source) {
+			byAddress = append(byAddress, dep.Name)
+		}
+
+		if stated.Module == name || stated.Module == strings.ReplaceAll(name, "-", "_") ||
+			slices.Contains(packageModules(dep.Name), stated.Module) {
+			byName = append(byName, dep.Name)
+		}
+	}
+
+	if len(byAddress) == 0 {
+		return byName
+	}
+
+	return byAddress
+}

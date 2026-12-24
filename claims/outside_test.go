@@ -54,10 +54,10 @@ func using(t *testing.T, listed []string, deps string) string {
 	})
 }
 
-func scopes(t *testing.T, dir string) []string {
+func scopes(t *testing.T, dir string, opts ...claims.Options) []string {
 	t.Helper()
 
-	bundle, err := claims.Package(dir)
+	bundle, err := claims.Package(dir, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

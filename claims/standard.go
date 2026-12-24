@@ -27,12 +27,12 @@ func IsToolchain(name string) bool {
 
 // Published plans the files of the package under root. name is the one the hub holds the package
 // under, which only its owner can publish to, since it decides which rules apply.
-func Published(name, root string) (Bundle, error) {
+func Published(name, root string, opts ...Options) (Bundle, error) {
 	if IsToolchain(name) {
 		return Standard(filepath.Join(root, filepath.FromSlash(ToolchainTree)))
 	}
 
-	return Package(root)
+	return Package(root, opts...)
 }
 
 // StandardLibraries names the folders under library/ of the Rattle source tree.
