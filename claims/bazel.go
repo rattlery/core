@@ -136,7 +136,7 @@ func isMemorySafe(prop *Property) bool {
 func properties(dir string, pkg *target) []Property {
 	found := unqualified(dir, pkg)
 
-	return qualify(found.props, found.modules)
+	return qualify(found.props, found.modules, found.again)
 }
 
 func unqualified(dir string, pkg *target) *collection {
@@ -156,6 +156,10 @@ func unqualified(dir string, pkg *target) *collection {
 	found := sourced(dir, pkg)
 	found.props = append([]Property{safe}, found.props...)
 	found.modules = append(moduleNames{pkg.library}, found.modules...)
+
+	for idx := range found.again {
+		found.again[idx]++
+	}
 
 	return found
 }
@@ -237,7 +241,7 @@ func parseTarget(dir, text string) (target, error) {
 
 // harmless refuses an attribute that could change what the rules prove, and any unknown one.
 func harmless(dir string, lib *call) error {
-	if key := untaken(dir, lib); key != "" {
+	if key := untaken(dir, lib, globOrList); key != "" {
 		return fmt.Errorf(
 			"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
 			ErrBad, key,
@@ -253,14 +257,14 @@ func harmless(dir string, lib *call) error {
 }
 
 // untaken names an attribute of a library that could change what is proved, if it has one.
-func untaken(dir string, lib *call) string {
+func untaken(dir string, lib *call, laid layout) string {
 	unchanging := []string{
 		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,
 	}
-	layout := map[string][]string{
+	usual := map[string][]string{
 		attrSpecs:  {"specs/**/*.antt", "lemmas/**/*.antt"},
 		attrProofs: {"proofs/**/*.antt"},
 	}
@@ -271,8 +275,8 @@ func untaken(dir string, lib *call) string {
 			continue
 		}
 
-		patterns, laid := layout[key]
-		if laid && got.str == globbed && slices.Equal(got.list, patterns) {
+		patterns, known := usual[key]
+		if known && laid(dir, patterns, got) {
 			continue
 		}
 
@@ -282,6 +286,32 @@ func untaken(dir string, lib *call) string {
 	}
 
 	return ""
+}
+
+// layout tells whether a value names just the files that Rattle looks for itself.
+type layout func(dir string, patterns []string, got value) bool
+
+func usualGlob(_ string, patterns []string, got value) bool {
+	return got.str == globbed && slices.Equal(got.list, patterns)
+}
+
+func globOrList(dir string, patterns []string, got value) bool {
+	if got.kind != kindList || got.str != "" {
+		return usualGlob(dir, patterns, got)
+	}
+
+	var matched []string
+
+	for _, pattern := range patterns {
+		folder, _, _ := strings.Cut(pattern, "/")
+		for _, rel := range listFiles(filepath.Join(dir, folder), ".antt") {
+			matched = append(matched, folder+"/"+rel)
+		}
+	}
+
+	slices.Sort(matched)
+
+	return slices.Equal(slices.Sorted(slices.Values(got.list)), matched)
 }
 
 // unaffecting tells whether a value leaves alone what is built and where the build runs.

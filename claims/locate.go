@@ -131,6 +131,7 @@ func (c *candidate) place() string { return fmt.Sprintf("%.100q line %d", c.file
 type libraries struct {
 	chosen   map[string]candidate
 	refused  map[string]string
+	laid     layout
 	warnings []string
 	opts     []Options
 }
@@ -406,6 +407,7 @@ func (s *shipped) claimable() libraries {
 		refused:  map[string]string{},
 		warnings: s.aside,
 		opts:     nil,
+		laid:     usualGlob,
 	}
 	found := map[string][]candidate{}
 	over := &overhead{
@@ -560,6 +562,7 @@ type closure struct {
 	seen     map[label]bool
 	outside  map[string]string
 	stated   map[string]bool
+	laid     layout
 	root     string
 	standard bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
@@ -579,6 +582,7 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		stated:   stated,
 		standard: false,
 		loose:    false,
+		laid:     globOrList,
 	}
 }
 
@@ -879,7 +883,7 @@ func (c *closure) strict(dir string, lib *call, name string) error {
 			}
 		}
 	} else {
-		key = untaken(dir, lib)
+		key = untaken(dir, lib, c.laid)
 	}
 
 	if key != "" {

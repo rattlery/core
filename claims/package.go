@@ -27,22 +27,35 @@ func Package(root string, opts ...Options) (Bundle, error) {
 	}
 
 	found.opts = opts
+	before := slices.Clip(found.warnings)
+	found.warnings = before
 
-	wanted := make([]label, 0, len(found.chosen))
-	for _, name := range slices.Sorted(maps.Keys(found.chosen)) {
-		wanted = append(wanted, label{pkg: found.chosen[name].pkg, name: name})
+	out, err := found.bundle(root)
+	if err != nil {
+		// Only here, so that a package claimed without lists keeps its claims.
+		found.warnings, found.laid = before, globOrList
+		out, err = found.bundle(root)
 	}
 
-	walk, wanted, err := readable(root, &found, wanted)
+	return out, err
+}
+
+func (l *libraries) bundle(root string) (Bundle, error) {
+	wanted := make([]label, 0, len(l.chosen))
+	for _, name := range slices.Sorted(maps.Keys(l.chosen)) {
+		wanted = append(wanted, label{pkg: l.chosen[name].pkg, name: name})
+	}
+
+	walk, wanted, err := readable(root, l, wanted)
 	if err != nil {
 		return Bundle{}, err
 	}
 
 	out, err := bundle(walk, wanted)
-	out.Warnings = slices.Concat(found.warnings, out.Warnings)
+	out.Warnings = slices.Concat(l.warnings, out.Warnings)
 
-	if err != nil && len(found.warnings) > 0 {
-		err = fmt.Errorf("%w. Left out: %s", err, leading(found.warnings))
+	if err != nil && len(l.warnings) > 0 {
+		err = fmt.Errorf("%w. Left out: %s", err, leading(l.warnings))
 	}
 
 	return out, err
@@ -94,6 +107,7 @@ func (l *libraries) pass(root string, wanted []label) (*closure, []label, error)
 	}
 
 	walk := newClosure(root, claimed, l.opts...)
+	walk.laid = l.laid
 	kept := make([]label, 0, len(wanted))
 	folders := map[string]Plan{}
 
@@ -176,7 +190,10 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		)
 	}
 
-	var modules []string
+	var (
+		modules []string
+		again   []int
+	)
 
 	for idx, want := range wanted {
 		plan := &out.Libraries[idx]
@@ -190,6 +207,11 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		}
 
 		restOn(props, walk.restsOn(want))
+
+		for _, at := range read.again[:min(len(read.again), MaxProperties+1-len(again))] {
+			again = append(again, len(out.Properties)+at)
+		}
+
 		out.Properties, modules = append(out.Properties, props...), append(modules, read.modules...)
 
 		for _, why := range read.warnings {
@@ -203,7 +225,7 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		out.Unproved = append(out.Unproved, leftUnproved(plan, len(wanted))...)
 	}
 
-	out.Properties = qualify(out.Properties, modules)
+	out.Properties = qualify(out.Properties, modules, again)
 	share(out.Libraries, out.Properties)
 
 	return out, nil

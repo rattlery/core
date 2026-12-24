@@ -195,7 +195,7 @@ func TestBazelDefaultLayout(t *testing.T) {
 		`proofs = glob(["proofs/**/*.antt"])`: true,
 		`root = "src/lib.rt", threads = 4, large = True`:       true,
 		`root = "src/main.rt"`:                                 false,
-		`specs = []`:                                           false,
+		`specs = ["specs/a.antt"]`:                             false,
 		`proofs = glob(["proofs/a.antt"])`:                     false,
 		`proofs = glob(["proofs/**/*.antt"], exclude = ["a"])`: false,
 		`sliced = True`:                                        true,
