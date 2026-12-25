@@ -12,6 +12,7 @@ device-nested	f:a/aux/x	BAD_PATH	a device name as a directory
 distinct-before-path	chains:3126,f:d x	TOO_MANY	a bad path in a later entry than the one that crosses the cap
 distinct-before-size	chains:3126,f:z@4294967296	TOO_MANY	too many paths and an archive that is too large: the size is last
 distinct-over	chains:3126	TOO_MANY	parents that take the distinct paths over MAX_ARCHIVE_ENTRIES
+equals	f:lemmas/A.antt=src/b.antt	BAD_PATH	an equals sign
 length-241	f:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	BAD_PATH	a path of MAX_PATH and one bytes
 multi-clash-before-path	f:A,f:a,f:b c	CLASH	a clash before a bad path in the sorted entries
 multi-path-before-clash	f:a b,f:c,f:C	BAD_PATH	a bad path before a clash in the sorted entries

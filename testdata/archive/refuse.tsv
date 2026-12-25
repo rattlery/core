@@ -113,6 +113,7 @@ path-dotdot-inner	=	BAD_PATH	-	path b'a/../b'
 path-dotdot-only	=	BAD_PATH	-	path b'..'
 path-empty	=	BAD_PATH	-	path b''
 path-empty-part	=	BAD_PATH	-	path b'a//b'
+path-equals	=	BAD_PATH	-	path b'lemmas/A.antt=src/b.antt'
 path-high-byte	=	BAD_PATH	-	path b'\xff'
 path-length-241	=	BAD_PATH	-	a path that breaks a path rule
 path-newline	=	BAD_PATH	-	path b'a\nb'
