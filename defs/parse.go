@@ -359,8 +359,37 @@ func (r *reader) define(one *item) {
 			Text:  strings.TrimRight(r.set.current[first.start:end], " \t\r\n"),
 			First: r.number[first.start], Last: r.number[last.start],
 		},
-		module: r.module, scope: scope,
+		module: r.module, scope: scope, members: members(kind, lines),
 	})
+}
+
+// members gives the names on the first level inside a data type or a record.
+func members(kind string, lines []line) map[string]bool {
+	if kind != KindInductive && kind != KindStructure {
+		return nil
+	}
+
+	out := map[string]bool{}
+	level, depth := 0, brackets(lines[0].code)
+
+	for _, one := range lines[1:] {
+		if depth <= 0 && one.indent > lines[0].indent && (level == 0 || one.indent == level) {
+			level = one.indent
+
+			code := strings.TrimPrefix(one.code, "|")
+
+			name, after := firstWord(code)
+			if name == wordPub {
+				name, _ = firstWord(after)
+			}
+
+			out[name] = true
+		}
+
+		depth += brackets(one.code)
+	}
+
+	return out
 }
 
 func (r *reader) scope() []string {
@@ -451,7 +480,7 @@ func theorem(file, statement string) bool {
 	data := []string{"Type", "Prop", "Bool", "ℕ", "ℤ", "List", "Option", "String", "Result", "Unit"}
 	lower := strings.ToLower(strings.TrimSuffix(file, path.Ext(file)))
 	proofs := slices.ContainsFunc(strings.Split(lower, "/"), func(part string) bool {
-		return part == lemmasDir || part == "proofs"
+		return part == lemmasDir || part == proofsDir
 	})
 
 	return proofs && head != "" && !slices.Contains(data, head)

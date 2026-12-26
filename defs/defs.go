@@ -33,6 +33,7 @@ const (
 	root      = "Rattle"
 	specsDir  = "specs"
 	lemmasDir = "lemmas"
+	proofsDir = "proofs"
 	rootFile  = "Lib"
 )
 
@@ -49,7 +50,9 @@ type Def struct {
 type found struct {
 	scope  []string
 	module *module
-	def    Def
+	// members are the constructors of a data type and the fields of a record.
+	members map[string]bool
+	def     Def
 }
 
 type module struct {
@@ -181,9 +184,13 @@ func (s *Set) moduleNames(file string) []string {
 	}
 
 	parts := strings.Split(stem, "/")
-	// Rattle's rules mount lemmas/ as specs/Lemmas.
-	if parts[0] == lemmasDir {
+	// Rattle's rules mount lemmas/ as specs/Lemmas and proofs/ as crate/proofs.
+	switch parts[0] {
+	case lemmasDir:
 		parts = append([]string{specsDir, "Lemmas"}, parts[1:]...)
+	case proofsDir:
+		parts = append([]string{"crate"}, parts...)
+	default:
 	}
 
 	if parts[len(parts)-1] == rootFile {

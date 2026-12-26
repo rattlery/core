@@ -70,27 +70,28 @@ func spread(
 }
 
 func (s *Set) shapes() map[string]shape {
-	out := make(map[string]shape, len(s.all))
+	texts := make(map[string][]string, len(s.all))
+	used := map[string][]string{}
 
 	for index := range s.all {
 		one := &s.all[index]
 		code, plain := claims.ReadAntt(one.def.Text)
 
-		var uses []string
-
 		for _, name := range names(code) {
-			used, ok := s.lookup(&one.module.imports, one.module, one.scope, name)
-			if ok && used != index {
-				uses = append(uses, s.all[used].def.Name)
+			at, ok := s.lookup(&one.module.imports, one.module, one.scope, name)
+			if ok && at != index {
+				used[one.def.Name] = append(used[one.def.Name], s.all[at].def.Name)
 			}
 		}
 
-		got := out[one.def.Name]
-		got.text += tokens(code, plain) + "\n"
-		got.uses = append(got.uses, uses...)
-		slices.Sort(got.uses)
-		got.uses = slices.Compact(got.uses)
-		out[one.def.Name] = got
+		texts[one.def.Name] = append(texts[one.def.Name], tokens(code, plain))
+	}
+
+	out := make(map[string]shape, len(texts))
+	for name, parts := range texts {
+		uses := used[name]
+		slices.Sort(uses)
+		out[name] = shape{text: strings.Join(parts, "\n"), uses: slices.Compact(uses)}
 	}
 
 	return out

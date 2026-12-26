@@ -44,9 +44,9 @@ encode-nil flag = refl
 
 func files(twinText string) map[string][]byte {
 	return map[string][]byte{
-		"BUILD.bazel":     []byte(`rattle_library(name = "hex")`),
-		"specs/Lib.antt":  []byte(lib),
-		"specs/Twin.antt": []byte(twinText),
+		"BUILD.bazel":    []byte(hexBuild),
+		"specs/Lib.antt": []byte(lib),
+		twinFile:         []byte(twinText),
 	}
 }
 
@@ -97,7 +97,7 @@ func TestResolve(t *testing.T) {
 	contract := "result ≡ twin.encode false data.now × specs.byte x × Sorted result × " +
 		"specs.missing × other.byte × (λ byte. byte) × twin.Frame.Head"
 
-	refs := defs.Read(files(twin)).Resolve("src/lib.rt", contract, imports)
+	refs := defs.Read(files(twin)).Resolve("src/lib.rt", contract, imports, nil)
 	got := make([]string, 0, len(refs))
 
 	for _, ref := range refs {
@@ -119,12 +119,12 @@ func TestResolveBinaryLemmas(t *testing.T) {
 	t.Parallel()
 
 	set := defs.Read(map[string][]byte{
-		"BUILD":            []byte(`rattle_binary(name = "cli")`),
+		buildFile:          []byte(`rattle_binary(name = "cli")`),
 		"lemmas/Heap.antt": []byte("abbrev pub top : ℕ\ntop = 0\n"),
 	})
 	imports := []string{"use Rattle.cli.specs.Lemmas.Heap as heap"}
 
-	got := set.Resolve("src/main.rt", "heap.top", imports)
+	got := set.Resolve("src/main.rt", "heap.top", imports, nil)
 	if len(got) != 1 || got[0].Def.Name != "Rattle.cli.specs.Lemmas.Heap.top" {
 		t.Errorf("got %v", got)
 	}
