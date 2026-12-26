@@ -152,7 +152,7 @@ func TestLargeInputsStayInLine(t *testing.T) {
 
 	runtime.ReadMemStats(&after)
 
-	if spent := after.TotalAlloc - before.TotalAlloc; spent > 500<<20 {
+	if spent := after.TotalAlloc - before.TotalAlloc; spent > allocLimit {
 		t.Errorf("allocated %d bytes", spent)
 	}
 }
