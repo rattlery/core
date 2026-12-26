@@ -153,15 +153,15 @@ func anttBrace(text string) int {
 }
 
 func maskAntt(text string) string {
-	code, _ := ReadAntt(text)
+	code, _ := readAntt(text)
 
 	return code
 }
 
-// ReadAntt gives a file twice, with every offset kept. The first holds only code: comments and
+// readAntt gives a file twice, with every offset kept. The first holds only code: comments and
 // strings are blank, and literals and escaped names are filled. The second has zero bytes for its
 // comments and is as written elsewhere.
-func ReadAntt(text string) (code, plain string) { //nolint:nonamedreturns // tells the two apart
+func readAntt(text string) (code, plain string) { //nolint:nonamedreturns // tells the two apart
 	masked, shown := []byte(text), []byte(text)
 	state := anttState{mode: anttGap, outer: 0, taken: 0}
 

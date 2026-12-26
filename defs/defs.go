@@ -10,14 +10,23 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/rattlery/core/claims"
+	_ "github.com/rattlery/core/claims" // fills the hooks
+	"github.com/rattlery/core/internal/hook"
 )
 
-// The sizes beyond which Read skips and says so.
+// The sizes beyond which Read skips and says so. MaxTotalBytes counts AnTT and BUILD files.
 const (
 	MaxFileBytes  = 1 << 20
 	MaxTotalBytes = 16 << 20
 	MaxDefs       = 50000
+)
+
+const (
+	// budget is the steps, about one for each byte looked at, that one Set may take in all.
+	budget = 1 << 27
+	// buildCost and fileCost are what parsing a BUILD byte and taking up a file cost of it.
+	buildCost = 8
+	fileCost  = 256
 )
 
 // The kinds of a definition.
@@ -50,6 +59,8 @@ type Def struct {
 type found struct {
 	scope  []string
 	module *module
+	// imports are those that stand at the definition.
+	imports imports
 	// members are the constructors of a data type and the fields of a record.
 	members map[string]bool
 	def     Def
@@ -57,47 +68,52 @@ type found struct {
 
 type module struct {
 	names   map[string]int
-	subs    map[string]bool
 	imports imports
 }
 
-// Set holds the definitions of one package version.
+// Set holds the definitions of one package version. It is not safe for concurrent use.
 type Set struct {
 	modules map[string]*module
 	libs    map[string][]string
-	builds  []string
+	builds  map[string]bool
+	shaped  map[string]shape
 	all     []found
-	current string
 	Skipped []string
+	total   int
+	left    int
+	// incomplete is set where something was left unread or a search was cut short.
+	incomplete bool
 }
 
 // Read takes the files of one package version, each path with slashes.
 func Read(files map[string][]byte) *Set {
 	set := &Set{
-		modules: map[string]*module{}, libs: map[string][]string{},
-		builds: nil, all: nil, current: "", Skipped: nil,
+		modules: map[string]*module{}, libs: map[string][]string{}, builds: map[string]bool{},
+		all: nil, shaped: nil, total: 0, left: budget, incomplete: false, Skipped: nil,
 	}
 	paths := slices.Sorted(maps.Keys(files))
 	set.libraries(files, paths)
-
-	total := 0
 
 	for _, file := range paths {
 		if path.Ext(file) != ".antt" {
 			continue
 		}
 
+		if !set.spend(len(file) + fileCost) {
+			break
+		}
+
 		raw := files[file]
 
 		switch {
-		case len(raw) > MaxFileBytes || total+len(raw) > MaxTotalBytes:
+		case !set.fits(raw):
 			set.skip(file, "it is too large")
 		case !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0:
 			set.skip(file, "it is not text")
 		case len(set.all) >= MaxDefs:
 			set.skip(file, "the package has too many definitions")
 		default:
-			total += len(raw)
+			set.total += len(raw)
 			set.file(file, string(raw))
 		}
 	}
@@ -115,7 +131,20 @@ func (s *Set) Defs() []Def {
 	return out
 }
 
+// spend takes steps from the budget, and tells whether any were left.
+func (s *Set) spend(steps int) bool {
+	s.left -= steps
+	s.incomplete = s.incomplete || s.left < 0
+
+	return s.left >= 0
+}
+
+func (s *Set) fits(raw []byte) bool {
+	return len(raw) <= MaxFileBytes && s.total+len(raw) <= MaxTotalBytes
+}
+
 func (s *Set) skip(file, why string) {
+	s.incomplete = true
 	s.Skipped = append(s.Skipped, fmt.Sprintf("%q was not read: %s", file, why))
 }
 
@@ -129,14 +158,19 @@ func (s *Set) libraries(files map[string][]byte, paths []string) {
 		}
 
 		dir := path.Dir(file)
-		if len(files[file]) > MaxFileBytes {
+		if !s.fits(files[file]) {
 			s.skip(file, "it is too large")
 
 			continue
 		}
 
-		s.builds = append(s.builds, dir)
-		names := claims.LibraryNames(string(files[file]))
+		if !s.spend(buildCost*len(files[file]) + fileCost) {
+			break
+		}
+
+		s.total += len(files[file])
+		s.builds[dir] = true
+		names := hook.LibraryNames(string(files[file]))
 		slices.Sort(names)
 
 		for _, name := range slices.Compact(names) {
@@ -159,15 +193,17 @@ func (s *Set) libraries(files map[string][]byte, paths []string) {
 
 // home gives the nearest folder above a file that has a BUILD file.
 func (s *Set) home(file string) (string, bool) {
-	for dir := path.Dir(file); ; dir = path.Dir(dir) {
-		if slices.Contains(s.builds, dir) {
+	for dir := path.Dir(file); s.spend(len(dir)); dir = path.Dir(dir) {
+		if s.builds[dir] {
 			return dir, true
 		}
 
 		if dir == "." || dir == "/" {
-			return "", false
+			break
 		}
 	}
+
+	return "", false
 }
 
 // moduleNames gives the names under which other files reach a file, the first being its own.
@@ -181,6 +217,10 @@ func (s *Set) moduleNames(file string) []string {
 
 	if dir != "." {
 		stem = strings.TrimPrefix(stem, dir+"/")
+	}
+
+	if !s.spend(len(s.libs[dir]) * (len(stem) + fileCost)) {
+		return []string{stem}
 	}
 
 	parts := strings.Split(stem, "/")

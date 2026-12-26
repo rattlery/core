@@ -1,17 +1,18 @@
 package defs
 
 import (
-	"path"
 	"slices"
 	"strings"
 	"unicode"
 
-	"github.com/rattlery/core/claims"
+	"github.com/rattlery/core/internal/hook"
 )
 
 const (
 	maxBlocks = 32
 	maxScope  = 1000
+	// lineCost is what a line costs of a Set's budget beyond its bytes.
+	lineCost = 32
 )
 
 const (
@@ -39,6 +40,8 @@ type block struct {
 	name   string
 	header int
 	body   int
+	// opens is how many "open" statements stood before the block.
+	opens int
 }
 
 type item struct {
@@ -55,14 +58,17 @@ type reader struct {
 	number map[int]int
 	file   string
 	full   string
+	raw    string
 	plain  string
 	blocks []block
 	open   item
+	// replays is how deep lines are being read again.
+	replays int
 }
 
 func (s *Set) file(file, text string) {
 	names := s.moduleNames(file)
-	mod := &module{names: map[string]int{}, imports: newImports(), subs: map[string]bool{}}
+	mod := &module{names: map[string]int{}, imports: newImports()}
 
 	for _, name := range names {
 		if _, twice := s.modules[name]; twice {
@@ -74,12 +80,20 @@ func (s *Set) file(file, text string) {
 		s.modules[name] = mod
 	}
 
-	code, plain := claims.ReadAntt(text)
-	s.current = text
+	code, plain := hook.ReadAntt(text)
 	read := &reader{
-		set: s, module: mod, file: file, full: names[0], plain: plain,
+		set:    s,
+		module: mod,
+		file:   file,
+		full:   names[0],
+		raw:    text,
+		plain:  plain,
 		open:   item{word: "", name: "", kind: "", lines: nil, depth: 0},
-		blocks: []block{{name: "", header: -1, body: 0}}, number: map[int]int{},
+		blocks: []block{
+			{name: "", header: -1, body: 0, opens: 0},
+		},
+		number:  map[int]int{},
+		replays: 0,
 	}
 	start, count := 0, 0
 
@@ -104,6 +118,10 @@ func (s *Set) file(file, text string) {
 }
 
 func (r *reader) line(one line) {
+	if !r.set.spend(len(one.code) + lineCost) {
+		return
+	}
+
 	if r.open.word != "" && r.goesOn(one) {
 		r.open.lines = append(r.open.lines, one)
 		r.open.depth += brackets(one.code)
@@ -123,6 +141,7 @@ func (r *reader) line(one line) {
 			break
 		}
 
+		r.module.imports.open = r.module.imports.open[:top.opens:top.opens]
 		r.blocks = r.blocks[:len(r.blocks)-1]
 	}
 
@@ -265,6 +284,10 @@ func (r *reader) close() {
 		r.replay(one.lines[1:])
 	case wordFrom, wordUse, wordOpen:
 		r.module.imports.add(r.text(one.lines), r.full)
+
+		if r.module.imports.count >= maxImports {
+			r.set.incomplete = true
+		}
 	case KindDef:
 		r.define(&one)
 	default:
@@ -272,17 +295,31 @@ func (r *reader) close() {
 }
 
 func (r *reader) replay(lines []line) {
+	if r.replays >= maxBlocks {
+		r.set.incomplete = true
+
+		return
+	}
+
+	r.replays++
+
 	for _, one := range lines {
 		r.line(one)
 	}
 
 	r.close()
+	r.replays--
 }
 
 func (r *reader) push(name string, header int) {
-	if len(r.blocks) < maxBlocks {
-		r.blocks = append(r.blocks, block{name: name, header: header, body: -1})
+	if len(r.blocks) >= maxBlocks {
+		r.set.incomplete = true
+
+		return
 	}
+
+	opens := len(r.module.imports.open)
+	r.blocks = append(r.blocks, block{name: name, header: header, body: -1, opens: opens})
 }
 
 // namespace opens the block of a "mod X where", or notes the file that a "mod X" stands for.
@@ -311,8 +348,6 @@ func (r *reader) namespace(one *item) {
 			return
 		}
 	}
-
-	r.module.subs[name] = true
 }
 
 func (r *reader) text(lines []line) string {
@@ -320,33 +355,40 @@ func (r *reader) text(lines []line) string {
 }
 
 func (r *reader) define(one *item) {
-	if one.name == "" || len(r.set.all) >= MaxDefs {
+	if one.name == "" {
+		return
+	}
+
+	if len(r.set.all) >= MaxDefs {
+		r.set.incomplete = true
+
 		return
 	}
 
 	scope := r.scope()
 	lines := one.lines
 	kind := one.kind
-	statement, proof := split(lines, one.name)
-
-	if kind == KindDef && theorem(r.file, joined(statement)) {
-		kind = KindTheorem
-	}
-
 	first, last := lines[0], lines[len(lines)-1]
 	end := last.end
 
 	if kind == KindTheorem {
-		last = statement[len(statement)-1]
-		end = last.end
+		// A "let" holds an "=" that starts no proof, so such a statement is kept whole.
+		if statement, proof := split(lines, one.name); !letWord.MatchString(joined(statement)) {
+			last = statement[len(statement)-1]
+			end = last.end
 
-		if proof >= 0 {
-			end = proof
+			if proof >= 0 {
+				end = proof
+			}
 		}
 	}
 
 	local := strings.Join(append(slices.Clone(scope), one.name), ".")
 	index := len(r.set.all)
+
+	if !r.set.spend(len(r.full) + len(local)) {
+		return
+	}
 
 	if _, twice := r.module.names[local]; twice {
 		index = -1
@@ -356,10 +398,10 @@ func (r *reader) define(one *item) {
 	r.set.all = append(r.set.all, found{
 		def: Def{
 			Name: r.full + "." + local, Kind: kind, File: r.file,
-			Text:  strings.TrimRight(r.set.current[first.start:end], " \t\r\n"),
+			Text:  strings.TrimRight(r.raw[first.start:end], " \t\r\n"),
 			First: r.number[first.start], Last: r.number[last.start],
 		},
-		module: r.module, scope: scope, members: members(kind, lines),
+		module: r.module, imports: r.module.imports, scope: scope, members: members(kind, lines),
 	})
 }
 
@@ -398,7 +440,11 @@ func (r *reader) scope() []string {
 	size := 0
 
 	for _, part := range r.blocks {
-		if part.name != "" && size+len(part.name) < maxScope {
+		switch {
+		case part.name == "":
+		case size+len(part.name) >= maxScope:
+			r.set.incomplete = true
+		default:
 			scope = append(scope, part.name)
 			size += len(part.name)
 		}
@@ -457,55 +503,4 @@ func proofStart(
 
 func alone(code string, pos int) bool {
 	return (pos == 0 || code[pos-1] == ' ') && (pos+1 == len(code) || code[pos+1] == ' ')
-}
-
-// theorem tells a statement to be proved from the type of something to be computed.
-func theorem(file, statement string) bool {
-	result, ok := conclusion(statement)
-	if !ok {
-		return false
-	}
-
-	depth := 0
-
-	for _, char := range result {
-		depth += bracket(char)
-
-		if depth <= 0 && strings.ContainsRune("≡≢≤≥<>↔⊥", char) {
-			return true
-		}
-	}
-
-	head, _ := firstWord(result)
-	data := []string{"Type", "Prop", "Bool", "ℕ", "ℤ", "List", "Option", "String", "Result", "Unit"}
-	lower := strings.ToLower(strings.TrimSuffix(file, path.Ext(file)))
-	proofs := slices.ContainsFunc(strings.Split(lower, "/"), func(part string) bool {
-		return part == lemmasDir || part == proofsDir
-	})
-
-	return proofs && head != "" && !slices.Contains(data, head)
-}
-
-// conclusion gives what stands behind the last arrow of the type.
-func conclusion(statement string) (string, bool) {
-	depth, from := 0, -1
-
-	for pos, char := range statement {
-		depth += bracket(char)
-
-		switch {
-		case depth > 0:
-		case char == ':' && from < 0:
-			from = pos + 1
-		case char == '→' && from >= 0:
-			from = pos + len("→")
-		default:
-		}
-	}
-
-	if from < 0 {
-		return "", false
-	}
-
-	return strings.TrimSpace(statement[from:]), true
 }

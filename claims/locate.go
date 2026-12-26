@@ -1111,8 +1111,8 @@ func (c *closure) parse(dir, raw string) ([]call, []alias, error) {
 	return withCore(calls), nil, err
 }
 
-// LibraryNames gives the names of the libraries and binaries that a BUILD file declares.
-func LibraryNames(build string) []string {
+// libraryNames gives the names of the libraries and binaries that a BUILD file declares.
+func libraryNames(build string) []string {
 	var names []string
 
 	for _, one := range parseBuild("", build).calls {

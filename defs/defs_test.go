@@ -54,10 +54,10 @@ func TestRead(t *testing.T) {
 	t.Parallel()
 
 	texts := map[string]string{
-		"Frame.head-nil": "  pub head-nil : (h : Head) → h ≡ h",
+		"Frame.head-nil": "  pub head-nil : (h : Head) → h ≡ h\n  unfolding byte\n  head-nil h = refl",
 		"Frame.width":    "  pub width : ℕ → ℕ\n  unfolding byte\n  width n = n",
 		"byte":           "abbrev pub byte : ℕ → Bool\nbyte n = n < 256",
-		"encode-nil":     "pub encode-nil : (flag : Bool) → encode flag [] ≡ 0",
+		"encode-nil":     "pub encode-nil : (flag : Bool) → encode flag [] ≡ 0\nencode-nil flag = refl",
 	}
 	read := defs.Read(files(twin)).Defs()
 	got := make([]string, 0, len(read))
@@ -77,12 +77,12 @@ func TestRead(t *testing.T) {
 
 	want := []string{
 		"structure Rattle.hex.specs.Twin.Frame.Head",
-		"theorem Rattle.hex.specs.Twin.Frame.head-nil",
+		"def Rattle.hex.specs.Twin.Frame.head-nil",
 		"def Rattle.hex.specs.Twin.Frame.width",
 		"abbrev Rattle.hex.specs.Twin.byte",
 		"abbrev Rattle.hex.specs.Twin.encode",
 		"inductive Rattle.hex.specs.Twin.Sorted",
-		"theorem Rattle.hex.specs.Twin.encode-nil",
+		"def Rattle.hex.specs.Twin.encode-nil",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
@@ -92,12 +92,12 @@ func TestRead(t *testing.T) {
 func TestResolve(t *testing.T) {
 	t.Parallel()
 
-	imports := defs.Imports("// ghost { use Rattle.hex.specs as no };\n" +
-		"ghost { use Rattle.hex.specs.Twin as twin };\nghost { from Rattle.hex.specs.Twin use Sorted };")
+	source := "// ghost { use Rattle.hex.specs as no };\n" +
+		"ghost { use Rattle.hex.specs.Twin as twin };\nghost { from Rattle.hex.specs.Twin use Sorted };"
 	contract := "result ≡ twin.encode false data.now × specs.byte x × Sorted result × " +
 		"specs.missing × other.byte × (λ byte. byte) × twin.Frame.Head"
 
-	refs := defs.Read(files(twin)).Resolve("src/lib.rt", contract, imports, nil)
+	refs := defs.Read(files(twin)).Resolve("src/lib.rt", source, contract)[0]
 	got := make([]string, 0, len(refs))
 
 	for _, ref := range refs {
@@ -122,9 +122,9 @@ func TestResolveBinaryLemmas(t *testing.T) {
 		buildFile:          []byte(`rattle_binary(name = "cli")`),
 		"lemmas/Heap.antt": []byte("abbrev pub top : ℕ\ntop = 0\n"),
 	})
-	imports := []string{"use Rattle.cli.specs.Lemmas.Heap as heap"}
+	source := "ghost { use Rattle.cli.specs.Lemmas.Heap as heap };"
 
-	got := set.Resolve("src/main.rt", "heap.top", imports, nil)
+	got := set.Resolve("src/main.rt", source, "heap.top")[0]
 	if len(got) != 1 || got[0].Def.Name != "Rattle.cli.specs.Lemmas.Heap.top" {
 		t.Errorf("got %v", got)
 	}
@@ -134,20 +134,20 @@ func TestDiff(t *testing.T) {
 	t.Parallel()
 
 	spaced := strings.Replace(twin, "byte n = n < 256", "byte n  =  n < 256 -- one byte", 1)
-	spaced = strings.Replace(spaced, "encode-nil flag = refl", "encode-nil flag = other", 1)
 
-	if got := defs.Diff(defs.Read(files(twin)), defs.Read(files(spaced))); len(got) != 0 {
+	if got := defs.Diff(defs.Read(files(twin)), defs.Read(files(spaced))).Changes; len(got) != 0 {
 		t.Errorf("got %v", got)
 	}
 
 	looser := strings.Replace(twin, "n < 256", "n < 512", 1)
-	got := defs.Diff(defs.Read(files(twin)), defs.Read(files(looser)))
+	got := defs.Diff(defs.Read(files(twin)), defs.Read(files(looser))).Changes
 	name := func(short string) string { return "Rattle.hex.specs.Twin." + short }
 	want := []defs.Change{
-		{Name: name("Frame.width"), Through: name("byte")},
-		{Name: name("byte"), Through: ""},
-		{Name: name("encode"), Through: name("byte")},
-		{Name: name("encode-nil"), Through: name("encode")},
+		{Name: name("Frame.head-nil"), Through: name("byte"), Uses: false},
+		{Name: name("Frame.width"), Through: name("byte"), Uses: false},
+		{Name: name("byte"), Through: "", Uses: false},
+		{Name: name("encode"), Through: name("byte"), Uses: false},
+		{Name: name("encode-nil"), Through: name("encode"), Uses: false},
 	}
 
 	if !slices.Equal(got, want) {
@@ -159,7 +159,7 @@ func TestReadHostileInput(t *testing.T) {
 	t.Parallel()
 
 	set := defs.Read(map[string][]byte{
-		"a.antt": []byte(strings.Repeat("x", defs.MaxFileBytes+1)),
+		loneFile: []byte(strings.Repeat("x", defs.MaxFileBytes+1)),
 		"b.antt": {0},
 		"c.antt": []byte(strings.Repeat("mod a where\n ", 10000) + strings.Repeat("(", 10000)),
 		"d.antt": []byte("{- \"«\nabbrev\n:\n=\nmod\nfrom a use\nopen\nuse\n"),

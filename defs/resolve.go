@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/rattlery/core/claims"
+	"github.com/rattlery/core/internal/hook"
 )
 
 // MaxContractBytes is the size beyond which Resolve reads no contract.
@@ -17,6 +17,8 @@ const (
 	maxParts   = 16
 	// maxSteps ends one search through re-exports, which then leaves the name out.
 	maxSteps = 256
+	// stepCost is what one step of a search costs of a Set's budget beyond its bytes.
+	stepCost = 64
 )
 
 var (
@@ -27,14 +29,18 @@ var (
 	letNames    = regexp.MustCompile(`\blet\s+([^=:]*)[=:]`)
 	typedNames  = regexp.MustCompile(`[({⦃]([^(){}⦃⦄:=]*):`)
 	armNames    = regexp.MustCompile(`[|\[]([^|\[\]↦]*)↦`)
-	forNames    = regexp.MustCompile(`[∀∃Σ]([^,.]*)[,.]`)
+	forNames    = regexp.MustCompile(`[∀∃Σ]([^,.:]*)[,.:]`)
 	ghostBlock  = regexp.MustCompile(
 		`\bghost\s*\{(\s*(?:pub\s+)?(?:from|use|open)\b(?:[^{}]|\{[^{}]*\})*)\}`,
 	)
-	universes   = regexp.MustCompile(`\{[^{}]*\}`)
-	rustFn      = regexp.MustCompile(`\bfn\s+\w+`)
-	rustTyped   = regexp.MustCompile(`\b([a-z_]\w*)\s*:(?:[^:]|$)`)
-	rustComment = regexp.MustCompile(`//[^\n]*`)
+	universes = regexp.MustCompile(`\{[^{}]*\}`)
+	rustFn    = regexp.MustCompile(`\bfn\s+\w+`)
+	rustTyped = regexp.MustCompile(`\b([a-z_]\w*)\s*:(?:[^:]|$)`)
+	letWord   = regexp.MustCompile(`\blet\b`)
+	typeNote  = regexp.MustCompile(`:[^)\]}⦄]*`)
+	rustPath  = regexp.MustCompile(
+		`[\p{L}\p{N}_>]*(?:\s*::\s*(?:<[^<>]*>|[\p{L}\p{N}_]+))+`,
+	)
 	importStart = regexp.MustCompile(`(?m)(?:^|;)\s*(?:pub\s+)?(?:from|use|open)\s`)
 )
 
@@ -159,11 +165,11 @@ func (i *imports) expose(alias string, what target) {
 	i.pubs[alias] = append(i.pubs[alias], what)
 }
 
-// Imports gives the imports that a Rust source file makes for its contracts.
-func Imports(source string) []string {
+// ghostImports gives the imports that a Rust source file makes for its contracts.
+func ghostImports(code string) []string {
 	var out []string
 
-	for _, block := range ghostBlock.FindAllStringSubmatch(rustComment.ReplaceAllString(source, ""), -1) {
+	for _, block := range ghostBlock.FindAllStringSubmatch(code, -1) {
 		starts := importStart.FindAllStringIndex(block[1], -1)
 
 		for index, loc := range starts {
@@ -179,9 +185,8 @@ func Imports(source string) []string {
 	return out
 }
 
-// Params gives the parameter names of the functions in a Rust source file.
-func Params(source string) map[string]bool {
-	code := rustComment.ReplaceAllString(source, "")
+// rustParams gives the parameter names of the functions in a Rust source file.
+func rustParams(code string) map[string]bool {
 	out := map[string]bool{}
 
 	for loc := rustFn.FindStringIndex(code); loc != nil; loc = rustFn.FindStringIndex(code) {
@@ -243,17 +248,24 @@ type Ref struct {
 	Def  Def
 }
 
-// Resolve gives the names in a contract of file that surely point to a definition of the package.
-// The statements are the file's Imports and params its Params, which hide an import of the same
-// name.
-func (s *Set) Resolve(file, contract string, statements []string, params map[string]bool) []Ref {
-	if len(contract) > MaxContractBytes {
-		return nil
+// Resolve gives, for each contract of the Rust file source, the names that surely point to a
+// definition of the package. The file is the source's path. It gives nothing where the Set is
+// incomplete or the source is over MaxFileBytes, and nothing for a contract over MaxContractBytes.
+func (s *Set) Resolve(file, source string, contracts ...string) [][]Ref {
+	out := make([][]Ref, len(contracts))
+	if s.incomplete || len(source) > MaxFileBytes || !s.spend(shapeCost*len(source)) {
+		return out
 	}
 
+	code := hook.RustCode(source)
 	seen := newImports()
-	for _, statement := range statements {
+
+	for _, statement := range ghostImports(code) {
 		seen.add(statement, "")
+	}
+
+	if seen.count >= maxImports {
+		return out
 	}
 
 	if _, taken := seen.alias[specsDir]; !taken {
@@ -262,25 +274,54 @@ func (s *Set) Resolve(file, contract string, statements []string, params map[str
 		}
 	}
 
-	var out []Ref
-
-	code, _ := claims.ReadAntt(rustComment.ReplaceAllString(contract, ""))
-	for _, name := range names(code) {
-		if params[name] {
-			continue
-		}
-
-		if index, ok := s.lookup(&seen, nil, nil, name); ok {
-			out = append(out, Ref{Text: name, Def: s.all[index].def})
-		}
+	params := rustParams(code)
+	for at, contract := range contracts {
+		out[at] = s.links(&seen, params, contract)
 	}
 
 	return out
 }
 
-// names gives each name of the code once, without those that the code itself binds.
-func names(code string) []string {
+func (s *Set) links(seen *imports, params map[string]bool, contract string) []Ref {
+	if len(contract) > MaxContractBytes || !s.spend(shapeCost*len(contract)) {
+		return nil
+	}
+
+	var out []Ref
+
+	code, _ := hook.ReadAntt(hook.RustCode(contract))
+	for _, name := range names(rustPath.ReplaceAllString(code, " ")) {
+		head, _, _ := strings.Cut(name, ".")
+		if params[head] {
+			continue
+		}
+
+		got := s.lookup(seen, nil, nil, name)
+		if got.unsure || len(got.out) != 1 {
+			continue
+		}
+
+		for at := range got.out {
+			if at >= 0 {
+				out = append(out, Ref{Text: name, Def: s.all[at].def})
+			}
+		}
+	}
+
+	// A search that ran out of budget may have missed a second definition.
+	if s.left < 0 {
+		return nil
+	}
+
+	return out
+}
+
+// names gives each name of the code once, without those that the code or the caller binds.
+func names(code string, taken ...string) []string {
 	bound := map[string]bool{}
+	for _, name := range taken {
+		bound[name] = true
+	}
 
 	for _, pattern := range []*regexp.Regexp{lambdaNames, letNames, typedNames, armNames, forNames} {
 		for _, match := range pattern.FindAllStringSubmatch(code, -1) {
@@ -308,9 +349,10 @@ func names(code string) []string {
 	return slices.Compact(out)
 }
 
-// hits collects what a name may stand for. Only a single definition counts.
+// hits collects what a name may stand for. Only a single definition counts for a link.
 type hits struct {
-	set   *Set
+	set *Set
+	// seen are the places the search went to.
 	seen  map[target]bool
 	out   map[int]bool
 	steps int
@@ -318,17 +360,26 @@ type hits struct {
 	unsure bool
 }
 
-func (s *Set) lookup(seen *imports, own *module, scope []string, name string) (int, bool) {
+func (s *Set) lookup(seen *imports, own *module, scope []string, name string) hits {
 	parts := strings.Split(name, ".")
-	if len(parts) > maxParts {
-		return 0, false
-	}
-
 	got := hits{set: s, seen: map[target]bool{}, out: map[int]bool{}, steps: 0, unsure: false}
+
+	if len(parts) > maxParts || !s.spend(stepCost+len(name)) {
+		got.unsure = true
+
+		return got
+	}
 
 	if own != nil {
 		for depth := len(scope); depth >= 0 && len(got.out) == 0; depth-- {
-			got.declared(own, strings.Join(append(slices.Clone(scope[:depth]), name), "."))
+			local := strings.Join(append(slices.Clone(scope[:depth]), name), ".")
+			if !s.spend(stepCost + len(local)) {
+				got.unsure = true
+
+				return got
+			}
+
+			got.declared(own, local)
 		}
 	}
 
@@ -336,15 +387,7 @@ func (s *Set) lookup(seen *imports, own *module, scope []string, name string) (i
 		got.imported(seen, parts)
 	}
 
-	if got.unsure || len(got.out) != 1 {
-		return 0, false
-	}
-
-	for at := range got.out {
-		return at, at >= 0
-	}
-
-	return 0, false
+	return got
 }
 
 // declared takes a definition, or else the type that has a constructor or field of this name.
@@ -361,6 +404,13 @@ func (h *hits) declared(mod *module, name string) {
 	}
 }
 
+// explicit tells a name that an import gives by itself, so that no "open" may supply it.
+func (i *imports) explicit(head string) bool {
+	_, alias := i.alias[head]
+
+	return alias || len(i.bare[head]) > 0
+}
+
 func (h *hits) imported(seen *imports, parts []string) {
 	for _, one := range seen.bare[parts[0]] {
 		h.walk(one.module, append([]string{one.name}, parts[1:]...), 0)
@@ -371,16 +421,8 @@ func (h *hits) imported(seen *imports, parts []string) {
 		h.walk(module, parts[1:], 0)
 	}
 
-	for _, module := range seen.open {
-		if h.unsure {
-			return
-		}
-
-		if full, ok := seen.alias[module]; ok {
-			module = full
-		}
-
-		h.walk(module, parts, 0)
+	if !seen.explicit(parts[0]) {
+		h.opened(seen, parts)
 	}
 
 	if parts[0] != root {
@@ -392,26 +434,50 @@ func (h *hits) imported(seen *imports, parts []string) {
 	}
 }
 
+func (h *hits) opened(seen *imports, parts []string) {
+	for _, module := range seen.open {
+		if h.unsure {
+			return
+		}
+
+		if full, ok := seen.alias[module]; ok {
+			module = full
+		}
+
+		h.walk(module, parts, 0)
+	}
+}
+
 // walk looks a name up in a module, its files below and what it gives on with "pub".
 func (h *hits) walk(name string, parts []string, hop int) {
-	if h.unsure || hop > maxHops {
+	if h.unsure {
 		return
 	}
 
 	h.steps++
-	h.unsure = h.steps > maxSteps
 	key := target{module: name, name: strings.Join(parts, ".")}
+	h.unsure = !h.set.spend(stepCost+len(name)+len(key.name)) || h.steps > maxSteps
 
 	if h.unsure || h.seen[key] {
 		return
 	}
 
+	if hop > maxHops {
+		h.unsure = true
+
+		return
+	}
+
 	h.seen[key] = true
 
-	if mod := h.set.modules[name]; mod != nil {
+	mod, listed := h.set.modules[name]
+	if mod != nil {
 		h.declared(mod, key.name)
 		h.passedOn(mod, parts, hop)
 	}
+
+	// Two files under one name are listed without a module.
+	h.unsure = h.unsure || listed && mod == nil
 
 	if len(parts) > 1 {
 		h.walk(name+"."+parts[0], parts[1:], hop+1)
@@ -420,21 +486,19 @@ func (h *hits) walk(name string, parts []string, hop int) {
 
 // passedOn follows what a module gives on with "pub".
 func (h *hits) passedOn(mod *module, parts []string, hop int) {
-	if hop >= maxHops {
-		return
-	}
-
-	for _, one := range mod.imports.pubs[glob] {
-		if h.unsure {
-			return
-		}
-
-		h.walk(one.module, parts, hop+1)
-	}
-
 	given := mod.imports.pubs[parts[0]]
 	if alias, ok := mod.imports.alias[parts[0]]; ok && alias == "" && len(given) > 0 {
 		h.unsure = true
+	}
+
+	if len(given) == 0 {
+		for _, one := range mod.imports.pubs[glob] {
+			if h.unsure {
+				return
+			}
+
+			h.walk(one.module, parts, hop+1)
+		}
 	}
 
 	for _, one := range given {
