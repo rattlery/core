@@ -279,7 +279,7 @@ A warning shows a text of the package between double quotes, as it is written. A
 
 A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, after a `scope` it already has and a semicolon and a space, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
 
-With `claims.Options{StatedNames: true}`, a label in `deps` or `test_deps` that names an `alias` of the archive stands for the library that its `actual` leads to. An `actual` that is not a plain string is not followed.
+A label in `deps` or `test_deps` that names an `alias` of the archive stands for the library that its `actual` leads to. An `actual` that is not a plain string is not followed.
 
 #### Dependencies on other packages
 
@@ -291,7 +291,7 @@ A re-check must also give Bazel each listed package as the module `rtly_<owner>_
 
 #### Repository names
 
-A package may use a dependency under the name that its own root `MODULE.bazel` states for it (`claims.RepoNames`). The file is read as text and never evaluated. A `bazel_dep` states the name `repo_name`, or its `name` without one. A call of `git_repository` or `http_archive`, bound by `use_repo_rule` from `@bazel_tools`, with a GitHub or GitLab address counts as a `bazel_dep` of its `name` with that address.
+A package may use a dependency under the name that its own root `MODULE.bazel` states for it (`claims.RepoNames`). The file is read as text and never evaluated. A `bazel_dep` states the name `repo_name`, or its `name` without one. With `claims.Options{RepoRules: true}`, a call of `git_repository` or `http_archive`, bound by `use_repo_rule` from `@bazel_tools`, with a GitHub or GitLab address counts as a `bazel_dep` of its `name` with that address, unless a `bazel_dep` already states that name or a name for that deps entry.
 
 - It states it for the `deps` entry at the GitHub or GitLab address that a `git_override` or `archive_override` of its module names. Without such a match, it states it for the entry whose Bazel module name or package name its `name` is, with `-` or `_`.
 - The name starts with an ASCII letter, holds only ASCII letters, digits, `_`, `-` and `.`, and is at most 100 bytes.

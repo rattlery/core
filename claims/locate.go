@@ -1,6 +1,7 @@
 package claims
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -586,8 +587,8 @@ func obeyed(rel string, entry fs.DirEntry) bool {
 type folder struct {
 	libraries map[string]call
 	tests     map[label][]call
+	aliases   map[string]string
 	file      string
-	aliases   []alias
 }
 
 type node struct {
@@ -602,13 +603,12 @@ type closure struct {
 	nodes    map[label]node
 	claims   map[label]bool
 	seen     map[label]bool
+	actuals  map[label]label
 	outside  map[string]string
 	stated   map[string]bool
 	laid     layout
 	root     string
 	standard bool
-	// follow says that dependencies go through aliases, which entries from before Options did not.
-	follow bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
 	loose bool
 }
@@ -625,7 +625,7 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		outside:  outside,
 		stated:   stated,
 		standard: false,
-		follow:   statedNames(opts),
+		actuals:  map[label]label{},
 		loose:    false,
 		laid:     globOrList,
 	}
@@ -785,36 +785,59 @@ func (c *closure) deps(lib *call, from string) error {
 // actual follows the aliases of the archive to the library that a label stands for. A label it
 // cannot follow comes back as it is, and is then refused.
 func (c *closure) actual(want label) label {
-	seen := map[label]bool{}
+	var walked []label
 
-	for step := want; c.follow && !seen[step]; {
-		seen[step] = true
+	end := label{pkg: "", name: ""}
 
-		loaded, err := c.load(step.pkg)
-		if err != nil {
+	for step, more := want, true; more; {
+		if done, known := c.actuals[step]; known {
+			end = done
+
 			break
 		}
 
-		if _, ok := loaded.libraries[step.name]; ok {
-			return step
-		}
+		c.actuals[step] = end
+		walked = append(walked, step)
 
-		found := slices.IndexFunc(loaded.aliases, func(one alias) bool {
-			return one.name == step.name && one.read
-		})
-		if found < 0 {
+		if c.isLibrary(step) {
+			end = step
+
 			break
 		}
 
-		next, ok := parseLabel(loaded.aliases[found].actual, step.pkg)
-		if !ok {
-			break
-		}
-
-		step = next
+		step, more = c.aliasOf(step)
 	}
 
-	return want
+	for _, one := range walked {
+		c.actuals[one] = end
+	}
+
+	return cmp.Or(end, want)
+}
+
+func (c *closure) isLibrary(want label) bool {
+	loaded, err := c.load(want.pkg)
+	if err != nil {
+		return false
+	}
+
+	_, ok := loaded.libraries[want.name]
+
+	return ok
+}
+
+func (c *closure) aliasOf(want label) (label, bool) {
+	loaded, err := c.load(want.pkg)
+	if err != nil {
+		return want, false
+	}
+
+	actual, ok := loaded.aliases[want.name]
+	if !ok {
+		return want, false
+	}
+
+	return parseLabel(actual, want.pkg)
 }
 
 func (c *closure) dependency(want label) error {
@@ -1054,10 +1077,23 @@ func (c *closure) load(pkg string) (folder, error) {
 	}
 
 	loaded := index(calls, pkg)
-	loaded.file, loaded.aliases = file, aliases
+	loaded.file, loaded.aliases = file, targets(aliases)
 	c.folders[pkg] = loaded
 
 	return c.folders[pkg], nil
+}
+
+// targets gives the actual of each alias name, the first that is a plain string.
+func targets(aliases []alias) map[string]string {
+	out := map[string]string{}
+
+	for _, one := range aliases {
+		if _, has := out[one.name]; !has && one.read {
+			out[one.name] = one.actual
+		}
+	}
+
+	return out
 }
 
 func (c *closure) parse(dir, raw string) ([]call, []alias, error) {

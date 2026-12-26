@@ -10,7 +10,7 @@ import (
 	"github.com/rattlery/core/recheck"
 )
 
-func taken() claims.Options { return claims.Options{StatedNames: true} }
+func taken() claims.Options { return claims.Options{StatedNames: true, RepoRules: false} }
 
 const (
 	coil    = "github.com/chalfel/coil"
@@ -127,7 +127,7 @@ func TestStatedNamesAreIgnoredUnlessAskedFor(t *testing.T) {
 	t.Parallel()
 
 	dir := stating(t, `"@coil//x:y"`, coil)
-	for _, opts := range [][]claims.Options{nil, {{StatedNames: false}}} {
+	for _, opts := range [][]claims.Options{nil, {{StatedNames: false, RepoRules: false}}} {
 		_, err := claims.Package(dir, opts...)
 		if !errors.Is(err, claims.ErrRefused) {
 			t.Error(opts, err)
@@ -158,7 +158,8 @@ func TestEveryNameOfTheCheckersRootFileIsReserved(t *testing.T) {
 
 	for _, name := range names {
 		file := claims.ModuleFile{
-			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: name, Source: ""}},
+			Name: "",
+			Deps: []claims.StatedDep{{Module: short, Repo: name, Source: "", Rule: false}},
 		}
 
 		got := claims.RepoNames(file, []string{name}, listing(coil))
@@ -191,7 +192,7 @@ func TestAnOddOrReservedRepoNameIsNotUsed(t *testing.T) {
 		"rules_shell", "1coil", "co il", "co/il", "@coil", "co\\til", "",
 	} {
 		file := claims.ModuleFile{
-			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: odd, Source: ""}},
+			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: odd, Source: "", Rule: false}},
 		}
 
 		got := claims.RepoNames(file, []string{odd}, listing(coil))

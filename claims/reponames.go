@@ -35,10 +35,12 @@ var (
 
 // Options chooses how a package is read.
 type Options struct {
-	// StatedNames takes the repository names that Repository names in spec/recheck.md gives,
-	// and follows aliases in dependencies. Without it they are ignored, which keeps the
-	// judgement of an entry logged before them.
+	// StatedNames takes the repository names that Repository names in spec/recheck.md gives.
+	// Without it they are ignored, which keeps the judgement of an entry logged before them.
 	StatedNames bool
+	// RepoRules also takes the names of repositories that use_repo_rule declares. The caller
+	// sets it from the entry that first has it, so that earlier entries read as before.
+	RepoRules bool
 }
 
 func statedNames(opts []Options) bool {
@@ -83,14 +85,17 @@ type StatedDep struct {
 	Repo   string `json:"repo"`
 	// Source is the github.com or gitlab.com address that an override names.
 	Source string `json:"source,omitempty"`
+	// Rule says that a repository rule fetches it, so it gives way to a bazel_dep.
+	Rule bool `json:"rule,omitempty"`
 }
 
-// ReadModuleFile reads the text and never evaluates it.
-func ReadModuleFile(text string) ModuleFile {
+// ReadModuleFile reads the text and never evaluates it. It takes repository rules only with
+// Options.RepoRules.
+func ReadModuleFile(text string, opts ...Options) ModuleFile {
 	tokens := starlarkTokens(text)
 	file := ModuleFile{Name: "", Deps: nil}
 	sources := map[string]string{}
-	rules := map[string]bool{}
+	rules := repoRules(opts)
 	depth := 0
 
 	for idx, token := range tokens {
@@ -119,6 +124,15 @@ func ReadModuleFile(text string) ModuleFile {
 	}
 
 	return file
+}
+
+// repoRules holds the words bound to repository rules, and is nil without Options.RepoRules.
+func repoRules(opts []Options) map[string]bool {
+	if slices.ContainsFunc(opts, func(one Options) bool { return one.RepoRules }) {
+		return map[string]bool{}
+	}
+
+	return nil
 }
 
 // LabelRepos gives the repositories that the strings of a BUILD or .bzl file name.
@@ -194,26 +208,47 @@ func tally(file ModuleFile, deps []manifest.Dep) pairs {
 		repos:  map[string][]string{},
 	}
 
-	for _, dep := range file.Deps {
-		out.stated[dep.Repo]++
+	var fetched []StatedDep
 
-		if found := matching(dep, deps); len(found) == 1 {
-			out.wanted[dep.Repo] = append(out.wanted[dep.Repo], found[0])
-			out.repos[found[0]] = append(out.repos[found[0]], dep.Repo)
+	for _, dep := range file.Deps {
+		if dep.Rule {
+			fetched = append(fetched, dep)
+
+			continue
+		}
+
+		out.add(dep, matching(dep, deps))
+	}
+
+	stated, repos := maps.Clone(out.stated), maps.Clone(out.repos)
+
+	for _, dep := range fetched {
+		found := matching(dep, deps)
+		if stated[dep.Repo] == 0 && (len(found) != 1 || len(repos[found[0]]) == 0) {
+			out.add(dep, found)
 		}
 	}
 
 	return out
 }
 
+func (p pairs) add(dep StatedDep, found []string) {
+	p.stated[dep.Repo]++
+
+	if len(found) == 1 {
+		p.wanted[dep.Repo] = append(p.wanted[dep.Repo], found[0])
+		p.repos[found[0]] = append(p.repos[found[0]], dep.Repo)
+	}
+}
+
 // DirRepoNames is RepoNames for the package in the folder root.
-func DirRepoNames(root string, deps []manifest.Dep) map[string]string {
+func DirRepoNames(root string, deps []manifest.Dep, opts ...Options) map[string]string {
 	text := cmp.Or(
 		readStart(filepath.Join(root, AuthorFile)),
 		readStart(filepath.Join(root, moduleBazel)),
 	)
 
-	file := ReadModuleFile(text)
+	file := ReadModuleFile(text, opts...)
 	if len(file.Deps) == 0 {
 		return map[string]string{}
 	}
@@ -258,7 +293,7 @@ func (f *ModuleFile) addDep(args map[string][]string) {
 	}
 
 	f.Deps = append(f.Deps, StatedDep{
-		Module: module, Repo: cmp.Or(firstOf(args["repo_name"]), module), Source: "",
+		Module: module, Repo: cmp.Or(firstOf(args["repo_name"]), module), Source: "", Rule: false,
 	})
 }
 
@@ -282,7 +317,7 @@ func boundRepoRule(tokens []string, idx int) string {
 func (f *ModuleFile) addRule(rules map[string]bool, tokens []string, idx int) {
 	switch {
 	case tokens[idx] == "use_repo_rule":
-		if name := boundRepoRule(tokens, idx); name != "" {
+		if name := boundRepoRule(tokens, idx); name != "" && rules != nil {
 			rules[name] = true
 		}
 	case rules[tokens[idx]]:
@@ -298,7 +333,7 @@ func (f *ModuleFile) addRepo(args map[string][]string) {
 		return
 	}
 
-	f.Deps = append(f.Deps, StatedDep{Module: name, Repo: name, Source: source})
+	f.Deps = append(f.Deps, StatedDep{Module: name, Repo: name, Source: source, Rule: true})
 }
 
 func addOverride(sources map[string]string, args map[string][]string) {

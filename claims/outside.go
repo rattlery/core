@@ -33,7 +33,7 @@ func declaredDeps(
 
 	stated = map[string]bool{}
 
-	for repo, name := range DirRepoNames(root, man.Deps) {
+	for repo, name := range DirRepoNames(root, man.Deps, opts...) {
 		for _, dep := range man.Deps {
 			if dep.Name == name {
 				out[repo], stated[repo] = dep.Name+" "+dep.Version, true
