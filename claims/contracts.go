@@ -710,7 +710,7 @@ func premised(says string, item *function) string {
 			return says + unfit
 		}
 
-		_, plain := readAntt(one.body)
+		_, plain := ReadAntt(one.body)
 		text := strings.Join(strings.Fields(gap.ReplaceAllString(plain, " ")), " ")
 
 		if one.kind == wordGhost {
@@ -896,7 +896,7 @@ func lemmas(text string) []Property {
 		open: nil, module: "", props: []Property{}, statements: nil,
 		heading: moduleHead{text: "", indent: 0, depth: 0, open: false, ended: false},
 	}
-	code, plain := readAntt(text)
+	code, plain := ReadAntt(text)
 	start := 0
 
 	for line := range strings.Lines(code) {
