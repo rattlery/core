@@ -86,6 +86,8 @@ func (s *Set) ghostImports(code string, seen map[string]string) {
 
 	for _, words := range s.ghostBlocks(code) {
 		all, known := bring(words, base)
+		known = known && importing(words[0])
+
 		for _, one := range all {
 			if given[one.as] && seen[one.as] != one.path {
 				one.path = ""
@@ -102,28 +104,39 @@ func (s *Set) ghostImports(code string, seen map[string]string) {
 	}
 }
 
-// ghostBlocks gives the words of each ghost block that holds an import.
+// ghostBlocks gives the words of each ghost block that may hold an import.
 func (s *Set) ghostBlocks(code string) [][]token {
 	var out [][]token
 
+	end := 0
+
 	for _, loc := range ghostStart.FindAllStringIndex(code, -1) {
+		// A block inside one that was read is part of it.
+		if loc[1] < end {
+			continue
+		}
+
 		size := until(code[loc[1]:], "}")
 		if !s.spend(size) {
 			break
 		}
 
-		words := split(code[loc[1] : loc[1]+size])
+		end = loc[1] + size
+
+		words := split(code[loc[1]:end])
 		if len(words) > 0 && words[0].text == wordPub {
 			words = words[1:]
 		}
 
-		if len(words) > 0 && (words[0].text == wordUse || words[0].text == wordFrom) {
+		if slices.ContainsFunc(words, importing) {
 			out = append(out, words)
 		}
 	}
 
 	return out
 }
+
+func importing(one token) bool { return one.text == wordUse || one.text == wordFrom }
 
 func mark(out map[string]bool, names []string) {
 	for _, name := range names {
@@ -142,13 +155,21 @@ func (s *Set) bound(code string) map[string]bool {
 
 	binding := append(patterns(code), rustBound.FindAllString(code, -1)...)
 
+	end := 0
+
 	for _, loc := range rustHead.FindAllStringIndex(code, -1) {
+		// A head inside one that was taken is part of it.
+		if loc[1] < end {
+			continue
+		}
+
 		size := until(code[loc[1]:], ";{")
 		if !s.spend(size) {
 			break
 		}
 
-		binding = append(binding, code[loc[1]:loc[1]+size])
+		end = loc[1] + size
+		binding = append(binding, code[loc[1]:end])
 	}
 
 	for _, text := range binding {
@@ -216,7 +237,9 @@ func (s *Set) links(seen map[string]string, contract string) []Ref {
 
 	for _, one := range tokens {
 		head, rest, _ := strings.Cut(one.text, ".")
-		if path := seen[head]; path != "" && !done[head] && !done[one.text] {
+
+		path := seen[head]
+		if path != "" && !done[head] && !done[one.text] && whole(contract, code, one) {
 			done[one.text] = head != one.text
 			parts, steps := strings.Split(strings.TrimSuffix(path+"."+rest, "."), "."), 0
 
@@ -229,6 +252,23 @@ func (s *Set) links(seen map[string]string, contract string) []Ref {
 	slices.SortFunc(out, func(a, b Ref) int { return strings.Compare(a.Text, b.Text) })
 
 	return slices.CompactFunc(out, func(a, b Ref) bool { return a.Text == b.Text })
+}
+
+// joined adds the shorter list to the longer one, so that nested brackets cost no more than flat.
+func joined(one, two []string) []string {
+	if len(one) < len(two) {
+		one, two = two, one
+	}
+
+	return append(one, two...)
+}
+
+// whole tells that a word stands in the contract as it is read, with nothing blanked in it or
+// right after it, such as an escaped name or what looks like a Rust literal after a prime.
+func whole(contract, code string, one token) bool {
+	end := min(one.at+len(one.text)+1, len(code))
+
+	return contract[one.at:end] == code[one.at:end]
 }
 
 // binders gives the undotted words that may be variables of a contract: those before a colon, an
@@ -259,7 +299,7 @@ func binders(tokens []token) map[string]bool {
 			}
 
 			if len(outer) > 0 {
-				run = append(outer[len(outer)-1], run...)
+				run = joined(outer[len(outer)-1], run)
 				outer = outer[:len(outer)-1]
 			}
 		default:

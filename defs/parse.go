@@ -27,6 +27,8 @@ const (
 
 	maxDepth = 16
 	maxQuote = 60
+	// maxWord bounds a dotted name, which every import and member repeats.
+	maxWord = 256
 )
 
 // marking are the words that may stand before a declaration.
@@ -64,7 +66,7 @@ func split(code string) []token {
 		case !inName(char):
 			flush(index)
 
-			if !unicode.IsSpace(char) && char != 0 {
+			if !blank(char) {
 				out = append(out, token{text: string(char), at: index})
 			}
 		case char == '.' && !strings.ContainsFunc(firstRune(code[index+1:]), inName):
@@ -92,8 +94,10 @@ func firstRune(text string) string {
 	return text
 }
 
+func blank(char rune) bool { return char == 0 || unicode.IsSpace(char) }
+
 func inName(char rune) bool {
-	return !unicode.IsSpace(char) && char != 0 && !strings.ContainsRune("(){}⦃⦄;,@\"«»", char)
+	return !blank(char) && !strings.ContainsRune("(){}⦃⦄;,@\"«»", char)
 }
 
 func bracket(text string) int {
@@ -219,6 +223,12 @@ func (s *Set) file(file, raw string) {
 	top := place{scope: "", context: "", depth: 0, open: true}
 	lines := read.lines()
 
+	if slices.ContainsFunc(split(code), func(one token) bool { return len(one.text) > maxWord }) {
+		s.skip(file, "it has a name that is too long")
+
+		return
+	}
+
 	// Imported syntax may hold any text, and a tab has no width.
 	if strings.Contains(code, "\t") || slices.Contains(strings.Fields(code), "syntax") {
 		mod.closed = true
@@ -240,12 +250,16 @@ func (r *reader) lines() []line {
 	for text := range strings.Lines(r.code) {
 		number++
 
-		if body := strings.TrimLeft(text, " "); strings.Trim(body, " \r\n\x00") != "" {
-			end := start + len(strings.TrimRight(text, " \r\n\x00"))
-			out = append(
-				out,
-				line{number: number, column: len(text) - len(body), from: start, to: end},
-			)
+		// Strings are blank in the code, so only the plain text shows where a line ends.
+		kept := strings.TrimRight(r.plain[start:start+len(text)], " \r\n\x00")
+
+		switch body := strings.TrimLeft(text, " "); {
+		case strings.TrimFunc(text, blank) != "":
+			column, end := len(text)-len(body), start+len(kept)
+			out = append(out, line{number: number, column: column, from: start, to: end})
+		case strings.TrimFunc(kept, blank) != "" && len(out) > 0:
+			out[len(out)-1].number, out[len(out)-1].to = number, start+len(kept)
+		default:
 		}
 
 		start += len(text)
@@ -420,7 +434,7 @@ func (r *reader) made(name string) bool {
 	library, path, _ := strings.Cut(below, ".")
 	top, _, _ := strings.Cut(path, ".")
 
-	return mounted && path != "" && r.set.own[library] > 0 && top != specsDir &&
+	return mounted && r.set.own[library] > 0 && top != specsDir &&
 		!strings.HasPrefix(path, "crate."+proofsDir)
 }
 
@@ -674,6 +688,15 @@ func (r *reader) types(around place, lines []line, words []token, marks int) *it
 		body = body[size:]
 	}
 
+	return r.afforded(now)
+}
+
+// afforded gives a type back where the budget covers its name once for each member.
+func (r *reader) afforded(now *item) *item {
+	if !r.set.spend(len(now.around.scope+now.short) * len(now.members)) {
+		return nil
+	}
+
 	return now
 }
 
@@ -715,6 +738,10 @@ func (r *reader) imports(around place, lines []line, words []token, marks int) {
 	front := strings.Join(texts(words[:marks]), " ")
 
 	for _, one := range all {
+		if !r.set.spend(len(one.path) + len(one.levels)) {
+			return
+		}
+
 		text := strings.TrimSpace(front + " " + one.text())
 		path := one.path
 

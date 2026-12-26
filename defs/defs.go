@@ -62,7 +62,11 @@ type Def struct {
 // rustWord stands for the Rust source in the words of what is made from it.
 const rustWord = "\x00rust"
 
-var ghostName = regexp.MustCompile(`\bghost\s+(\w+)`)
+var (
+	ghostName = regexp.MustCompile(`\bghost\s+(\w+)`)
+	// external finds a label of another repository in a BUILD file.
+	external = regexp.MustCompile(`"@[^"\s]+"`)
+)
 
 // node is a piece of AnTT that Diff compares: a definition, an import, the head of a block, or
 // text that the reader does not understand.
@@ -109,7 +113,9 @@ type Set struct {
 	instances map[string]bool
 	ghosts    map[string]bool
 	// own counts the folders that declare a library, by its name.
-	own     map[string]int
+	own map[string]int
+	// outside are the labels of other repositories that the BUILD files name, in order.
+	outside []string
 	all     []Def
 	Skipped []string
 	total   int
@@ -123,7 +129,7 @@ func Read(files map[string][]byte) *Set {
 	set := &Set{
 		modules: map[string]*module{}, libs: map[string][]string{}, builds: map[string]bool{},
 		nodes: map[string][]*node{}, instances: map[string]bool{}, ghosts: map[string]bool{},
-		own: map[string]int{},
+		own: map[string]int{}, outside: nil,
 		all: nil, Skipped: nil, total: 0, left: budget, kept: 0,
 	}
 	paths := slices.Sorted(maps.Keys(files))
@@ -207,8 +213,7 @@ func (s *Set) skip(file, why string) {
 
 func (s *Set) libraries(files map[string][]byte, paths []string) {
 	for _, file := range paths {
-		base := path.Base(file)
-		if base != "BUILD.bazel" && base != "BUILD" {
+		if !isBuild(file) {
 			continue
 		}
 
@@ -224,26 +229,58 @@ func (s *Set) libraries(files map[string][]byte, paths []string) {
 		}
 
 		s.total += len(files[file])
-		s.builds[dir] = true
-		names := hook.LibraryNames(string(files[file]))
-		slices.Sort(names)
-
-		for _, name := range slices.Compact(names) {
-			s.libs[dir] = append(s.libs[dir], name)
-			s.own[name]++
-		}
+		s.declare(dir, string(files[file]))
 	}
 
-	// Two folders may declare one name. Each then keeps its own, and no import reaches it.
+	taken := s.dependencies()
+
+	// Two folders may declare one name, and a folder below the root may declare the name of a
+	// dependency. Each then keeps its own, and no import reaches it.
 	for dir, names := range s.libs {
 		for at, name := range names {
-			if s.own[name] > 1 {
+			if s.own[name] > 1 || taken[name] && dir != "." {
 				names[at] = name + "@" + dir
 			}
 		}
 
 		s.libs[dir] = names
 	}
+}
+
+func isBuild(file string) bool {
+	base := path.Base(file)
+
+	return base == "BUILD.bazel" || base == "BUILD"
+}
+
+// declare notes what one BUILD file declares and names.
+func (s *Set) declare(dir, build string) {
+	s.builds[dir] = true
+
+	for _, label := range external.FindAllString(build, -1) {
+		s.outside = append(s.outside, strings.Trim(label, `"`))
+	}
+
+	names := hook.LibraryNames(build)
+	slices.Sort(names)
+
+	for _, name := range slices.Compact(names) {
+		s.libs[dir] = append(s.libs[dir], name)
+		s.own[name]++
+	}
+}
+
+// dependencies puts the outside labels in order and gives the names that they end in.
+func (s *Set) dependencies() map[string]bool {
+	slices.Sort(s.outside)
+	s.outside = slices.Compact(s.outside)
+	out := map[string]bool{}
+
+	for _, label := range s.outside {
+		out[label[strings.LastIndexAny(label, ":/@")+1:]] = true
+	}
+
+	return out
 }
 
 // home gives the nearest folder above a file that has a BUILD file.

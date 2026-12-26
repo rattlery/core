@@ -4,7 +4,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"unicode"
 )
 
 // Change is a definition of both versions that means something else, or may, in the later one.
@@ -83,6 +82,12 @@ func compare(before, after *Set) *comparison {
 		sides: [2]*Set{before, after}, users: map[spot][]string{}, through: map[string]string{},
 		words: map[spot]string{}, queue: nil, globs: map[spot]bool{},
 		why: slices.Concat(before.Skipped, after.Skipped), left: budget,
+	}
+
+	for _, label := range before.outside {
+		if _, kept := slices.BinarySearch(after.outside, label); !kept {
+			work.why = append(work.why, "a dependency in a BUILD file is gone: "+label)
+		}
 	}
 
 	for _, side := range work.sides {
@@ -250,21 +255,21 @@ func (c *comparison) report() Report {
 	return out
 }
 
+// spacing leaves out other white space, such as a no-break space, which AnTT may read as a name.
+func spacing(char rune) bool { return strings.ContainsRune(" \r\n\x00", char) }
+
 // squeezed gives a text without its blank lines and spare spaces. Indents stay, since they carry
 // meaning, and so does all of a text with a string in it.
 func squeezed(plain string) string {
-	if strings.Contains(plain, "\"") {
+	if strings.ContainsAny(plain, "\"«") {
 		return plain
 	}
 
 	var out []byte
 
 	for text := range strings.Lines(plain) {
-		if words := strings.Fields(strings.ReplaceAll(text, "\x00", " ")); len(words) > 0 {
-			body := strings.TrimLeftFunc(
-				text,
-				func(char rune) bool { return char == 0 || unicode.IsSpace(char) },
-			)
+		if words := strings.FieldsFunc(text, spacing); len(words) > 0 {
+			body := strings.TrimLeftFunc(text, spacing)
 			indent := text[:len(text)-len(body)]
 			out = append(out, indent+strings.Join(words, " ")+"\n"...)
 		}
