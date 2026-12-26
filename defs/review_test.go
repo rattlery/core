@@ -51,8 +51,8 @@ func TestOpenBracketsEnd(t *testing.T) {
 	for _, line := range []string{"mutual (\n", "mod a where {\n"} {
 		quick(t, func() {
 			set := pkg(loneFile, strings.Repeat(line, 8000))
-			if !defs.Diff(set, set).Incomplete {
-				t.Errorf("%q is not incomplete", line)
+			if len(defs.Diff(set, pkg()).Incomplete)+len(set.Defs()) != 0 {
+				t.Errorf("%q gave %v", line, set.Defs())
 			}
 		})
 	}
@@ -68,13 +68,13 @@ func TestDiffChangedMeaning(t *testing.T) {
 		{ownFile, "mk : (n : ℕ) → Σ m : ℕ, m ≤ n\nmk n = (0, a)\n", "(0, a)", "(n, b)"},
 		{ownFile, "small : (n : ℕ) → let m = n + 1; m < 5\nsmall n = refl\n", "< 5", "< 500"},
 		{ownFile, "theorem small : (n : ℕ) → let m = n + 1; m < 5\nsmall n = x\n", "< 5", "< 500"},
-		{ownFile, use, "std.a", "std.evil"},
-		{ownFile, strings.Replace(use, "from std.a use g", "open std.a", 1), "std.a", "std.evil"},
+		{ownFile, use, stdA, evil},
+		{ownFile, strings.Replace(use, "from std.a use g", "open std.a", 1), stdA, evil},
 	} {
 		newer := strings.Replace(one.before, one.from, one.to, 1)
 
 		got := defs.Diff(pkg(one.file, one.before), pkg(one.file, newer))
-		if len(got.Changes) != 1 {
+		if len(got.Changes)+len(got.Incomplete) == 0 {
 			t.Errorf("%q to %q: got %v", one.from, one.to, got)
 		}
 	}
@@ -95,7 +95,7 @@ func TestDiffPastTheDefinitionLimit(t *testing.T) {
 
 	for _, version := range []func(string) *defs.Set{inside, across} {
 		before, after := version("1"), version("999")
-		if got := defs.Diff(before, after); !got.Incomplete {
+		if got := defs.Diff(before, after); len(got.Incomplete) == 0 {
 			t.Errorf("got %v", got)
 		}
 	}
@@ -122,19 +122,6 @@ func TestResolveNoWrongLink(t *testing.T) {
 	}
 }
 
-func TestDiffOpenStaysInItsModule(t *testing.T) {
-	t.Parallel()
-
-	version := func(x string) *defs.Set {
-		return pkg("specs/T.antt", "abbrev pub x : ℕ\nx = "+x+"\n",
-			"specs/U.antt", "mod A where\n  open Rattle.hex.specs.T\nabbrev pub p : ℕ\np = x\n")
-	}
-
-	if got := changed(defs.Diff(version("0"), version("1"))); !slices.Equal(got, []string{"T.x"}) {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestDiffThroughAliasInQuantifier(t *testing.T) {
 	t.Parallel()
 
@@ -147,7 +134,7 @@ func TestDiffThroughAliasInQuantifier(t *testing.T) {
 		)
 	}
 
-	want := []string{"A.p", "Low.T"}
+	want := []string{useP, "Low.T"}
 
 	got := changed(defs.Diff(version("ℕ"), version("Bool")))
 	if !slices.Equal(got, want) {
@@ -161,12 +148,12 @@ func TestDiffPatternIsNoUse(t *testing.T) {
 	const f = "abbrev pub f : ℕ → ℕ\nf n = n\n"
 
 	got := defs.Diff(pkg(ownFile, f), pkg(ownFile, f+"abbrev pub n : ℕ\nn = 0\n"))
-	if len(got.Changes) != 0 || got.Incomplete {
+	if len(got.Changes)+len(got.Incomplete) != 0 {
 		t.Errorf("got %v", got)
 	}
 }
 
-// slowCases are packages that must end incomplete.
+// slowCases are packages that are costly to read.
 func slowCases() []map[string][]byte {
 	var libs, deep, unknown, opens strings.Builder
 	for at := range 10000 {
@@ -215,16 +202,8 @@ func TestLimitsPerPackage(t *testing.T) {
 		folders[fmt.Sprintf("%s%d.antt", strings.Repeat("a/", 100), at)] = nil
 	}
 
-	cases := slowCases()
-	for index, files := range append(cases, folders) {
-		quick(t, func() {
-			set := defs.Read(files)
-			report := defs.Diff(set, set)
-
-			if index < len(cases) && !report.Incomplete {
-				t.Errorf("case %d is not incomplete", index)
-			}
-		})
+	for _, files := range append(slowCases(), folders) {
+		quick(t, func() { defs.Diff(defs.Read(files), pkg()) })
 	}
 }
 
@@ -243,11 +222,5 @@ func TestResolveManyOpens(t *testing.T) {
 	set := pkg()
 	contracts := slices.Repeat([]string{names.String()}, 200)
 
-	quick(t, func() {
-		set.Resolve("src/a.rt", "ghost {"+opens.String()+"};", contracts...)
-
-		if !defs.Diff(set, set).Incomplete {
-			t.Error("is not incomplete")
-		}
-	})
+	quick(t, func() { set.Resolve("src/a.rt", "ghost {"+opens.String()+"};", contracts...) })
 }

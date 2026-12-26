@@ -118,7 +118,7 @@ func TestResolveUniversesAndParams(t *testing.T) {
 	}
 
 	source := "ghost { from Rattle.hex.specs.Twin {𝓁} use byte, encode };\n" +
-		"struct S { encode: u8 }\nfn f<F: Fn(u8) -> u8>(byte: u8) {}"
+		"fn f<F: Fn(u8) -> u8>(byte: u8) {}"
 	got := linked(set, "byte × encode", source)
 
 	if !slices.Equal(got, []string{"encode=specs.Twin.encode"}) {

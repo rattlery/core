@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -14,7 +15,8 @@ import (
 	"github.com/rattlery/core/internal/hook"
 )
 
-// The sizes beyond which Read skips and says so. MaxTotalBytes counts AnTT and BUILD files.
+// The sizes beyond which Read skips and says so. MaxTotalBytes counts AnTT and BUILD files, and
+// MaxDefs counts imports and what was not understood too.
 const (
 	MaxFileBytes  = 1 << 20
 	MaxTotalBytes = 16 << 20
@@ -27,6 +29,8 @@ const (
 	// buildCost and fileCost are what parsing a BUILD byte and taking up a file cost of it.
 	buildCost = 8
 	fileCost  = 256
+	// wordCost bounds the memory that the words of the definitions take.
+	wordCost = 64
 )
 
 // The kinds of a definition.
@@ -35,7 +39,6 @@ const (
 	KindAbbrev    = "abbrev"
 	KindStructure = "structure"
 	KindInductive = "inductive"
-	KindTheorem   = "theorem"
 )
 
 const (
@@ -46,7 +49,7 @@ const (
 	rootFile  = "Lib"
 )
 
-// Def is one definition. A theorem has its statement as Text, without the proof.
+// Def is one definition.
 type Def struct {
 	Name  string
 	Kind  string
@@ -56,66 +59,105 @@ type Def struct {
 	Last  int
 }
 
-type found struct {
-	scope  []string
-	module *module
-	// imports are those that stand at the definition.
-	imports imports
-	// members are the constructors of a data type and the fields of a record.
-	members map[string]bool
-	def     Def
+// rustWord stands for the Rust source in the words of what is made from it.
+const rustWord = "\x00rust"
+
+var ghostName = regexp.MustCompile(`\bghost\s+(\w+)`)
+
+// node is a piece of AnTT that Diff compares: a definition, an import, the head of a block, or
+// text that the reader does not understand.
+type node struct {
+	text string
+	// module is the file it stands in, which alone sees it where pub is not set.
+	module string
+	// why says what was not understood. It is empty for the rest.
+	why string
+	// glob is the module of which an import brings everything.
+	glob string
+	// brings is what a "from" line names, which may be an instance.
+	brings string
+	// known are the words by which others reach it, and uses the words it mentions. A question
+	// mark stands before a word that may be a constructor in a pattern.
+	known, uses []string
+	def, pub    bool
 }
 
 type module struct {
-	names   map[string]int
-	imports imports
+	// names leads to the index of a definition, or to unsure for one that gets no link.
+	names map[string]int
+	pubs  map[string]string
+	// words are those that something in the module may give a meaning.
+	words map[string]bool
+	// hidden are those that it declares or brings for itself alone.
+	hidden map[string]bool
+	globs  []string
+	// closed is set where nothing in the module gets a link, and opaque where a glob gives none.
+	closed, opaque bool
+}
+
+// passes tells whether a glob of the module may bring what the module does not declare.
+func (m *module) passes() bool {
+	return m != nil && (m.opaque || m.closed || len(m.pubs)+len(m.globs) > 0)
 }
 
 // Set holds the definitions of one package version. It is not safe for concurrent use.
 type Set struct {
-	modules map[string]*module
-	libs    map[string][]string
-	builds  map[string]bool
-	shaped  map[string]shape
-	all     []found
+	modules   map[string]*module
+	libs      map[string][]string
+	builds    map[string]bool
+	nodes     map[string][]*node
+	instances map[string]bool
+	ghosts    map[string]bool
+	// own counts the folders that declare a library, by its name.
+	own     map[string]int
+	all     []Def
 	Skipped []string
 	total   int
 	left    int
-	// incomplete is set where something was left unread or a search was cut short.
-	incomplete bool
+	kept    int
 }
 
-// Read takes the files of one package version, each path with slashes.
+// Read takes the files of one package version, each path with slashes. Diff needs the Rust source
+// among them, since AnTT may import types that are made from it.
 func Read(files map[string][]byte) *Set {
 	set := &Set{
 		modules: map[string]*module{}, libs: map[string][]string{}, builds: map[string]bool{},
-		all: nil, shaped: nil, total: 0, left: budget, incomplete: false, Skipped: nil,
+		nodes: map[string][]*node{}, instances: map[string]bool{}, ghosts: map[string]bool{},
+		own: map[string]int{},
+		all: nil, Skipped: nil, total: 0, left: budget, kept: 0,
 	}
 	paths := slices.Sorted(maps.Keys(files))
 	set.libraries(files, paths)
 
+	rust := ""
+
 	for _, file := range paths {
-		if path.Ext(file) != ".antt" {
-			continue
-		}
+		raw, cost := files[file], len(file)+fileCost
 
-		if !set.spend(len(file) + fileCost) {
-			break
-		}
+		switch path.Ext(file) {
+		case ".rt":
+			if set.spend(cost + len(raw)) {
+				rust = digest(rust, file, string(raw))
 
-		raw := files[file]
-
-		switch {
-		case !set.fits(raw):
-			set.skip(file, "it is too large")
-		case !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0:
-			set.skip(file, "it is not text")
-		case len(set.all) >= MaxDefs:
-			set.skip(file, "the package has too many definitions")
+				for _, found := range ghostName.FindAllSubmatch(raw, -1) {
+					set.ghosts[string(found[1])] = true
+				}
+			}
+		case ".antt":
+			if set.spend(cost) {
+				set.antt(file, raw)
+			}
 		default:
-			set.total += len(raw)
-			set.file(file, string(raw))
 		}
+	}
+
+	set.keep(rustWord, &node{
+		text: rust, module: "", known: []string{rustWord}, uses: nil,
+		why: "", glob: "", brings: "", def: false, pub: true,
+	})
+
+	if set.left < 0 {
+		set.Skipped = append(set.Skipped, "the package takes too long to read")
 	}
 
 	return set
@@ -123,18 +165,34 @@ func Read(files map[string][]byte) *Set {
 
 // Defs gives every definition, in the order of the files.
 func (s *Set) Defs() []Def {
-	out := make([]Def, len(s.all))
-	for at := range s.all {
-		out[at] = s.all[at].def
-	}
+	return slices.Clone(s.all)
+}
 
-	return out
+func (s *Set) antt(file string, raw []byte) {
+	switch {
+	case !s.fits(raw):
+		s.skip(file, "it is too large")
+	case !utf8.Valid(raw) || bytes.IndexByte(raw, 0) >= 0:
+		s.skip(file, "it is not text")
+	case s.kept >= MaxDefs:
+		s.skip(file, "the package has too many definitions")
+	default:
+		s.total += len(raw)
+		s.file(file, string(raw))
+	}
+}
+
+func (s *Set) keep(key string, one *node) {
+	s.kept++
+
+	if s.spend(wordCost * (len(one.uses) + len(one.known) + 1)) {
+		s.nodes[key] = append(s.nodes[key], one)
+	}
 }
 
 // spend takes steps from the budget, and tells whether any were left.
 func (s *Set) spend(steps int) bool {
 	s.left -= steps
-	s.incomplete = s.incomplete || s.left < 0
 
 	return s.left >= 0
 }
@@ -144,13 +202,10 @@ func (s *Set) fits(raw []byte) bool {
 }
 
 func (s *Set) skip(file, why string) {
-	s.incomplete = true
 	s.Skipped = append(s.Skipped, fmt.Sprintf("%q was not read: %s", file, why))
 }
 
 func (s *Set) libraries(files map[string][]byte, paths []string) {
-	declared := map[string]int{}
-
 	for _, file := range paths {
 		base := path.Base(file)
 		if base != "BUILD.bazel" && base != "BUILD" {
@@ -175,14 +230,14 @@ func (s *Set) libraries(files map[string][]byte, paths []string) {
 
 		for _, name := range slices.Compact(names) {
 			s.libs[dir] = append(s.libs[dir], name)
-			declared[name]++
+			s.own[name]++
 		}
 	}
 
 	// Two folders may declare one name. Each then keeps its own, and no import reaches it.
 	for dir, names := range s.libs {
 		for at, name := range names {
-			if declared[name] > 1 {
+			if s.own[name] > 1 {
 				names[at] = name + "@" + dir
 			}
 		}

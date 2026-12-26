@@ -4,248 +4,271 @@ import (
 	"maps"
 	"slices"
 	"strings"
-
-	"github.com/rattlery/core/internal/hook"
+	"unicode"
 )
 
-// shapeCost is what comparing a byte of a definition costs of a Set's budget.
-const shapeCost = 4
-
-// Change is a definition that means something else, or may, in the later version.
+// Change is a definition of both versions that means something else, or may, in the later one.
 type Change struct {
 	Name string
-	// Through is the changed definition that this one uses.
+	// Through is what changed among the things this one uses: a definition or an import. It is
+	// empty where the text itself changed.
 	Through string
-	// Uses is set where the text is the same and what its names point to is not. Where Through is
-	// empty and Uses is not set, the text changed.
-	Uses bool
 }
 
-// Report is what Diff found.
+// Report is what Diff found. Nothing changed only where all three are empty. What other packages
+// hold is not compared.
 type Report struct {
 	Changes []Change
-	// Incomplete is set where part of either version was not read or compared. A definition that
-	// is not in Changes is then not known to be unchanged.
-	Incomplete bool
+	// Removed are the definitions that the later version does not have.
+	Removed []string
+	// Incomplete says, for people to read, what was not understood and may have changed. Where it
+	// is not empty, a definition that is not listed is not known to be unchanged.
+	Incomplete []string
 }
 
-type shape struct {
-	text string
-	uses []string
+// spot is a word in one file, or in all of them where module is empty. The empty word stands for
+// all that is in the file.
+type spot struct{ module, word string }
+
+type comparison struct {
+	sides [2]*Set
+	users map[spot][]string
+	// through has the pieces that changed, each with what it changed by.
+	through map[string]string
+	// words are those that may mean something else, each with what changed it.
+	words map[spot]string
+	queue []spot
+	globs map[spot]bool
+	why   []string
+	left  int
 }
 
-// Diff lists the definitions of both versions whose text changed, ignoring white space and comments,
-// those whose names point elsewhere, and those that use one of them.
+// Diff compares every definition, import and text that was not understood in two versions, without
+// white space and comments. What changed makes each of its names suspect, and all that mentions a
+// suspect name is changed too. It goes by the spelling of a name alone, so it may list too much.
 func Diff(before, after *Set) Report {
-	old, now := before.shapes(), after.shapes()
-	why := map[string]Change{}
-	usedBy := map[string][]string{}
+	work := compare(before, after)
+	all := maps.Clone(before.nodes)
+	maps.Copy(all, after.nodes)
 
-	var queue []string
+	same := func(one, two *node) bool { return one.text == two.text }
 
-	for _, name := range slices.Sorted(maps.Keys(now)) {
-		was, kept := old[name]
-		same := was.text == now[name].text
-
-		if kept && (!same || !slices.Equal(was.uses, now[name].uses)) {
-			why[name] = Change{Name: name, Through: "", Uses: same}
-			queue = append(queue, name)
-		}
-
-		for _, used := range now[name].uses {
-			usedBy[used] = append(usedBy[used], name)
+	for _, key := range slices.Sorted(maps.Keys(all)) {
+		if !slices.EqualFunc(before.nodes[key], after.nodes[key], same) {
+			work.changed(key, "")
 		}
 	}
 
-	spread(why, queue, usedBy, old)
+	for next := 0; next < len(work.queue) && work.left > 0; next++ {
+		heat := work.queue[next]
 
-	out := make([]Change, 0, len(why))
-	for _, name := range slices.Sorted(maps.Keys(why)) {
-		out = append(out, why[name])
+		users := work.users[heat]
+		slices.Sort(users)
+
+		for _, user := range slices.Compact(users) {
+			work.left--
+			work.changed(user, work.words[heat])
+		}
 	}
 
-	return Report{Changes: out, Incomplete: before.incomplete || after.incomplete}
+	if work.left <= 0 {
+		work.why = append(work.why, "the versions take too long to compare")
+	}
+
+	return work.report()
 }
 
-// spread marks every definition of both versions that uses a changed one.
-func spread(
-	why map[string]Change,
-	queue []string,
-	usedBy map[string][]string,
-	old map[string]shape,
-) {
-	for next := 0; next < len(queue); next++ {
-		for _, user := range usedBy[queue[next]] {
-			_, done := why[user]
-			if _, kept := old[user]; kept && !done {
-				why[user] = Change{Name: user, Through: queue[next], Uses: false}
-				queue = append(queue, user)
+func compare(before, after *Set) *comparison {
+	work := &comparison{
+		sides: [2]*Set{before, after}, users: map[spot][]string{}, through: map[string]string{},
+		words: map[spot]string{}, queue: nil, globs: map[spot]bool{},
+		why: slices.Concat(before.Skipped, after.Skipped), left: budget,
+	}
+
+	for _, side := range work.sides {
+		for key, nodes := range side.nodes {
+			for _, one := range nodes {
+				for _, word := range append(one.uses, "") {
+					for _, module := range []string{one.module, ""} {
+						at := spot{module: module, word: word}
+						work.users[at] = append(work.users[at], key)
+					}
+				}
+			}
+		}
+	}
+
+	return work
+}
+
+func (c *comparison) changed(key, through string) {
+	if _, done := c.through[key]; done {
+		return
+	}
+
+	c.through[key] = through
+
+	for _, side := range c.sides {
+		for _, one := range side.nodes[key] {
+			c.spread(key, one)
+		}
+	}
+}
+
+// spread makes suspect what a changed piece gives a meaning to.
+func (c *comparison) spread(key string, one *node) {
+	name, module := one.text, one.module
+	if one.def {
+		name = key
+	} else if key == rustWord {
+		name = "the Rust source"
+	}
+
+	if one.pub {
+		module = ""
+	}
+
+	for _, word := range one.known {
+		c.suspect(spot{module: module, word: word}, name)
+	}
+
+	if one.glob != "" {
+		c.everything(module, one.glob, name)
+	}
+
+	if c.through[key] == "" && c.instance(one.brings) && (!one.pub || c.lasting(one)) {
+		c.whole(module, name)
+	}
+}
+
+func (c *comparison) suspect(at spot, name string) {
+	if _, done := c.words[at]; !done {
+		c.words[at] = name
+		c.queue = append(c.queue, at)
+	}
+}
+
+// whole makes all of a file suspect, or says so where what changed may reach any file.
+func (c *comparison) whole(module, name string) {
+	if module == "" {
+		c.why = append(c.why, "an import changed that may bring more than its name: "+name)
+	} else {
+		c.suspect(spot{module: module, word: ""}, name)
+	}
+}
+
+// everything makes each name of a module suspect in a file, and of the modules below it.
+func (c *comparison) everything(file, module, name string) {
+	at := spot{module: file, word: module}
+	if c.globs[at] {
+		return
+	}
+
+	c.globs[at] = true
+
+	if c.sides[0].modules[module] == nil && c.sides[1].modules[module] == nil {
+		c.whole(file, name)
+	}
+
+	for _, side := range c.sides {
+		c.left -= len(side.modules)
+
+		for path, one := range side.modules {
+			if c.left <= 0 || path != module && !strings.HasPrefix(path, module+".") {
+				continue
+			}
+
+			c.brought(file, one, name)
+
+			for _, next := range one.globs {
+				c.everything(file, next, name)
 			}
 		}
 	}
 }
 
-// shapes gives what Diff compares, and reads it once for each Set.
-func (s *Set) shapes() map[string]shape {
-	if s.shaped != nil {
-		return s.shaped
-	}
-
-	texts := make(map[string][]string, len(s.all))
-	used := map[string][]string{}
-
-	for index := range s.all {
-		one := &s.all[index]
-		if !s.spend(shapeCost * len(one.def.Text)) {
-			break
+func (c *comparison) brought(file string, from *module, name string) {
+	for _, word := range slices.AppendSeq(slices.Collect(maps.Keys(from.pubs)), maps.Keys(from.names)) {
+		for _, part := range matched(strings.Split(word, ".")) {
+			c.left--
+			c.suspect(spot{module: file, word: part}, name)
 		}
-
-		code, plain := hook.ReadAntt(one.def.Text)
-		used[one.def.Name] = append(used[one.def.Name], s.uses(index, code)...)
-		texts[one.def.Name] = append(texts[one.def.Name], tokens(code, plain))
 	}
-
-	s.shaped = make(map[string]shape, len(texts))
-	for name, parts := range texts {
-		uses := used[name]
-		slices.Sort(uses)
-		s.shaped[name] = shape{text: strings.Join(parts, "\n"), uses: slices.Compact(uses)}
-	}
-
-	return s.shaped
 }
 
-// uses gives what the names of a definition point to: every definition that one may stand for,
-// and for a name that stands for none, the places its imports lead to.
-func (s *Set) uses(index int, code string) []string {
-	one := &s.all[index]
-	_, short, dotted := strings.CutLast(one.def.Name, ".")
+// instance tells whether an import may bring an instance, which works without being mentioned.
+func (c *comparison) instance(brings string) bool {
+	module, name, _ := strings.CutLast(brings, ".")
+	known := brings == ""
 
-	if !dotted {
-		short = one.def.Name
-	}
+	for _, side := range c.sides {
+		from := side.modules[module]
+		if side.instances[name] || name == glob && from.passes() {
+			return true
+		}
 
-	var out []string
-
-	open := false
-
-	for _, name := range equationNames(code, short) {
-		places, opened := s.points(index, name)
-		out = append(out, places...)
-		head, _, _ := strings.Cut(name, ".")
-		open = open || opened && !one.imports.explicit(head)
-	}
-
-	if open {
-		for _, module := range one.imports.open {
-			if !s.spend(len(module)) {
-				break
-			}
-
-			out = append(out, "open "+module)
+		if from != nil {
+			_, declared := from.names[name]
+			known = known || declared || name == glob
 		}
 	}
+
+	return !known
+}
+
+// lasting tells whether both versions have the file of a piece. What is in a new file reaches no
+// other without a new import there.
+func (c *comparison) lasting(one *node) bool {
+	return c.sides[0].modules[one.module] != nil && c.sides[1].modules[one.module] != nil
+}
+
+func (c *comparison) report() Report {
+	before, after := c.sides[0], c.sides[1]
+	out := Report{Changes: nil, Removed: nil, Incomplete: c.why}
+
+	for _, key := range slices.Sorted(maps.Keys(c.through)) {
+		old, now := before.nodes[key], after.nodes[key]
+
+		switch {
+		case len(old) == 0 || !old[0].def:
+		case len(now) == 0:
+			out.Removed = append(out.Removed, key)
+		default:
+			out.Changes = append(out.Changes, Change{Name: key, Through: c.through[key]})
+		}
+
+		for _, one := range slices.Concat(old, now) {
+			if one.why != "" && c.lasting(one) {
+				out.Incomplete = append(out.Incomplete, one.why)
+			}
+		}
+	}
+
+	slices.Sort(out.Incomplete)
+	out.Incomplete = slices.Compact(out.Incomplete)
 
 	return out
 }
 
-// points is uses for one name, and tells whether it stands for no definition.
-func (s *Set) points(index int, name string) ([]string, bool) {
-	one := &s.all[index]
-	got := s.lookup(&one.imports, one.module, one.scope, name)
-	s.incomplete = s.incomplete || got.unsure
-
-	var out []string
-
-	for at := range got.out {
-		if at >= 0 && at != index {
-			out = append(out, s.all[at].def.Name)
-		}
+// squeezed gives a text without its blank lines and spare spaces. Indents stay, since they carry
+// meaning, and so does all of a text with a string in it.
+func squeezed(plain string) string {
+	if strings.Contains(plain, "\"") {
+		return plain
 	}
 
-	if len(got.out) > 0 {
-		return out, false
-	}
+	var out []byte
 
-	for place := range got.seen {
-		out = append(out, "at "+place.module+" "+place.name)
-	}
-
-	return out, true
-}
-
-// equationNames is names for a definition, where what an equation takes apart is bound in it.
-func equationNames(code, short string) []string {
-	var out, bound []string
-
-	from, pos := 0, 0
-
-	for text := range strings.Lines(code) {
-		rest, ok := strings.CutPrefix(strings.TrimLeft(text, " \t"), short)
-		if ok && equation(strings.TrimLeft(text, " \t"), short) &&
-			!strings.HasPrefix(strings.TrimLeft(rest, " \t"), ":") {
-			if at, _ := proofStart(rest, 0); at >= 0 {
-				out = append(out, names(code[from:pos], bound...)...)
-				from, bound = pos, patternNames(rest[:at])
-			}
+	for text := range strings.Lines(plain) {
+		if words := strings.Fields(strings.ReplaceAll(text, "\x00", " ")); len(words) > 0 {
+			body := strings.TrimLeftFunc(
+				text,
+				func(char rune) bool { return char == 0 || unicode.IsSpace(char) },
+			)
+			indent := text[:len(text)-len(body)]
+			out = append(out, indent+strings.Join(words, " ")+"\n"...)
 		}
-
-		pos += len(text)
-	}
-
-	out = append(out, names(code[from:], bound...)...)
-	slices.Sort(out)
-
-	return slices.Compact(out)
-}
-
-// patternNames gives the undotted names of an equation's left side, which are its variables.
-func patternNames(left string) []string {
-	var out []string
-
-	for _, name := range namePattern.FindAllString(typeNote.ReplaceAllString(left, " "), -1) {
-		if !strings.Contains(name, ".") {
-			out = append(out, name)
-		}
-	}
-
-	return out
-}
-
-// tokens joins the words of a text with one space each, and keeps its strings as they are.
-func tokens(code, plain string) string {
-	out := make([]byte, 0, len(plain))
-	quoted, escaped, gap := false, false, false
-
-	for pos := range len(plain) {
-		char := plain[pos]
-		quote := opens(char, code[pos], escaped)
-		escaped = quoted && !escaped && char == '\\'
-
-		if !quoted && !quote && blank(char) {
-			gap = true
-
-			continue
-		}
-
-		alone := !quoted && strings.IndexByte("()[]{},;", char) >= 0
-		if alone || gap {
-			out = append(out, ' ')
-		}
-
-		gap = alone
-
-		out = append(out, char)
-		quoted = quoted != quote
 	}
 
 	return string(out)
-}
-
-func opens(char, masked byte, escaped bool) bool {
-	return char == '"' && masked == ' ' && !escaped
-}
-
-func blank(char byte) bool {
-	return strings.IndexByte(" \t\r\n\x00", char) >= 0
 }

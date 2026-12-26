@@ -16,7 +16,7 @@ pub from Twin use *
 const twin = `-- What the code means.
 from native.List use length
 
-mod Frame where
+pub mod Frame where
   pub record Head : Type 0 where
     pub size : ℕ
 
@@ -143,15 +143,15 @@ func TestDiff(t *testing.T) {
 	got := defs.Diff(defs.Read(files(twin)), defs.Read(files(looser))).Changes
 	name := func(short string) string { return "Rattle.hex.specs.Twin." + short }
 	want := []defs.Change{
-		{Name: name("Frame.head-nil"), Through: name("byte"), Uses: false},
-		{Name: name("Frame.width"), Through: name("byte"), Uses: false},
-		{Name: name("byte"), Through: "", Uses: false},
-		{Name: name("encode"), Through: name("byte"), Uses: false},
-		{Name: name("encode-nil"), Through: name("encode"), Uses: false},
+		{Name: name("Frame.head-nil"), Through: name("byte")},
+		{Name: name("Frame.width"), Through: name("byte")},
+		{Name: name("byte"), Through: ""},
+		{Name: name("encode"), Through: name("byte")},
+		{Name: name("encode-nil"), Through: name("encode")},
 	}
 
 	if !slices.Equal(got, want) {
-		t.Errorf("got %v", got)
+		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
