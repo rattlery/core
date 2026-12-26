@@ -587,6 +587,7 @@ type folder struct {
 	libraries map[string]call
 	tests     map[label][]call
 	file      string
+	aliases   []alias
 }
 
 type node struct {
@@ -606,6 +607,8 @@ type closure struct {
 	laid     layout
 	root     string
 	standard bool
+	// follow says that dependencies go through aliases, which entries from before Options did not.
+	follow bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
 	loose bool
 }
@@ -622,6 +625,7 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		outside:  outside,
 		stated:   stated,
 		standard: false,
+		follow:   statedNames(opts),
 		loose:    false,
 		laid:     globOrList,
 	}
@@ -762,6 +766,7 @@ func (c *closure) deps(lib *call, from string) error {
 			return refuse("it depends on %s, which is outside the archive", quoted(dep, quotedPath))
 		}
 
+		next = c.actual(next)
 		if c.seen[next] || c.claims[next] {
 			continue
 		}
@@ -775,6 +780,41 @@ func (c *closure) deps(lib *call, from string) error {
 	}
 
 	return nil
+}
+
+// actual follows the aliases of the archive to the library that a label stands for. A label it
+// cannot follow comes back as it is, and is then refused.
+func (c *closure) actual(want label) label {
+	seen := map[label]bool{}
+
+	for step := want; c.follow && !seen[step]; {
+		seen[step] = true
+
+		loaded, err := c.load(step.pkg)
+		if err != nil {
+			break
+		}
+
+		if _, ok := loaded.libraries[step.name]; ok {
+			return step
+		}
+
+		found := slices.IndexFunc(loaded.aliases, func(one alias) bool {
+			return one.name == step.name && one.read
+		})
+		if found < 0 {
+			break
+		}
+
+		next, ok := parseLabel(loaded.aliases[found].actual, step.pkg)
+		if !ok {
+			break
+		}
+
+		step = next
+	}
+
+	return want
 }
 
 func (c *closure) dependency(want label) error {
@@ -858,6 +898,10 @@ func (c *closure) node(want label) node {
 		}
 
 		below, ok := parseLabel(dep, want.pkg)
+		if ok {
+			below = c.actual(below)
+		}
+
 		if ok && !listed[below] {
 			listed[below] = true
 			out.deps = append(out.deps, below)
@@ -999,7 +1043,7 @@ func (c *closure) load(pkg string) (folder, error) {
 
 	file := path.Join(pkg, found.name)
 
-	calls, err := c.parse(dir, found.text)
+	calls, aliases, err := c.parse(dir, found.text)
 	if err != nil {
 		return folder{}, refuse("%s: %v", quoted(file, quotedPath), err)
 	}
@@ -1010,29 +1054,29 @@ func (c *closure) load(pkg string) (folder, error) {
 	}
 
 	loaded := index(calls, pkg)
-	loaded.file = file
+	loaded.file, loaded.aliases = file, aliases
 	c.folders[pkg] = loaded
 
 	return c.folders[pkg], nil
 }
 
-func (c *closure) parse(dir, raw string) ([]call, error) {
+func (c *closure) parse(dir, raw string) ([]call, []alias, error) {
 	if !c.standard {
 		build := parseBuild(dir, raw)
 		if build.why != "" {
-			return nil, fmt.Errorf("line %d: %w: %s", build.line, errSyntax, build.why)
+			return nil, nil, fmt.Errorf("line %d: %w: %s", build.line, errSyntax, build.why)
 		}
 
-		return build.calls, nil
+		return build.calls, build.aliases, nil
 	}
 
 	calls, err := parseStandard(raw)
 
-	return withCore(calls), err
+	return withCore(calls), nil, err
 }
 
 func index(calls []call, pkg string) folder {
-	out := folder{libraries: map[string]call{}, tests: map[label][]call{}, file: ""}
+	out := folder{libraries: map[string]call{}, tests: map[label][]call{}, file: "", aliases: nil}
 
 	for _, one := range calls {
 		switch one.rule {

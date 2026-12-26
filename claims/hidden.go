@@ -34,6 +34,8 @@ type alias struct {
 	name   string
 	actual string
 	line   int
+	// read says that actual is a plain string.
+	read bool
 }
 
 // external tells a module of a repository other than rattle, bazel_tools and the workspace.
@@ -199,8 +201,10 @@ func (p *parsed) aliased(words []lexeme, line int, args given, vars map[string]v
 		p.hide(line)
 	}
 
-	actual := p.spelt(words, args.actual, vars).name
-	p.aliases = append(p.aliases, alias{name: name.name, actual: actual, line: line})
+	actual := p.spelt(words, args.actual, vars)
+	p.aliases = append(p.aliases, alias{
+		name: name.name, actual: actual.name, line: line, read: actual.read,
+	})
 }
 
 // unexplained takes a call that no rule of Bazel or Rattle explains.

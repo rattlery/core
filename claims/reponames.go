@@ -35,8 +35,9 @@ var (
 
 // Options chooses how a package is read.
 type Options struct {
-	// StatedNames takes the repository names that Repository names in spec/recheck.md gives.
-	// Without it they are ignored, which keeps the judgement of an entry logged before them.
+	// StatedNames takes the repository names that Repository names in spec/recheck.md gives,
+	// and follows aliases in dependencies. Without it they are ignored, which keeps the
+	// judgement of an entry logged before them.
 	StatedNames bool
 }
 
@@ -76,7 +77,7 @@ type ModuleFile struct {
 	Deps []StatedDep `json:"deps,omitempty"`
 }
 
-// StatedDep is one bazel_dep of a MODULE.bazel.
+// StatedDep is one bazel_dep or repository rule of a MODULE.bazel.
 type StatedDep struct {
 	Module string `json:"module"`
 	Repo   string `json:"repo"`
@@ -89,6 +90,7 @@ func ReadModuleFile(text string) ModuleFile {
 	tokens := starlarkTokens(text)
 	file := ModuleFile{Name: "", Deps: nil}
 	sources := map[string]string{}
+	rules := map[string]bool{}
 	depth := 0
 
 	for idx, token := range tokens {
@@ -107,11 +109,13 @@ func ReadModuleFile(text string) ModuleFile {
 		case "git_override", "archive_override":
 			addOverride(sources, callArgs(tokens[idx+1:]))
 		default:
+			file.addRule(rules, tokens, idx)
 		}
 	}
 
 	for idx := range file.Deps {
-		file.Deps[idx].Source = sources[file.Deps[idx].Module]
+		dep := &file.Deps[idx]
+		dep.Source = cmp.Or(dep.Source, sources[dep.Module])
 	}
 
 	return file
@@ -258,14 +262,59 @@ func (f *ModuleFile) addDep(args map[string][]string) {
 	})
 }
 
+// boundRepoRule gives the word that the use_repo_rule at idx binds to a rule of Bazel that
+// fetches a repository.
+func boundRepoRule(tokens []string, idx int) string {
+	const before, after = 2, 6
+	if idx < before || idx+after > len(tokens) || tokens[idx-1] != "=" {
+		return ""
+	}
+
+	switch strings.Join(tokens[idx+2:idx+after-1], "") {
+	case `"@bazel_tools//tools/build_defs/repo:git.bzl","git_repository"`,
+		`"@bazel_tools//tools/build_defs/repo:http.bzl","http_archive"`:
+		return tokens[idx-before]
+	default:
+		return ""
+	}
+}
+
+func (f *ModuleFile) addRule(rules map[string]bool, tokens []string, idx int) {
+	switch {
+	case tokens[idx] == "use_repo_rule":
+		if name := boundRepoRule(tokens, idx); name != "" {
+			rules[name] = true
+		}
+	case rules[tokens[idx]]:
+		f.addRepo(callArgs(tokens[idx+1:]))
+	default:
+	}
+}
+
+// addRepo takes a repository that a rule fetches, when it names a GitHub or GitLab address.
+func (f *ModuleFile) addRepo(args map[string][]string) {
+	name, source := firstOf(args["name"]), urlAddress(args)
+	if name == "" || source == "" || len(f.Deps) >= maxAuthorDeps {
+		return
+	}
+
+	f.Deps = append(f.Deps, StatedDep{Module: name, Repo: name, Source: source})
+}
+
 func addOverride(sources map[string]string, args map[string][]string) {
+	if address := urlAddress(args); address != "" {
+		sources[firstOf(args["module_name"])] = address
+	}
+}
+
+func urlAddress(args map[string][]string) string {
 	for _, url := range slices.Concat(args["remote"], args["urls"], args["url"]) {
 		if address := sourceAddress(url); address != "" {
-			sources[firstOf(args["module_name"])] = address
-
-			return
+			return address
 		}
 	}
+
+	return ""
 }
 
 func bracket(token string) int {
