@@ -288,13 +288,28 @@ func starlarkTokens(text string) []string {
 
 func (f *ModuleFile) addDep(args map[string][]string) {
 	module := firstOf(args["name"])
-	if module == "" || len(f.Deps) >= maxAuthorDeps {
+	if module == "" {
 		return
 	}
 
-	f.Deps = append(f.Deps, StatedDep{
+	f.add(StatedDep{
 		Module: module, Repo: cmp.Or(firstOf(args["repo_name"]), module), Source: "", Rule: false,
 	})
+}
+
+// add keeps one cap for bazel_deps and one for rules, so that rules never push a bazel_dep out.
+func (f *ModuleFile) add(dep StatedDep) {
+	kept := 0
+
+	for _, one := range f.Deps {
+		if one.Rule == dep.Rule {
+			kept++
+		}
+	}
+
+	if kept < maxAuthorDeps {
+		f.Deps = append(f.Deps, dep)
+	}
 }
 
 // boundRepoRule gives the word that the use_repo_rule at idx binds to a rule of Bazel that
@@ -329,11 +344,11 @@ func (f *ModuleFile) addRule(rules map[string]bool, tokens []string, idx int) {
 // addRepo takes a repository that a rule fetches, when it names a GitHub or GitLab address.
 func (f *ModuleFile) addRepo(args map[string][]string) {
 	name, source := firstOf(args["name"]), urlAddress(args)
-	if name == "" || source == "" || len(f.Deps) >= maxAuthorDeps {
+	if name == "" || source == "" {
 		return
 	}
 
-	f.Deps = append(f.Deps, StatedDep{Module: name, Repo: name, Source: source, Rule: true})
+	f.add(StatedDep{Module: name, Repo: name, Source: source, Rule: true})
 }
 
 func addOverride(sources map[string]string, args map[string][]string) {

@@ -3,6 +3,7 @@ package claims_test
 import (
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/core/claims"
@@ -222,5 +223,37 @@ func TestModuleReposGivesEachModuleOneName(t *testing.T) {
 
 	if !maps.Equal(got, map[string]string{one: "a"}) {
 		t.Error(got)
+	}
+}
+
+func TestRepositoryRulesDoNotPushOutABazelDep(t *testing.T) {
+	t.Parallel()
+
+	const many = 300
+
+	const rule = `g(name = "r", remote = "https://github.com/a/b.git")`
+
+	bound := `g = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")`
+	module := bound + "\n" + strings.Repeat(rule+"\n", many) + strings.Repeat(plain+"\n", many)
+	kept := func(opts claims.Options) [2]int {
+		deps, rules := 0, 0
+
+		for _, dep := range claims.ReadModuleFile(module, opts).Deps {
+			if dep.Rule {
+				rules++
+			} else {
+				deps++
+			}
+		}
+
+		return [2]int{deps, rules}
+	}
+
+	if got := kept(taken()); got != [2]int{256, 0} {
+		t.Error("without rules", got)
+	}
+
+	if got := kept(ruled()); got != [2]int{256, 256} {
+		t.Error("with rules", got)
 	}
 }
