@@ -156,3 +156,13 @@ func TestLargeInputsStayInLine(t *testing.T) {
 		t.Errorf("allocated %d bytes", spent)
 	}
 }
+
+func TestReadATabWithNoCode(t *testing.T) {
+	t.Parallel()
+
+	for _, text := range []string{"\t", "-- c\n\t\n", "/- c -/\t"} {
+		if got := pkg(ownFile, text).Defs(); len(got) != 0 {
+			t.Errorf("%q: got %v", text, got)
+		}
+	}
+}

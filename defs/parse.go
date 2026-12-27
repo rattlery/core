@@ -487,6 +487,10 @@ func (r *reader) begin(around place, lines []line, words []token, marks int) *it
 
 // unread starts an item that is no definition, for a reason.
 func (r *reader) unread(around place, lines []line, words []token, marks int, what string) *item {
+	if len(lines) == 0 {
+		return nil
+	}
+
 	now := r.begin(around, lines, words, marks)
 	now.why = r.quote(lines[0], what)
 	head := words
