@@ -7,15 +7,17 @@ GOVULNCHECK := golang.org/x/vuln/cmd/govulncheck@v1.11.0
 YAMLLINT := yamllint@1.38.0
 GOLICENSES := github.com/google/go-licenses/v2@v2.0.1
 
-.PHONY: gate text markdown typos yaml actionlint zizmor fmt tidy lint audit vuln licences test
+.PHONY: gate checks text markdown typos yaml actionlint zizmor fmt tidy lint audit vuln licences test
 
 gate:
-	$(MAKE) -j8 --output-sync=target text fmt tidy
-	$(MAKE) lint
-	$(MAKE) -j2 --output-sync=target audit
+	$(MAKE) checks
 	$(MAKE) test
 
-text: markdown typos yaml actionlint zizmor
+checks:
+	$(MAKE) -j4 --output-sync=target text
+	$(MAKE) actionlint fmt tidy lint audit
+
+text: markdown typos yaml zizmor
 
 markdown:
 	markdownlint-cli2 --config .config/markdownlint.jsonc "**/*.md"

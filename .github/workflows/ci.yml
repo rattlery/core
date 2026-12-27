@@ -47,20 +47,24 @@ jobs:
           if [ "$EVENT" = push ]; then
             pulls="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls"
             head=$(gh api "$pulls" --jq '.[0].head.sha // empty') || head=
-            query='[.check_runs[].conclusion] | unique | join(",")'
+            # 15368 is the GitHub Actions app, so no other app's check counts.
+            checks="repos/$GITHUB_REPOSITORY/commits/$head/check-runs?app_id=15368&per_page=100"
+            # True only when every gate passed and the test jobs of its own run passed, not skipped.
+            query='.check_runs as $all
+              | [$all[] | select(.name == "gate")] as $gates
+              | ($gates | length) > 0 and all($gates[]; .conclusion == "success" and (.check_suite.id as $run
+                | [$all[] | select(.check_suite.id == $run and (.name | startswith("test (")))]
+                | length > 0 and all(.[]; .conclusion == "success")))'
             if [ -n "$head" ] &&
               [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = \
                 "$(git rev-parse 'HEAD^{tree}')" ] &&
-              [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=gate" \
-                --jq "$query")" = success ]; then
+              [ "$(gh api "$checks" --jq "$query")" = true ]; then
               tested=true
             fi
           fi
           echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
   lint:
     name: lint
-    needs: changes
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -83,15 +87,7 @@ jobs:
           npm install --global markdownlint-cli2@0.23.3
           python -m pip install cryptography==51.0.1
       - name: Lint
-        env:
-          TESTS: ${{ needs.changes.outputs.tests }}
-        run: |
-          make -j8 --output-sync=target text tidy
-          if [ "$TESTS" != false ]; then
-            make fmt
-            make lint
-            make -j2 --output-sync=target audit
-          fi
+        run: make checks
   test:
     name: test (${{ matrix.shard }})
     needs: changes
@@ -102,25 +98,8 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
-      # The last claims shard skips exactly what the others run, so a new test always runs somewhere.
       matrix:
-        include:
-          - shard: claims packages
-            flag: -run
-            pattern: ^Test(Package|AnUnproved)
-            packages: ./claims
-          - shard: claims cost
-            flag: -run
-            pattern: CostIsLinear|^Test(Foreign|Listing|Repeats)
-            packages: ./claims
-          - shard: claims rest
-            flag: -skip
-            pattern: ^Test(Package|AnUnproved)|CostIsLinear|^Test(Foreign|Listing|Repeats)
-            packages: ./claims
-          - shard: other packages
-            flag: -skip
-            pattern: ^$
-            packages: others
+        shard: [claims packages, claims cost, claims rest, other packages]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -130,17 +109,29 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.mod
       - name: Test
+        shell: bash
         env:
-          FLAG: ${{ matrix.flag }}
-          PATTERN: ${{ matrix.pattern }}
-          PACKAGES: ${{ matrix.packages }}
+          SHARD: ${{ matrix.shard }}
           TESTED: ${{ needs.changes.outputs.tested }}
         run: |
-          if [ "$PACKAGES" = others ]; then PACKAGES=$(go list ./... | grep -v '/claims$'); fi
+          # "claims rest" skips exactly what the other two claims shards run, so a new test always runs.
+          package='^Test(Package|AnUnproved)'
+          cost='CostIsLinear|^Test(Foreign|Listing|Repeats)'
+          packages=./claims
+          case $SHARD in
+            'claims packages') select=(-run "$package") ;;
+            'claims cost') select=(-run "$cost") ;;
+            'claims rest') select=(-skip "$package|$cost") ;;
+            'other packages')
+              all=$(go list ./...)
+              packages=$(grep -v '/claims$' <<< "$all")
+              select=() ;;
+            *) exit 1 ;;
+          esac
           # Compile only when the merged pull request already tested this tree, to keep main's cache warm.
-          if [ "$TESTED" = true ]; then FLAG=-run PATTERN='^$'; fi
+          if [ "$TESTED" = true ]; then select=(-run '^$'); fi
           # shellcheck disable=SC2086
-          go test -race -count=1 "$FLAG" "$PATTERN" $PACKAGES
+          go test -race -count=1 "${select[@]}" $packages
   # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
   gate:
     name: gate
