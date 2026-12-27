@@ -15,7 +15,7 @@ var (
 	cfgInner = regexp.MustCompile(`#\s*!\s*\[\s*cfg`)
 	cfgTest  = regexp.MustCompile(`#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]`)
 	onlyTest = regexp.MustCompile(`#\s*!\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]`)
-	// No library may set crate_features, so an attribute under a feature is never there.
+	// Without crate_features an attribute under a feature is never there.
 	featureAttr = regexp.MustCompile(`#\s*!?\s*\[\s*cfg_attr\s*\(\s*feature\s*=\s*,`)
 	modDecl     = regexp.MustCompile(`\bmod\s+(?:r#)?(\w+)\s*([;{])`)
 	beforeItem  = regexp.MustCompile(`^(?:pub\b\s*(?:\([^()]*\))?\s*|'\w+\s*:\s*)`)
@@ -47,21 +47,24 @@ type source struct {
 	marks     []string
 	calls     []string
 	defines   []string
-	line      int
-	spared    spared
+	// imports are what a file with features brings in from other crates, also under a cfg.
+	imports []string
+	line    int
+	spared  spared
 }
 
 // readSource blanks what the source alone cannot show to be compiled: cfg items.
-func readSource(raw string) *source {
+func readSource(raw string, features []string) *source {
 	read := readRust(raw)
 	text := read.out
 	kept := func(at int) bool { return !rustSpace(text[at]) }
 
-	for _, loc := range featureAttr.FindAllIndex(text, -1) {
-		if kept(loc[0]) {
-			open := loc[0] + bytes.IndexByte(text[loc[0]:loc[1]], '[')
-			blankRange(text, loc[0], groupEnd(text, open))
-		}
+	var imports []string
+
+	if len(features) > 0 {
+		imports = foreignNames(string(text))
+	} else {
+		blankFeatureAttributes(text)
 	}
 
 	blankItems(text, cfgTest, read.braces)
@@ -69,7 +72,7 @@ func readSource(raw string) *source {
 
 	out := &source{
 		text: "", functions: nil, marks: nil, why: read.why, line: read.line,
-		calls: words(read.calls, kept), defines: nil, spared: read.spared(kept),
+		calls: words(read.calls, kept), defines: nil, spared: read.spared(kept), imports: imports,
 	}
 	modules := len(modDecl.FindAllIndex(text, -1))
 
@@ -86,6 +89,15 @@ func readSource(raw string) *source {
 	out.marks = words(read.crate, kept)
 
 	return out
+}
+
+func blankFeatureAttributes(text []byte) {
+	for _, loc := range featureAttr.FindAllIndex(text, -1) {
+		if !rustSpace(text[loc[0]]) {
+			open := loc[0] + bytes.IndexByte(text[loc[0]:loc[1]], '[')
+			blankRange(text, loc[0], groupEnd(text, open))
+		}
+	}
 }
 
 func words(tokens []rustToken, kept func(at int) bool) []string {
@@ -320,7 +332,7 @@ func kindOf(text []byte) itemKind {
 
 // reachable gives the files under src that mod declarations lead to from the library's root, and
 // whether they name a module that is not among them.
-func reachable(dir, root string) (map[string]*source, bool) {
+func reachable(dir, root string, features []string) (map[string]*source, bool) {
 	src := filepath.Join(dir, "src")
 	found := map[string]*source{}
 	todo := []string{rootModule}
@@ -352,7 +364,7 @@ func reachable(dir, root string) (map[string]*source, bool) {
 			continue
 		}
 
-		found[rel] = readSource(string(raw))
+		found[rel] = readSource(string(raw), features)
 		stems, elsewhere := declared(rel, found[rel].text)
 		todo = append(todo, stems...)
 		unread = unread || elsewhere
@@ -364,7 +376,7 @@ func reachable(dir, root string) (map[string]*source, bool) {
 // plainModules refuses a lib file below the root that declares a module in a file of its own, since
 // nothing says whether that file sits beside it or in a lib folder.
 func plainModules(dir, root string) error {
-	sources, _ := reachable(dir, root)
+	sources, _ := reachable(dir, root, nil)
 
 	for rel, one := range sources {
 		if strings.TrimSuffix(path.Base(rel), path.Ext(rel)) != rootModule || path.Dir(rel) == "." {

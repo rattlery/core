@@ -263,7 +263,7 @@ func callsUnread(sources map[string]*source) bool {
 			defined[name] = true
 		}
 
-		for _, name := range foreignNames(one.text) {
+		for _, name := range slices.Concat(one.imports, foreignNames(one.text)) {
 			foreign[name] = true
 		}
 	}

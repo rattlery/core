@@ -31,9 +31,10 @@ type target struct {
 	tests    []string
 	unproved []string
 	// open leaves out unproved_tests, which only the test build has.
-	open   []string
-	axioms []string
-	proved bool
+	open     []string
+	axioms   []string
+	features []string
+	proved   bool
 	// foreign gives memory safety the scope ForeignScope.
 	foreign bool
 }
@@ -251,6 +252,7 @@ func parseTarget(dir, text string) (target, error) {
 		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
 		foreign:  false,
 		root:     rootFile(&lib),
+		features: lib.list(attrFeatures),
 	}
 
 	if pkg.library == "" {
@@ -293,6 +295,7 @@ func untaken(dir string, lib *call, laid layout) string {
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,
+		attrFeatures,
 	}
 	usual := map[string][]string{
 		attrSpecs:  {"specs/**/*.antt", "lemmas/**/*.antt"},
@@ -348,7 +351,7 @@ func globOrList(dir string, patterns []string, got value) bool {
 func unaffecting(key string, got value) bool {
 	kinds := map[string]kind{
 		attrSources: kindList, attrTestOnly: kindBool, attrEnv: kindDict,
-		attrTags: kindList, attrForeign: kindList,
+		attrTags: kindList, attrForeign: kindList, attrFeatures: kindList,
 	}
 	if want, known := kinds[key]; known && got.kind != want {
 		return false

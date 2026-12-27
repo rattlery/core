@@ -32,6 +32,7 @@ const (
 
 	attrDeps     = "deps"
 	attrTestDeps = "test_deps"
+	attrFeatures = "crate_features"
 	attrSources  = "srcs"
 	attrRoot     = "root"
 	attrSpecs    = "specs"
@@ -689,6 +690,7 @@ func (c *closure) claimed(want label) (target, error) {
 		axioms:   []string{},
 		foreign:  false,
 		root:     rootFile(&lib),
+		features: lib.list(attrFeatures),
 	}
 
 	if tooLong(pkg.unproved) {
@@ -766,7 +768,7 @@ func repeats(test, lib *call, key string) bool {
 		return set.kind == kindBool && (set.str == pyFalse || !unprovedLibrary(lib))
 	case attrAxioms:
 		return unprovedLibrary(lib) && same(set, lib, key)
-	case attrEnv, attrLogic:
+	case attrEnv, attrLogic, attrFeatures:
 		return same(set, lib, key)
 	default:
 		return false

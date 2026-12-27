@@ -203,7 +203,8 @@ func TestBazelDefaultLayout(t *testing.T) {
 		`needs_type_depth = 9`:                                 true,
 		`needs_type_depth = 200`:                               false,
 		`uses_core = False`:                                    false,
-		`crate_features = ["weak"]`:                            false,
+		`crate_features = ["weak"]`:                            true,
+		`crate_features = "weak"`:                              false,
 		`crate_root = "src/lib.rt"`:                            false,
 	} {
 		dir := t.TempDir()
