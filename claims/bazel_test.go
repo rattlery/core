@@ -205,6 +205,16 @@ func TestBazelDefaultLayout(t *testing.T) {
 		`uses_core = False`:                                    false,
 		`crate_features = ["weak"]`:                            true,
 		`crate_features = "weak"`:                              false,
+		`proves_on_build = True`:                               true,
+		`proves_on_build = "True"`:                             false,
+		`proves_on_build = 1`:                                  false,
+		`proves_on_build = true`:                               false,
+		`proves_on_build = []`:                                 false,
+		`proves_on_build = not False`:                          false,
+		`proves_on_build = True and False`:                     false,
+		`proves_on_build = select({})`:                         false,
+		`proves_on_build = True if X else False`:               false,
+		`proves_on_build = PROVE`:                              false,
 		`crate_root = "src/lib.rt"`:                            false,
 	} {
 		dir := t.TempDir()

@@ -295,7 +295,7 @@ func untaken(dir string, lib *call, laid layout) string {
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,
-		attrFeatures,
+		attrFeatures, attrOnBuild,
 	}
 	usual := map[string][]string{
 		attrSpecs:  {"specs/**/*.antt", "lemmas/**/*.antt"},
@@ -358,6 +358,8 @@ func unaffecting(key string, got value) bool {
 	}
 
 	switch key {
+	case attrOnBuild:
+		return got.kind == kindBool && got.str == pyTrue
 	case attrSources:
 		return got.str == globbed || !slices.ContainsFunc(got.list, elsewhere)
 	case attrTags:

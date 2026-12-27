@@ -33,6 +33,7 @@ const (
 	attrDeps     = "deps"
 	attrTestDeps = "test_deps"
 	attrFeatures = "crate_features"
+	attrOnBuild  = "proves_on_build"
 	attrSources  = "srcs"
 	attrRoot     = "root"
 	attrSpecs    = "specs"
