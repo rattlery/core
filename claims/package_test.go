@@ -42,7 +42,7 @@ func three() map[string]string {
 		"core/src/mem/unproved.rt": strings.ReplaceAll(source, "blocks_for", "copy"),
 		stdBuild:                   library(`name = "std", deps = ["//core"]`),
 		stdLib:                     source,
-		"other/BUILD.bazel":        library(`name = "other"`),
+		otherBuild:                 library(`name = "other"`),
 		"other/src/lib.rt":         strings.ReplaceAll(source, "blocks_for", "alone"),
 	}
 }
@@ -72,7 +72,7 @@ func TestPackageLeavesOutSamplesAndNestedModules(t *testing.T) {
 		exampleBuild:               lib(`name = "main"`),
 		"tests/mir/BUILD.bazel":    "[rattle_library(name = n, proved = False) for n in [\"a\"]]\n",
 		"other/MODULE.bazel":       "",
-		"other/BUILD.bazel":        lib(`name = "nested"`),
+		otherBuild:                 lib(`name = "nested"`),
 	}
 
 	bundle, err := claims.Package(files(t, all))

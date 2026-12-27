@@ -83,6 +83,8 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		open:     unproved,
 		axioms:   assumed,
 		proved:   true,
+		foreign:  false,
+		root:     "",
 	})
 
 	props, _ := qualify(found.props, found.modules, found.again)
@@ -173,7 +175,7 @@ func (c *collection) add(prop *Property, module string, from *function) {
 }
 
 func fromCode(dir string, pkg *target, into *collection) {
-	sources, unread := reachable(dir)
+	sources, unread := reachable(dir, pkg.root)
 	open := leftOut(sources, pkg.unproved)
 
 	var left spared

@@ -3,9 +3,7 @@ package claims
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,13 +25,17 @@ var (
 )
 
 type target struct {
-	library  string
+	library string
+	// root is the lib file under src that the library names, if it names one.
+	root     string
 	tests    []string
 	unproved []string
 	// open leaves out unproved_tests, which only the test build has.
 	open   []string
 	axioms []string
 	proved bool
+	// foreign gives memory safety the scope ForeignScope.
+	foreign bool
 }
 
 func IsBazel(dir string) bool {
@@ -51,6 +53,9 @@ type Plan struct {
 
 	Unproved []string
 	Axioms   []string
+
+	// Unchecked names the dependencies that were not looked into for ForeignScope.
+	Unchecked []string
 
 	dir string
 	// own is OwnName by the name in Properties.
@@ -70,11 +75,19 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	err = plainModules(dir)
+	err = plainModules(dir, pkg.root)
 	if err != nil {
 		return Plan{}, err
 	}
 
+	cache := newForeignCache()
+
+	foreign, err := cache.look(dir, dependencyPatterns(dir, found.text))
+	if err != nil {
+		return Plan{}, fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	pkg.foreign = foreign.found
 	props, own := properties(dir, &pkg)
 
 	return Plan{
@@ -88,6 +101,7 @@ func Bazel(dir string) (Plan, error) {
 		pkg:        pkg,
 		own:        own,
 		uncovered:  "",
+		Unchecked:  below(dir, foreign.unchecked),
 	}, nil
 }
 
@@ -146,6 +160,9 @@ func isMemorySafe(prop *Property) bool {
 
 func properties(dir string, pkg *target) ([]Property, plainNames) {
 	found := unqualified(dir, pkg)
+	if pkg.foreign && pkg.proved {
+		noteForeign(&found.props[0])
+	}
 
 	return qualify(found.props, found.modules, found.again)
 }
@@ -232,6 +249,8 @@ func parseTarget(dir, text string) (target, error) {
 		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
 		open:     lib.list(attrUnproved),
 		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
+		foreign:  false,
+		root:     rootFile(&lib),
 	}
 
 	if pkg.library == "" {
@@ -270,7 +289,7 @@ func harmless(dir string, lib *call) error {
 // untaken names an attribute of a library that could change what is proved, if it has one.
 func untaken(dir string, lib *call, laid layout) string {
 	unchanging := []string{
-		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrName, attrDeps, attrSeen, attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,
@@ -282,7 +301,7 @@ func untaken(dir string, lib *call, laid layout) string {
 
 	for _, key := range slices.Sorted(maps.Keys(lib.args)) {
 		got := lib.args[key]
-		if key == attrRoot && defaultRoot(dir, got) {
+		if key == attrRoot && libRoot(dir, got) {
 			continue
 		}
 
@@ -358,15 +377,17 @@ func unconfined(tag string) bool {
 		strings.HasPrefix(tag, "requires-") || strings.HasPrefix(tag, "supports-")
 }
 
-func defaultRoot(dir string, root value) bool {
-	for stem, other := range map[string]string{"src/lib.rt": "src/lib.rs", "src/lib.rs": "src/lib.rt"} {
-		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(other)))
-		if root.kind == kindString && root.str == stem && errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
+func rootFile(lib *call) string { return strings.TrimPrefix(lib.text(attrRoot), "src/") }
+
+// libRoot tells a root that names one of the two lib files of a package.
+func libRoot(dir string, root value) bool {
+	if root.kind != kindString || root.str != "src/lib.rt" && root.str != "src/lib.rs" {
+		return false
 	}
 
-	return false
+	info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(root.str)))
+
+	return err == nil && info.Mode().IsRegular()
 }
 
 func provedTrue(lib *call) error {

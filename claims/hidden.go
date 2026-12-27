@@ -34,6 +34,8 @@ type alias struct {
 	name   string
 	actual string
 	line   int
+	// read says that the alias can be followed.
+	read bool
 }
 
 // external tells a module of a repository other than rattle, bazel_tools and the workspace.
@@ -199,8 +201,10 @@ func (p *parsed) aliased(words []lexeme, line int, args given, vars map[string]v
 		p.hide(line)
 	}
 
-	actual := p.spelt(words, args.actual, vars).name
-	p.aliases = append(p.aliases, alias{name: name.name, actual: actual, line: line})
+	actual := p.spelt(words, args.actual, vars)
+	p.aliases = append(p.aliases, alias{
+		name: name.name, actual: actual.name, line: line, read: actual.read && !args.other,
+	})
 }
 
 // unexplained takes a call that no rule of Bazel or Rattle explains.
@@ -227,7 +231,11 @@ func receiver(words []lexeme, at int) (lexeme, bool) {
 }
 
 // given is where the values of two arguments of a call start, or 0.
-type given struct{ name, actual int }
+type given struct {
+	name, actual int
+	// other says that an argument is given that may change what an alias stands for.
+	other bool
+}
 
 func (g given) with(name string, start int) given {
 	switch {
@@ -235,6 +243,8 @@ func (g given) with(name string, start int) given {
 		g.name = start
 	case name == "actual" && g.actual == 0:
 		g.actual = start
+	case !slices.Contains([]string{attrSeen, "tags", "deprecation", attrTestOnly}, name):
+		g.other = true
 	default:
 	}
 

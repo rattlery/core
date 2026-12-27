@@ -34,7 +34,8 @@ func TestBazelRecipe(t *testing.T) {
 	}
 
 	plan := claims.Plan{
-		Library: bazelCrate, Package: "coilcsv", Tests: []string{"csv_test"},
+		Unchecked: nil,
+		Library:   bazelCrate, Package: "coilcsv", Tests: []string{"csv_test"},
 		Properties: []claims.Property{
 			{
 				Name:      "safe",
@@ -83,7 +84,8 @@ func TestAnOpenPropertyKeepsItsStatus(t *testing.T) {
 	}
 
 	statuses := recheck.BazelStatuses(&claims.Plan{
-		Library: bazelCrate, Package: "", Tests: nil, Properties: []claims.Property{open},
+		Unchecked: nil,
+		Library:   bazelCrate, Package: "", Tests: nil, Properties: []claims.Property{open},
 		Unproved: nil, Axioms: nil,
 	})
 	if len(statuses) != 1 || statuses[0].Status != open.Status {
@@ -104,7 +106,8 @@ func TestJudgeWantsWhatTheSourceSays(t *testing.T) {
 		Statement: "ensures { result }",
 	}
 	statuses := recheck.BazelStatuses(&claims.Plan{
-		Library: bazelCrate, Package: "", Tests: nil, Properties: []claims.Property{source},
+		Unchecked: nil,
+		Library:   bazelCrate, Package: "", Tests: nil, Properties: []claims.Property{source},
 		Unproved: nil, Axioms: nil,
 	})
 

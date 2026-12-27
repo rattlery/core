@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/rattlery/core/internal/hook"
 )
 
 const (
@@ -42,6 +44,7 @@ const (
 	attrUsesCore = "uses_core"
 	attrLogic    = "logic"
 	attrTestOnly = "testonly"
+	attrSeen     = "visibility"
 	attrTags     = "tags"
 	attrEnv      = "crate_env"
 	attrForeign  = "cc_deps"
@@ -104,7 +107,9 @@ func Locate(root, library string, opts ...Options) (Plan, error) {
 		return Plan{}, err
 	}
 
-	plan, err := newClosure(root, map[label]bool{want: true}, opts...).plan(want)
+	walk := newClosure(root, map[label]bool{want: true}, opts...)
+
+	plan, err := walk.plan(want)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -112,6 +117,13 @@ func Locate(root, library string, opts ...Options) (Plan, error) {
 	if !plan.pkg.proved {
 		return Plan{}, refuse("%s sets proved = False, so building it proves nothing", library)
 	}
+
+	got, err := walk.foreign(want, dependencySources(opts))
+	if err != nil {
+		return Plan{}, err
+	}
+
+	plan.pkg.foreign, plan.Unchecked = got.found, got.unchecked
 
 	plan.Properties, plan.own = properties(plan.dir, &plan.pkg)
 	plan.uncovered = uncovered(found.beside(library))
@@ -586,6 +598,7 @@ func obeyed(rel string, entry fs.DirEntry) bool {
 type folder struct {
 	libraries map[string]call
 	tests     map[label][]call
+	aliases   map[string]string
 	file      string
 }
 
@@ -596,16 +609,21 @@ type node struct {
 	unproved bool
 }
 
+// maxAliases is how many aliases one label may lead through.
+const maxAliases = 8
+
 type closure struct {
-	folders  map[string]folder
-	nodes    map[label]node
-	claims   map[label]bool
-	seen     map[label]bool
-	outside  map[string]string
-	stated   map[string]bool
-	laid     layout
-	root     string
-	standard bool
+	folders     map[string]folder
+	nodes       map[label]node
+	claims      map[label]bool
+	seen        map[label]bool
+	seenForeign foreignCache
+	doubted     map[label]bool
+	outside     map[string]string
+	stated      map[string]bool
+	laid        layout
+	root        string
+	standard    bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
 	loose bool
 }
@@ -614,16 +632,18 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 	outside, stated := declaredDeps(root, opts)
 
 	return &closure{
-		root:     root,
-		folders:  map[string]folder{},
-		nodes:    map[label]node{},
-		claims:   claimed,
-		seen:     map[label]bool{},
-		outside:  outside,
-		stated:   stated,
-		standard: false,
-		loose:    false,
-		laid:     globOrList,
+		root:        root,
+		folders:     map[string]folder{},
+		nodes:       map[label]node{},
+		claims:      claimed,
+		seen:        map[label]bool{},
+		seenForeign: newForeignCache(),
+		doubted:     map[label]bool{},
+		outside:     outside,
+		stated:      stated,
+		standard:    false,
+		loose:       false,
+		laid:        globOrList,
 	}
 }
 
@@ -646,6 +666,7 @@ func (c *closure) plan(want label) (Plan, error) {
 		pkg:        pkg,
 		own:        nil,
 		uncovered:  "",
+		Unchecked:  nil,
 	}, nil
 }
 
@@ -666,6 +687,8 @@ func (c *closure) claimed(want label) (target, error) {
 		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
 		open:     lib.list(attrUnproved),
 		axioms:   []string{},
+		foreign:  false,
+		root:     rootFile(&lib),
 	}
 
 	if tooLong(pkg.unproved) {
@@ -677,7 +700,7 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
-	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)))
+	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)), pkg.root)
 	if err != nil {
 		return target{}, err
 	}
@@ -762,6 +785,7 @@ func (c *closure) deps(lib *call, from string) error {
 			return refuse("it depends on %s, which is outside the archive", quoted(dep, quotedPath))
 		}
 
+		next = c.provenDep(next)
 		if c.seen[next] || c.claims[next] {
 			continue
 		}
@@ -775,6 +799,104 @@ func (c *closure) deps(lib *call, from string) error {
 	}
 
 	return nil
+}
+
+// provenDep is actual, except that a proved claim follows no alias to what rests on an unproved
+// library, so that it is left out alone and the other libraries are still claimed.
+func (c *closure) provenDep(want label) label {
+	end := c.actual(want)
+	if end == want || c.loose {
+		return end
+	}
+
+	rests, known := c.doubted[end]
+	if !known {
+		rests = c.restsOnUnproved(end)
+		c.doubted[end] = rests
+	}
+
+	if rests {
+		return want
+	}
+
+	return end
+}
+
+func (c *closure) restsOnUnproved(start label) bool {
+	seen := map[label]bool{start: true}
+
+	for todo := []label{start}; len(todo) > 0; {
+		last := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+
+		lib, err := c.library(last)
+		if err != nil {
+			continue
+		}
+
+		if unprovedLibrary(&lib) {
+			return true
+		}
+
+		for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
+			next, ok := parseLabel(dep, last.pkg)
+			if !ok {
+				continue
+			}
+
+			next = c.actual(next)
+			if !seen[next] {
+				seen[next] = true
+				todo = append(todo, next)
+			}
+		}
+	}
+
+	return false
+}
+
+// actual follows the aliases of the archive to the library that a label stands for. A label it
+// cannot follow comes back as it is, and is then refused.
+func (c *closure) actual(want label) label {
+	for step, followed := want, 0; followed <= maxAliases; followed++ {
+		if c.isLibrary(step) {
+			return step
+		}
+
+		next, ok := c.aliasOf(step)
+		if !ok {
+			break
+		}
+
+		step = next
+	}
+
+	return want
+}
+
+func (c *closure) isLibrary(want label) bool {
+	loaded, err := c.load(want.pkg)
+	if err != nil {
+		return false
+	}
+
+	_, ok := loaded.libraries[want.name]
+
+	return ok
+}
+
+func (c *closure) aliasOf(want label) (label, bool) {
+	loaded, err := c.load(want.pkg)
+	if err != nil {
+		return want, false
+	}
+
+	actual, ok := loaded.aliases[want.name]
+	if !ok {
+		return want, false
+	}
+
+	return parseLabel(actual, want.pkg)
 }
 
 func (c *closure) dependency(want label) error {
@@ -858,6 +980,10 @@ func (c *closure) node(want label) node {
 		}
 
 		below, ok := parseLabel(dep, want.pkg)
+		if ok {
+			below = c.actual(below)
+		}
+
 		if ok && !listed[below] {
 			listed[below] = true
 			out.deps = append(out.deps, below)
@@ -912,7 +1038,7 @@ func (c *closure) library(want label) (call, error) {
 func (c *closure) strict(dir string, lib *call, name string) error {
 	// The standard libraries keep the shorter list: their rules let a library do more.
 	allowed := []string{
-		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrName, attrDeps, attrSeen, attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 	}
@@ -999,7 +1125,7 @@ func (c *closure) load(pkg string) (folder, error) {
 
 	file := path.Join(pkg, found.name)
 
-	calls, err := c.parse(dir, found.text)
+	calls, aliases, err := c.parse(dir, found.text)
 	if err != nil {
 		return folder{}, refuse("%s: %v", quoted(file, quotedPath), err)
 	}
@@ -1010,29 +1136,69 @@ func (c *closure) load(pkg string) (folder, error) {
 	}
 
 	loaded := index(calls, pkg)
-	loaded.file = file
+	loaded.file, loaded.aliases = file, targets(aliases)
 	c.folders[pkg] = loaded
 
 	return c.folders[pkg], nil
 }
 
-func (c *closure) parse(dir, raw string) ([]call, error) {
+// targets gives the actual of each alias name, the first that is a plain string.
+func targets(aliases []alias) map[string]string {
+	out := map[string]string{}
+
+	for _, one := range aliases {
+		if _, has := out[one.name]; !has && one.read {
+			out[one.name] = one.actual
+		}
+	}
+
+	return out
+}
+
+func (c *closure) parse(dir, raw string) ([]call, []alias, error) {
 	if !c.standard {
 		build := parseBuild(dir, raw)
 		if build.why != "" {
-			return nil, fmt.Errorf("line %d: %w: %s", build.line, errSyntax, build.why)
+			return nil, nil, fmt.Errorf("line %d: %w: %s", build.line, errSyntax, build.why)
 		}
 
-		return build.calls, nil
+		return build.calls, build.aliases, nil
 	}
 
 	calls, err := parseStandard(raw)
 
-	return withCore(calls), err
+	return withCore(calls), nil, err
+}
+
+// libraryNames gives the names of the libraries and of the binaries that a BUILD file declares,
+// and whether those are surely all of them.
+func libraryNames(build string) (hook.Declared, bool) {
+	var out hook.Declared
+
+	read := parseBuild("", build)
+	sure := read.why == "" && read.hidden == 0
+
+	for _, one := range read.calls {
+		if one.rule != libraryRule && one.rule != binaryRule {
+			continue
+		}
+
+		sure = sure && one.flaw == "" && one.text(attrName) != ""
+
+		switch {
+		case one.text(attrName) == "":
+		case one.rule == libraryRule:
+			out.Libraries = append(out.Libraries, one.text(attrName))
+		default:
+			out.Binaries = append(out.Binaries, one.text(attrName))
+		}
+	}
+
+	return out, sure
 }
 
 func index(calls []call, pkg string) folder {
-	out := folder{libraries: map[string]call{}, tests: map[label][]call{}, file: ""}
+	out := folder{libraries: map[string]call{}, tests: map[label][]call{}, file: "", aliases: nil}
 
 	for _, one := range calls {
 		switch one.rule {

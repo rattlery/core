@@ -17,6 +17,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/release.md, release/ | The bytes a release key signs, which bind the version to checksums.txt. Vectors in testdata/release. |
 | spec/publish.md, publish/ | The bytes an owner key signs on a publish, in two forms, and the claims hash. Vectors in testdata/publish. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
+| defs/ | Reads the definitions in a package's AnTT files, the names in contracts that point to them and what changed between two versions. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
 A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass.

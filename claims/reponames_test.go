@@ -3,6 +3,7 @@ package claims_test
 import (
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 
 	"github.com/rattlery/core/claims"
@@ -10,7 +11,7 @@ import (
 	"github.com/rattlery/core/recheck"
 )
 
-func taken() claims.Options { return claims.Options{StatedNames: true} }
+func taken() claims.Options { return claims.Options{StatedNames: true, RepoRules: false, Sources: nil} }
 
 const (
 	coil    = "github.com/chalfel/coil"
@@ -127,7 +128,7 @@ func TestStatedNamesAreIgnoredUnlessAskedFor(t *testing.T) {
 	t.Parallel()
 
 	dir := stating(t, `"@coil//x:y"`, coil)
-	for _, opts := range [][]claims.Options{nil, {{StatedNames: false}}} {
+	for _, opts := range [][]claims.Options{nil, {{StatedNames: false, RepoRules: false, Sources: nil}}} {
 		_, err := claims.Package(dir, opts...)
 		if !errors.Is(err, claims.ErrRefused) {
 			t.Error(opts, err)
@@ -158,7 +159,8 @@ func TestEveryNameOfTheCheckersRootFileIsReserved(t *testing.T) {
 
 	for _, name := range names {
 		file := claims.ModuleFile{
-			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: name, Source: ""}},
+			Name: "",
+			Deps: []claims.StatedDep{{Module: short, Repo: name, Source: "", Rule: false}},
 		}
 
 		got := claims.RepoNames(file, []string{name}, listing(coil))
@@ -191,7 +193,7 @@ func TestAnOddOrReservedRepoNameIsNotUsed(t *testing.T) {
 		"rules_shell", "1coil", "co il", "co/il", "@coil", "co\\til", "",
 	} {
 		file := claims.ModuleFile{
-			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: odd, Source: ""}},
+			Name: "", Deps: []claims.StatedDep{{Module: short, Repo: odd, Source: "", Rule: false}},
 		}
 
 		got := claims.RepoNames(file, []string{odd}, listing(coil))
@@ -221,5 +223,37 @@ func TestModuleReposGivesEachModuleOneName(t *testing.T) {
 
 	if !maps.Equal(got, map[string]string{one: "a"}) {
 		t.Error(got)
+	}
+}
+
+func TestRepositoryRulesDoNotPushOutABazelDep(t *testing.T) {
+	t.Parallel()
+
+	const many = 300
+
+	const rule = `g(name = "r", remote = "https://github.com/a/b.git")`
+
+	bound := `g = use_repo_rule("@bazel_tools//tools/build_defs/repo:git.bzl", "git_repository")`
+	module := bound + "\n" + strings.Repeat(rule+"\n", many) + strings.Repeat(plain+"\n", many)
+	kept := func(opts claims.Options) [2]int {
+		deps, rules := 0, 0
+
+		for _, dep := range claims.ReadModuleFile(module, opts).Deps {
+			if dep.Rule {
+				rules++
+			} else {
+				deps++
+			}
+		}
+
+		return [2]int{deps, rules}
+	}
+
+	if got := kept(taken()); got != [2]int{256, 0} {
+		t.Error("without rules", got)
+	}
+
+	if got := kept(ruled()); got != [2]int{256, 256} {
+		t.Error("with rules", got)
 	}
 }

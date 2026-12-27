@@ -85,7 +85,7 @@ func TestDeclaredDependencyIsRestedOn(t *testing.T) {
 			listed: []string{bobName}, deps: `"` + bobLib + `"`,
 			want: onBob,
 		},
-		"listed, not used": {listed: []string{bobName}, deps: "", want: "app: "},
+		"listed, not used": {listed: []string{bobName}, deps: "", want: alone},
 		"two, one used": {
 			listed: []string{"a-b/c", "a/b-c"}, deps: `"@rtly_a_b-c//x:y", "@rtly_a_b-c//x"`,
 			want: "app: rests on a/b-c 1.0.0",

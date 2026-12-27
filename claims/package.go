@@ -16,6 +16,9 @@ type Bundle struct {
 	Unproved   []string
 	// Warnings say which libraries are not claimed, and why.
 	Warnings []string
+	// Unchecked names what was not looked into: a dependency as "name version", or a source that
+	// brings in code outside srcs. While it has any, memory safety without ForeignScope is not the whole answer.
+	Unchecked []string
 }
 
 // Package plans every rattle_library of the workspace at root that can be read, and warns about
@@ -51,7 +54,7 @@ func (l *libraries) bundle(root string) (Bundle, error) {
 		return Bundle{}, err
 	}
 
-	out, err := bundle(walk, wanted)
+	out, err := bundle(walk, wanted, dependencySources(l.opts))
 	out.Warnings = slices.Concat(l.warnings, out.Warnings)
 
 	left := uncovered(l.missing)
@@ -179,9 +182,10 @@ func (l *libraries) apart(wanted []label, folders map[string]Plan) []label {
 	})
 }
 
-func bundle(walk *closure, wanted []label) (Bundle, error) {
+func bundle(walk *closure, wanted []label, sources map[string]string) (Bundle, error) {
 	out := Bundle{
-		Libraries: nil, Properties: nil, Unproved: []string{}, Warnings: nil, root: walk.root,
+		Libraries: nil, Properties: nil, Unproved: []string{}, Warnings: nil, Unchecked: nil,
+		root: walk.root,
 	}
 
 	for _, want := range wanted {
@@ -209,14 +213,11 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		plan := &out.Libraries[idx]
 		read := unqualified(plan.dir, &plan.pkg)
 		props := read.props
-		relyOn(props, walk.openBelow(want))
 
-		err := standing(walk, want, plan, props)
+		err := walk.scope(want, plan, props, sources)
 		if err != nil {
 			return Bundle{}, err
 		}
-
-		restOn(props, walk.restsOn(want))
 
 		for _, at := range read.again[:min(len(read.again), MaxProperties+1-len(again))] {
 			again = append(again, len(out.Properties)+at)
@@ -235,9 +236,37 @@ func bundle(walk *closure, wanted []label) (Bundle, error) {
 		out.Unproved = append(out.Unproved, leftUnproved(plan, len(wanted))...)
 	}
 
+	out.Unchecked = uncheckedBy(out.Libraries)
+
 	nameAll(&out, modules, again)
 
 	return out, nil
+}
+
+func (c *closure) scope(
+	want label, plan *Plan, props []Property, sources map[string]string,
+) error {
+	relyOn(props, c.openBelow(want))
+
+	err := standing(c, want, plan, props)
+	if err != nil {
+		return err
+	}
+
+	restOn(props, c.restsOn(want))
+
+	return c.assumed(want, plan, &props[0], sources)
+}
+
+func uncheckedBy(plans []Plan) []string {
+	var out []string
+	for idx := range plans {
+		out = append(out, plans[idx].Unchecked...)
+	}
+
+	slices.Sort(out)
+
+	return slices.Compact(out)
 }
 
 func nameAll(out *Bundle, modules []string, again []int) {
@@ -248,6 +277,23 @@ func nameAll(out *Bundle, modules []string, again []int) {
 	for idx := range out.Libraries {
 		out.Libraries[idx].own = own
 	}
+}
+
+// assumed gives the memory safety of a proved library ForeignScope. It comes after every clipped
+// part of the scope, so that it is never cut. Rattle's own libraries are not judged.
+func (c *closure) assumed(want label, plan *Plan, safe *Property, sources map[string]string) error {
+	if c.standard || !plan.pkg.proved {
+		return nil
+	}
+
+	got, err := c.foreign(want, sources)
+
+	plan.pkg.foreign, plan.Unchecked = got.found, got.unchecked
+	if got.found {
+		noteForeign(safe)
+	}
+
+	return err
 }
 
 // standing assumes every property of a library that is not proved, and says so beside each.
