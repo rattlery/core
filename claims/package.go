@@ -16,8 +16,8 @@ type Bundle struct {
 	Unproved   []string
 	// Warnings say which libraries are not claimed, and why.
 	Warnings []string
-	// Unchecked names the dependencies, each as "name version", that were not looked into. While
-	// it has any, memory safety without ForeignScope is not the whole answer.
+	// Unchecked names what was not looked into: a dependency as "name version", or a source that
+	// brings in code outside srcs. While it has any, memory safety without ForeignScope is not the whole answer.
 	Unchecked []string
 }
 

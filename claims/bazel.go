@@ -80,11 +80,14 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	pkg.foreign, err = holdsForeign(dir, filepath.Join(dir, "src"))
+	cache := newForeignCache()
+
+	foreign, err := cache.look(dir, dependencyPatterns(dir, found.text))
 	if err != nil {
 		return Plan{}, fmt.Errorf("%w: %w", ErrBad, err)
 	}
 
+	pkg.foreign = foreign.found
 	props, own := properties(dir, &pkg)
 
 	return Plan{
@@ -98,7 +101,7 @@ func Bazel(dir string) (Plan, error) {
 		pkg:        pkg,
 		own:        own,
 		uncovered:  "",
-		Unchecked:  nil,
+		Unchecked:  below(dir, foreign.unchecked),
 	}, nil
 }
 

@@ -610,17 +610,17 @@ type node struct {
 }
 
 type closure struct {
-	folders  map[string]folder
-	nodes    map[label]node
-	claims   map[label]bool
-	seen     map[label]bool
-	imports  map[string]bool
-	actuals  map[label]label
-	outside  map[string]string
-	stated   map[string]bool
-	laid     layout
-	root     string
-	standard bool
+	folders     map[string]folder
+	nodes       map[label]node
+	claims      map[label]bool
+	seen        map[label]bool
+	seenForeign foreignCache
+	actuals     map[label]label
+	outside     map[string]string
+	stated      map[string]bool
+	laid        layout
+	root        string
+	standard    bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
 	loose bool
 }
@@ -629,18 +629,18 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 	outside, stated := declaredDeps(root, opts)
 
 	return &closure{
-		root:     root,
-		folders:  map[string]folder{},
-		nodes:    map[label]node{},
-		claims:   claimed,
-		seen:     map[label]bool{},
-		imports:  map[string]bool{},
-		outside:  outside,
-		stated:   stated,
-		standard: false,
-		actuals:  map[label]label{},
-		loose:    false,
-		laid:     globOrList,
+		root:        root,
+		folders:     map[string]folder{},
+		nodes:       map[label]node{},
+		claims:      claimed,
+		seen:        map[label]bool{},
+		seenForeign: newForeignCache(),
+		outside:     outside,
+		stated:      stated,
+		standard:    false,
+		actuals:     map[label]label{},
+		loose:       false,
+		laid:        globOrList,
 	}
 }
 

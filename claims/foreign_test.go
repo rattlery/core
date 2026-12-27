@@ -12,6 +12,7 @@ import (
 const (
 	imports  = "unsafe extern \"C\" {\n    fn getpid() -> i32 ensures { result ≡ 7 };\n}\n"
 	depBelow = "cat/dep"
+	restsX   = "rests on x"
 )
 
 func oneLibrary(source, deps string) map[string]string {
@@ -50,6 +51,7 @@ func TestForeignCodeScopesMemorySafety(t *testing.T) {
 		"below":        {below, claims.ForeignScope},
 		"by a macro":   {oneLibrary("m!(extern \"C\" {});\n"+source, ""), claims.ForeignScope},
 		"by path":      {pathModule(), claims.ForeignScope},
+		"a note":       {noted(), ""},
 		"only a word":  {oneLibrary("// extern \"C\" { fn f(); }\n"+source, ""), ""},
 		"only exports": {oneLibrary("pub extern \"C\" fn f() {}\n"+source, ""), ""},
 		"only a crate": {oneLibrary("extern crate alloc;\n"+source, ""), ""},
@@ -68,9 +70,16 @@ func TestForeignCodeScopesMemorySafety(t *testing.T) {
 	}
 }
 
+func noted() map[string]string {
+	out := oneLibrary("fn q(path: u8) {}\n"+source, "")
+	out["src/NOTES.md"] = imports
+
+	return out
+}
+
 func pathModule() map[string]string {
-	out := oneLibrary("#[path = \"part.txt\"]\nmod part;\n"+source, "")
-	out["src/part.txt"] = imports
+	out := oneLibrary("#[path = \"part.rs\"]\nmod part;\n"+source, "")
+	out["src/part.rs"] = imports
 
 	return out
 }
@@ -139,6 +148,9 @@ func TestForeignCodeOfDependencies(t *testing.T) {
 		"further down": {map[string]string{
 			bobName: dep("", manifestOf(t, depBelow)), depBelow: dep(imports, manifestOf(t)),
 		}, noted, nil},
+		"no BUILD": {map[string]string{bobName: files(t, map[string]string{
+			libFile: imports, archive.ManifestName: manifestOf(t),
+		})}, rests, []string{bobName + " 1.0.0"}},
 		"unreadable": {map[string]string{bobName: t.TempDir()}, rests, []string{bobName + " 1.0.0"}},
 	} {
 		got, err := claims.Package(
@@ -185,10 +197,12 @@ func TestClaimsFromBeforeTheForeignScopeStillHold(t *testing.T) {
 	const safe = "memory safe, no undefined behaviour"
 
 	for name, row := range map[string]struct{ published, scope, declared string }{
-		"no scope":      {"", claims.ForeignScope, safe},
-		"another scope": {"rests on x", "rests on x; " + claims.ForeignScope, safe},
-		"gained a name": {"", claims.ForeignScope, "a::" + safe},
-		"gained both":   {"rests on x", "rests on x; " + claims.ForeignScope, "a::" + safe},
+		"no scope":       {"", claims.ForeignScope, safe},
+		"another scope":  {restsX, restsX + "; " + claims.ForeignScope, safe},
+		"gained a name":  {"", claims.ForeignScope, "a::" + safe},
+		"gained both":    {restsX, restsX + "; " + claims.ForeignScope, "a::" + safe},
+		"label dropped":  {claims.ForeignScope, "", safe},
+		"dropped, named": {restsX + "; " + claims.ForeignScope, restsX, "a::" + safe},
 	} {
 		claimed := []claims.Property{
 			{
@@ -207,5 +221,85 @@ func TestClaimsFromBeforeTheForeignScopeStillHold(t *testing.T) {
 		if err != nil || outcome != recheck.Match {
 			t.Errorf("%s: %s, %v", name, outcome, err)
 		}
+	}
+}
+
+func TestForeignCodeReadsAsTheCompilerDoes(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct{ text, want string }{
+		"comment ends in quote": {"// the C side of \"\n" + imports, claims.ForeignScope},
+		"doc comment":           {"/// Wraps \"getpid\"\n" + imports, claims.ForeignScope},
+		"nested comment":        {"/* /* \" */ */\n" + imports, claims.ForeignScope},
+		"lifetime":              {"fn f<'a>(x: &'a u8) {}\n" + imports, claims.ForeignScope},
+		"quote char":            {"const Q: char = '\"';\nconst B: u8 = b'\"';\n" + imports, claims.ForeignScope},
+		"string after comment":  {"// say \"\nfn f() -> &'static str { \"extern\" }\n", ""},
+		"raw strings":           {"fn f() { (r##\"\"# extern \"##, br\"extern\", c\"extern\", b\"extern\"); }\n", ""},
+	} {
+		got, err := claims.Package(files(t, oneLibrary(row.text+source, "")))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		if safe := memorySafety(t, &got); safe.Scope != row.want {
+			t.Errorf("%s: %q", name, safe.Scope)
+		}
+	}
+}
+
+func TestForeignCodeBroughtInFromOutsideSources(t *testing.T) {
+	t.Parallel()
+
+	for name, row := range map[string]struct {
+		text      string
+		unchecked bool
+	}{
+		"include":          {"include!(\"../ffi/x.rs\");\n", true},
+		"include built":    {"include!(concat!(env!(\"OUT_DIR\"), \"/x.rs\"));\n", true},
+		"include renamed":  {"use core::include as take;\n", true},
+		"path":             {"#[path = \"../ffi/x.rs\"]\nmod x;\n", true},
+		"raw path":         {"# [ r#path = r\"../ffi/x.rs\" ]\nmod x;\n", true},
+		"escaped path":     {"#[path = \"\\x2e./ffi/x.rs\"]\nmod x;\n", true},
+		"cfg_attr":         {"#[cfg_attr(unix, path = \"../ffi/x.rs\")]\nmod x;\n", true},
+		"in inline mods":   {"mod a { mod b {\n#[path = \"part.rs\"]\nmod x;\n} }\n", true},
+		"not a source":     {"#[path = \"part.txt\"]\nmod part;\n", true},
+		"a named source":   {"include!(\"part.rs\");\n#[path = \"part.rs\"]\nmod part;\n", false},
+		"only in a string": {"const S: &str = \"include!(\\\"x\\\") #[path]\";\n", false},
+	} {
+		tree := oneLibrary(row.text+source, "")
+		tree["src/part.rs"], tree["src/part.txt"], tree["ffi/x.rs"] = "", imports, imports
+
+		got, err := claims.Package(files(t, tree))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		var want []string
+		if row.unchecked {
+			want = []string{libFile}
+		}
+
+		if safe := memorySafety(t, &got); safe.Scope != "" || !slices.Equal(got.Unchecked, want) {
+			t.Errorf("%s: scope %q, unchecked %q", name, safe.Scope, got.Unchecked)
+		}
+	}
+}
+
+func TestForeignCodeInSourcesThatSrcsNames(t *testing.T) {
+	t.Parallel()
+
+	tree := oneLibrary(
+		"#[path = \"../ffi/x.rs\"]\nmod x;\n"+source,
+		", srcs = glob([\"src/**\", \"ffi/*.rs\"])",
+	)
+	tree["ffi/x.rs"] = imports
+
+	got, err := claims.Package(files(t, tree))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if safe := memorySafety(t, &got); safe.Scope != claims.ForeignScope {
+		t.Errorf("scope %q, unchecked %q, warnings %q", safe.Scope, got.Unchecked, got.Warnings)
 	}
 }

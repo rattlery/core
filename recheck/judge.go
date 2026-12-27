@@ -262,9 +262,9 @@ func fitting(covered []*Status, prop *claims.Property, named func(*Status) bool)
 	return fit
 }
 
-// scoped holds for the declaration's scope, or for the one it had before claims.ForeignScope.
+// scoped holds for two scopes that differ in claims.ForeignScope alone.
 func scoped(claimed, declared string) bool {
-	return claimed == declared || claimed == claims.WithoutForeign(declared)
+	return claims.WithoutForeign(claimed) == claims.WithoutForeign(declared)
 }
 
 // same holds when a claim gives no text to show, or the source's own.
