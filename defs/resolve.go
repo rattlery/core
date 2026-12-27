@@ -290,23 +290,19 @@ func (s *Set) foreign(parts []string) bool {
 }
 
 // Libraries gives the names of the libraries that the package declares exactly once. It is sure
-// only where no other can be among them: everything was read and no name is declared twice.
+// only where everything was read.
 func (s *Set) Libraries() ([]string, bool) {
 	var names []string
 
-	sure := !s.partial && len(s.Skipped) == 0
-
-	for name, count := range s.own {
-		if count == 1 {
+	for name, count := range s.declared {
+		if count == 1 && !long(name) {
 			names = append(names, name)
-		} else {
-			sure = false
 		}
 	}
 
 	slices.Sort(names)
 
-	return names, sure
+	return names, !s.partial && len(s.Skipped) == 0
 }
 
 // Find gives the one public definition that a full path surely leads to. It gives none where part

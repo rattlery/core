@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/rattlery/core/internal/hook"
 )
 
 const (
@@ -1125,10 +1127,10 @@ func (c *closure) parse(dir, raw string) ([]call, []alias, error) {
 	return withCore(calls), nil, err
 }
 
-// libraryNames gives the names of the libraries and binaries that a BUILD file declares, and
-// whether those are surely all of them.
-func libraryNames(build string) ([]string, bool) {
-	var names []string
+// libraryNames gives the names of the libraries and of the binaries that a BUILD file declares,
+// and whether those are surely all of them.
+func libraryNames(build string) (hook.Declared, bool) {
+	var out hook.Declared
 
 	read := parseBuild("", build)
 	sure := read.why == "" && read.hidden == 0
@@ -1140,12 +1142,16 @@ func libraryNames(build string) ([]string, bool) {
 
 		sure = sure && one.flaw == "" && one.text(attrName) != ""
 
-		if one.text(attrName) != "" {
-			names = append(names, one.text(attrName))
+		switch {
+		case one.text(attrName) == "":
+		case one.rule == libraryRule:
+			out.Libraries = append(out.Libraries, one.text(attrName))
+		default:
+			out.Binaries = append(out.Binaries, one.text(attrName))
 		}
 	}
 
-	return names, sure
+	return out, sure
 }
 
 func index(calls []call, pkg string) folder {

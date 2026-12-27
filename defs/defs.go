@@ -31,6 +31,8 @@ const (
 	fileCost  = 256
 	// wordCost bounds the memory that the words of the definitions take.
 	wordCost = 64
+	// maxShown bounds the bytes of the names, heads and statements of all definitions.
+	maxShown = 16 << 20
 )
 
 // The kinds of a definition.
@@ -117,8 +119,10 @@ type Set struct {
 	nodes     map[string][]*node
 	instances map[string]bool
 	ghosts    map[string]bool
-	// own counts the folders that declare a library, by its name.
+	// own counts the folders that declare a library or a binary, by its name.
 	own map[string]int
+	// declared counts the libraries alone, by their name.
+	declared map[string]int
 	// outside are the labels of other repositories that the BUILD files name, in order.
 	outside []string
 	all     []Def
@@ -126,6 +130,7 @@ type Set struct {
 	total   int
 	left    int
 	kept    int
+	room    int
 	// partial is set where a BUILD file may declare more libraries than were read.
 	partial bool
 }
@@ -136,8 +141,8 @@ func Read(files map[string][]byte) *Set {
 	set := &Set{
 		modules: map[string]*module{}, libs: map[string][]string{}, builds: map[string]bool{},
 		nodes: map[string][]*node{}, instances: map[string]bool{}, ghosts: map[string]bool{},
-		own: map[string]int{}, outside: nil, partial: false,
-		all: nil, Skipped: nil, total: 0, left: budget, kept: 0,
+		own: map[string]int{}, declared: map[string]int{}, outside: nil, partial: false,
+		all: nil, Skipped: nil, total: 0, left: budget, kept: 0, room: maxShown,
 	}
 	paths := slices.Sorted(maps.Keys(files))
 	set.builtFiles(files, paths)
@@ -190,8 +195,14 @@ func (s *Set) antt(file string, raw []byte) {
 	case s.kept >= MaxDefs:
 		s.skip(file, "the package has too many definitions")
 	default:
-		s.total += len(raw)
-		s.file(file, string(raw))
+		if s.room >= 0 {
+			s.total += len(raw)
+			s.file(file, string(raw))
+		}
+
+		if s.room < 0 {
+			s.skip(file, "the package shows too much in its definitions")
+		}
 	}
 }
 
@@ -201,6 +212,17 @@ func (s *Set) keep(key string, one *node) {
 	if s.spend(wordCost * (len(one.uses) + len(one.known) + 1)) {
 		s.nodes[key] = append(s.nodes[key], one)
 	}
+}
+
+// show takes what a definition shows from the room of the package.
+func (s *Set) show(one *Def) bool {
+	s.room -= len(one.Name) + len(one.Statement)
+
+	for _, head := range one.Within {
+		s.room -= len(head)
+	}
+
+	return s.room >= 0
 }
 
 // spend takes steps from the budget, and tells whether any were left.
@@ -268,13 +290,17 @@ func (s *Set) declare(dir, build string) {
 		s.outside = append(s.outside, strings.Trim(label, `"`))
 	}
 
-	names, sure := hook.LibraryNames(build)
+	found, sure := hook.LibraryNames(build)
+	s.partial = s.partial || !sure
+
+	for _, name := range found.Libraries {
+		s.declared[name]++
+	}
+
+	names := slices.Concat(found.Libraries, found.Binaries)
 	slices.Sort(names)
 
-	once := slices.Compact(slices.Clone(names))
-	s.partial = s.partial || !sure || len(once) < len(names)
-
-	for _, name := range once {
+	for _, name := range slices.Compact(names) {
 		if long(name) {
 			s.partial = true
 

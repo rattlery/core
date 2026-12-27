@@ -325,6 +325,10 @@ func (r *reader) block(around place, lines []line) {
 	var now *item
 
 	for len(lines) > 0 {
+		if r.set.room < 0 {
+			return
+		}
+
 		size := r.part(lines)
 		if !r.set.spend(lines[size-1].to-lines[0].from) || r.set.kept > MaxDefs {
 			r.set.skip(r.file, "the package has too many definitions")
@@ -554,16 +558,11 @@ func (r *reader) close(now *item) {
 		now.why = r.quote(first, "an operator ")
 	}
 
-	name := now.around.scope + now.short
 	text := now.around.context + squeezed(r.plain[first.from:last.to])
-	key := r.base + "." + name
 
-	if now.short == "" {
-		r.mod.opaque = true
-		key = digest(r.base, now.around.scope, text)
-	} else {
-		r.names(now, name, len(r.set.all))
-		r.set.all = append(r.set.all, r.definition(now, key))
+	key, kept := r.add(now, text)
+	if !kept {
+		return
 	}
 
 	now.uses[now.around.context] = true
@@ -575,6 +574,28 @@ func (r *reader) close(now *item) {
 	one := r.node(text, now.known, slices.Collect(maps.Keys(now.uses)))
 	one.why, one.def, one.pub = now.why, now.short != "", now.pub || now.short == ""
 	r.set.keep(key, one)
+}
+
+// add gives the key of a declaration. It keeps one that has a name, where the package still has
+// room to show it.
+func (r *reader) add(now *item, text string) (string, bool) {
+	if now.short == "" {
+		r.mod.opaque = true
+
+		return digest(r.base, now.around.scope, text), true
+	}
+
+	key := r.base + "." + now.around.scope + now.short
+
+	one := r.definition(now, key)
+	if !r.set.show(&one) {
+		return "", false
+	}
+
+	r.names(now, key[len(r.base)+1:], len(r.set.all))
+	r.set.all = append(r.set.all, one)
+
+	return key, true
 }
 
 func (r *reader) definition(now *item, key string) Def {
@@ -590,8 +611,8 @@ func (r *reader) definition(now *item, key string) Def {
 // signed gives how many lines come before the first that unfolds or starts an equation.
 func (r *reader) signed(lines []line, short string) int {
 	for at := 1; at < len(lines); at++ {
-		first := r.split(lines[at : at+1])[0].text
-		if first == wordUnfold || first == short {
+		words := texts(r.split(lines[at : at+1]))
+		if words[0] == wordUnfold || words[0] == short && slices.Contains(words, "=") {
 			return at
 		}
 	}

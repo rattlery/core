@@ -1,6 +1,7 @@
 package defs_test
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,7 +137,7 @@ func TestResolveLeavesNamesToOtherLibraries(t *testing.T) {
 	}
 
 	got2, sure := set.Libraries()
-	if sure || !slices.Equal(got2, []string{"hex", "json"}) {
+	if !sure || !slices.Equal(got2, []string{"hex", "json"}) {
 		t.Errorf("got %q, sure %t", got2, sure)
 	}
 }
@@ -222,7 +223,6 @@ func TestNoPathWhereABuildFileIsNotUnderstood(t *testing.T) {
 		`load("@rattle//rattle:defs.bzl", lib = "rattle_library")` + "\n" + `lib(name = "json")`,
 		`[rattle_library(name = n) for n in ["json"]]`,
 		`rattle_library(name = "json"`,
-		`rattle_library(name = "hex")` + "\n" + `rattle_library(name = "hex")`,
 		`rattle_library(name = "` + strings.Repeat("n", 257) + `")`,
 	} {
 		set := defs.Read(map[string][]byte{buildFile: []byte(build)})
@@ -278,5 +278,70 @@ func TestReadNameLimitCountsCharacters(t *testing.T) {
 		if len(set.Skipped) != skipped {
 			t.Errorf("%d: got %q", count, set.Skipped)
 		}
+	}
+}
+
+func TestLibrariesLeavesOutNamesDeclaredTwice(t *testing.T) {
+	t.Parallel()
+
+	set := defs.Read(map[string][]byte{
+		buildFile: []byte(`
+rattle_library(name = "hex")
+rattle_library(name = "twice")
+rattle_library(name = "twice")
+rattle_binary(name = "run")
+rattle_binary(name = "run")
+rattle_binary(name = "hex")`),
+		"left/BUILD":  []byte(`rattle_library(name = "wrong")`),
+		"right/BUILD": []byte(`rattle_library(name = "wrong")`),
+		"bin/BUILD":   []byte(`rattle_binary(name = "tool")`),
+	})
+
+	if got, sure := set.Libraries(); !sure || !slices.Equal(got, []string{"hex"}) {
+		t.Errorf("got %q, sure %t", got, sure)
+	}
+}
+
+func TestDefStatementKeepsATypeThatStartsALineWithItsName(t *testing.T) {
+	t.Parallel()
+
+	const signature = "pub size : (size : ℕ) →\n  size ≡ size"
+
+	for _, equation := range []string{"size n = {==}", "size = λ n → {==}"} {
+		read := pkg(ownFile, signature+"\n"+equation+"\n").Defs()
+		if len(read) != 1 || read[0].Statement != signature {
+			t.Errorf("%s: got %+v", equation, read)
+		}
+	}
+}
+
+func TestReadStopsWhereTheDefinitionsShowTooMuch(t *testing.T) {
+	t.Parallel()
+
+	var source strings.Builder
+
+	depth := 8
+
+	for at := range depth {
+		indent := strings.Repeat("  ", at)
+		fmt.Fprintf(&source, "%spub mod %s where\n", indent, strings.Repeat("𝕏", 250))
+	}
+
+	indent := strings.Repeat("  ", depth)
+
+	for at := range 3000 {
+		fmt.Fprintf(&source, "%spub a%d : ℕ\n%sa%d = 0\n", indent, at, indent, at)
+	}
+
+	set := pkg(ownFile, source.String(), "specs/B.antt", "pub b : ℕ\nb = 0\n")
+	shown := 0
+
+	read := set.Defs()
+	for at := range read {
+		shown += len(read[at].Name) + len(read[at].Statement)
+	}
+
+	if shown == 0 || shown > 16<<20 || len(set.Skipped) != 2 {
+		t.Errorf("got %d definitions, %d bytes, %q", len(read), shown, set.Skipped)
 	}
 }
