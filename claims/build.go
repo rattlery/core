@@ -285,11 +285,17 @@ func joinLists(left, right value) value {
 		out.str = mixed
 	}
 
+	if left.str == starred || right.str == starred {
+		out.str = starred
+	}
+
 	return out
 }
 
 const (
 	mixed = "mixed"
+	// A starred list holds a "*" that no glob reads.
+	starred = "starred"
 	// Numbers above this are no setting of a build, and below it no operation overflows.
 	maxNumber = 1 << 31
 	wordBits  = 32
@@ -377,6 +383,9 @@ func (e *expression) list() value {
 		}
 
 		out.list = append(out.list, item.str)
+		if strings.Contains(item.str, "*") {
+			out.str = starred
+		}
 	}
 
 	return out

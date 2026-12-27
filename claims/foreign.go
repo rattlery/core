@@ -291,7 +291,43 @@ func linksForeign(dir, text string) (bool, error) {
 		)
 	}
 
+	if slices.ContainsFunc(build.calls, build.unreadSources) {
+		return false, fmt.Errorf("%w: a dependency has sources that cannot be read", ErrBad)
+	}
+
 	return false, nil
+}
+
+// unreadSources tells a call that may build what its srcs do not show. No dependent builds a test.
+func (p *parsed) unreadSources(one call) bool {
+	return one.rule != testRule && (one.flaw != "" || p.mayNameTargets(one.args[attrSources]))
+}
+
+// mayNameTargets tells srcs that Bazel may resolve to a target instead of a source file.
+func (p *parsed) mayNameTargets(got value) bool {
+	switch got.str {
+	case globbed:
+		return false
+	case starred:
+		return true
+	default:
+		return slices.ContainsFunc(got.list, p.mayNameTarget)
+	}
+}
+
+func (p *parsed) mayNameTarget(src string) bool {
+	if strings.ContainsAny(src, ":@") || strings.HasPrefix(src, "/") {
+		return true
+	}
+
+	ext := path.Ext(src)
+	if ext == ".rt" || ext == ".rs" || strings.Contains(src, "*") {
+		return false
+	}
+
+	info, err := os.Stat(filepath.Join(p.dir, filepath.FromSlash(src)))
+
+	return err != nil || !info.Mode().IsRegular()
 }
 
 // look reads the Rattle and Rust files of the folder dir that the patterns of srcs name. unchecked

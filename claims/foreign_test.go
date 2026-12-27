@@ -126,7 +126,7 @@ func TestForeignCodeOfDependencies(t *testing.T) {
 	}
 	linked := func(attr string) string {
 		return files(t, map[string]string{
-			rootBuild:            rulesLoad + "rattle_library(name = \"c\", " + attr + " = [\"//x\"])\n",
+			rootBuild:            rulesLoad + "rattle_library(name = \"c\", " + attr + ")\n",
 			libFile:              source,
 			archive.ManifestName: manifestOf(t),
 		})
@@ -141,8 +141,9 @@ func TestForeignCodeOfDependencies(t *testing.T) {
 	}{
 		"no sources":  {nil, rests, []string{bobName + " 1.0.0"}},
 		"clean":       {map[string]string{bobName: dep("", manifestOf(t))}, rests, nil},
-		"links C":     {map[string]string{bobName: linked("cc_deps")}, noted, nil},
-		"links Rust":  {map[string]string{bobName: linked("rust_deps")}, noted, nil},
+		"links C":     {map[string]string{bobName: linked(`cc_deps = ["//x"]`)}, noted, nil},
+		"links Rust":  {map[string]string{bobName: linked(`rust_deps = ["//x"]`)}, noted, nil},
+		"selects C":   {map[string]string{bobName: linked(`cc_deps = select({})`)}, noted, nil},
 		"foreign":     {map[string]string{bobName: dep(imports, manifestOf(t))}, noted, nil},
 		"one missing": {map[string]string{bobName: dep("", manifestOf(t, depBelow))}, rests, []string{depBelow + " 1.0.0"}},
 		"further down": {map[string]string{
@@ -243,6 +244,68 @@ func TestForeignCodeReadsAsTheCompilerDoes(t *testing.T) {
 
 		if safe := memorySafety(t, &got); safe.Scope != row.want {
 			t.Errorf("%s: %q", name, safe.Scope)
+		}
+	}
+}
+
+func TestForeignCodeBehindUnreadSrcs(t *testing.T) {
+	t.Parallel()
+
+	own := oneLibrary(source, ", deps = [\""+bobLib+"\"]")
+	own[archive.ManifestName] = manifestOf(t, bobName)
+	rests := "rests on " + bobName + " 1.0.0"
+
+	for name, row := range map[string]struct {
+		attrs  string
+		unread bool
+	}{
+		"filegroup":        {`srcs = [":s"]`, true},
+		"bare target":      {`srcs = ["s"]`, true},
+		"select":           {`srcs = select({"//conditions:default": ["ffi/lib.rt"]})`, true},
+		"file label":       {`srcs = ["//ffi:lib.rt"]`, true},
+		"repository label": {`srcs = ["@x//:lib.rt"]`, true},
+		"generated":        {`srcs = ["src/lib.rt", ":g"]`, true},
+		"unreadable call":  {`deps = select({})`, true},
+		"star name":        {`srcs = ["src/lib.rt", "all*"]`, true},
+		"star beside glob": {`srcs = glob(["src/**"]) + ["all*"]`, true},
+		"glob beside star": {`srcs = ["all*"] + glob(["src/**"])`, true},
+		"missing file":     {`srcs = ["gone.txt"]`, true},
+		"data file":        {`srcs = ["src/lib.rt", "src/usage.txt"]`, false},
+		"file in a glob":   {`srcs = glob(["*.rs", "gone.toml"])`, false},
+		"glob and list":    {`srcs = glob(["src/**"]) + ["src/usage.txt"]`, false},
+		"plain files":      {`srcs = ["src/lib.rt"]`, false},
+		"glob":             {`srcs = glob(["src/**"])`, false},
+	} {
+		dep := files(t, map[string]string{
+			rootBuild: rulesLoad + "filegroup(name = \"s\", srcs = [\"ffi/lib.rt\"])\n" +
+				"rattle_test(name = \"t\", deps = select({}))\n" +
+				"rattle_library(name = \"c\", " + row.attrs + ")\n",
+			libFile:              source,
+			"src/usage.txt":      "",
+			"ffi/lib.rt":         imports,
+			archive.ManifestName: manifestOf(t),
+		})
+
+		got, err := claims.Package(
+			files(t, own),
+			claims.Options{
+				Sources:     map[string]string{bobName: dep},
+				StatedNames: false,
+				RepoRules:   false,
+			},
+		)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		var want []string
+		if row.unread {
+			want = []string{bobName + " 1.0.0"}
+		}
+
+		safe := memorySafety(t, &got)
+		if safe.Scope != rests || !slices.Equal(got.Unchecked, want) {
+			t.Errorf("%s: scope %q, unchecked %q", name, safe.Scope, got.Unchecked)
 		}
 	}
 }
