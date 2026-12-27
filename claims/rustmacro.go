@@ -14,7 +14,9 @@ var (
 	replaces = regexp.MustCompile(`\bpanics_only_if\b|` + specClause)
 	writes   = regexp.MustCompile(`\bmod\b`)
 	requires = regexp.MustCompile(`\b(?:requires\s*\*?\s*\w*|ghost\s+\w+\s*:)\s*\{`)
-	changed  = regexp.MustCompile(`(?s)\bcfg_attr\b.*\bpartial\b`)
+	changed  = regexp.MustCompile(
+		`(?s)\bcfg_attr\b.*(?:\b(?:partial|total_if|panics_only_if)\b|` + specClause + `)`,
+	)
 	derives  = regexp.MustCompile(`\bderive\s*\(([^()]*)\)`)
 	derived  = regexp.MustCompile(`(?:(\w+)\s*::\s*)?(?:\w+\s*::\s*)*(\w+)\s*(?:,|$)`)
 	called   = regexp.MustCompile(`(?:(\w+)\s*::\s*)?(?:\w+\s*::\s*)*(\w+)\s*!\s*[(\[{]`)
