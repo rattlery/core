@@ -279,7 +279,7 @@ A warning shows a text of the package between double quotes, as it is written. A
 
 A library's proofs take the contracts of the libraries below it as given. When one of those, directly or through others, has a non-empty `unproved`, every property of the library above has the `scope` `assumes the unproved modules of <library>, <library>`, in the order of the names, after a `scope` it already has and a semicolon and a space, cut to 200 bytes. The package then lists those modules in `unproved_modules` and the memory safety of their library as `assumed`, so `AllProved` is false for it.
 
-A label in `deps` or `test_deps` that names an `alias` of the archive stands for the library that its `actual` leads to. An `actual` that is not a plain string is not followed.
+A label in `deps` or `test_deps` that names an `alias` of the archive stands for the library that its `actual` leads to. Up to 8 aliases are followed one after another. An alias is not followed when its `actual` is not a plain string, or when it sets anything besides `name`, `actual`, `visibility`, `testonly`, `tags` and `deprecation`. A proved library also follows no alias to a library that sets `proved = False`, or that depends on one, so it is left unclaimed and the rest of the package is not refused.
 
 #### Dependencies on other packages
 

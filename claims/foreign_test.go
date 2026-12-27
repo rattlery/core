@@ -39,7 +39,7 @@ func TestForeignCodeScopesMemorySafety(t *testing.T) {
 		rootBuild:       rulesLoad + "rattle_library(name = \"a\", deps = [\"//b\"])\n",
 		libFile:         source,
 		"b/BUILD.bazel": rulesLoad + "rattle_library(name = \"b\")\n",
-		"b/src/lib.rt":  "mod sys;\n",
+		bSource:         "mod sys;\n",
 		"b/src/sys.rt":  imports,
 	}
 
@@ -301,5 +301,30 @@ func TestForeignCodeInSourcesThatSrcsNames(t *testing.T) {
 
 	if safe := memorySafety(t, &got); safe.Scope != claims.ForeignScope {
 		t.Errorf("scope %q, unchecked %q, warnings %q", safe.Scope, got.Unchecked, got.Warnings)
+	}
+}
+
+func TestForeignCodeThroughAnAlias(t *testing.T) {
+	t.Parallel()
+
+	got, err := claims.Package(files(t, map[string]string{
+		rootBuild: rulesLoad + "rattle_library(name = \"a\", deps = [\"//b:other\"])\n",
+		libFile:   source,
+		"b/BUILD.bazel": rulesLoad + "rattle_library(name = \"b\")\n" +
+			"alias(name = \"other\", actual = \":b\")\n",
+		bSource: imports,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Libraries) != 2 || len(got.Warnings) > 0 {
+		t.Fatalf("%+v, %q", got.Libraries, got.Warnings)
+	}
+
+	for _, plan := range got.Libraries {
+		if scope := plan.Properties[0].Scope; scope != claims.ForeignScope {
+			t.Errorf("%s: %q", plan.Library, scope)
+		}
 	}
 }

@@ -359,7 +359,12 @@ func globs(patterns []string) *regexp.Regexp {
 		all[idx] = strings.Join(parts, "")
 	}
 
-	return regexp.MustCompile("^(?:" + strings.Join(all, "|") + ")$")
+	out, err := regexp.Compile("^(?:" + strings.Join(all, "|") + ")$")
+	if err != nil {
+		return regexp.MustCompile("")
+	}
+
+	return out
 }
 
 func (f *foreignCache) readForeign(file string) (sourceRead, error) {

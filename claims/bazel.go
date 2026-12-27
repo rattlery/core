@@ -289,7 +289,7 @@ func harmless(dir string, lib *call) error {
 // untaken names an attribute of a library that could change what is proved, if it has one.
 func untaken(dir string, lib *call, laid layout) string {
 	unchanging := []string{
-		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrName, attrDeps, attrSeen, attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,

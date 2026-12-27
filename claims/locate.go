@@ -1,7 +1,6 @@
 package claims
 
 import (
-	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -45,6 +44,7 @@ const (
 	attrUsesCore = "uses_core"
 	attrLogic    = "logic"
 	attrTestOnly = "testonly"
+	attrSeen     = "visibility"
 	attrTags     = "tags"
 	attrEnv      = "crate_env"
 	attrForeign  = "cc_deps"
@@ -609,13 +609,16 @@ type node struct {
 	unproved bool
 }
 
+// maxAliases is how many aliases one label may lead through.
+const maxAliases = 8
+
 type closure struct {
 	folders     map[string]folder
 	nodes       map[label]node
 	claims      map[label]bool
 	seen        map[label]bool
 	seenForeign foreignCache
-	actuals     map[label]label
+	doubted     map[label]bool
 	outside     map[string]string
 	stated      map[string]bool
 	laid        layout
@@ -635,10 +638,10 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		claims:      claimed,
 		seen:        map[label]bool{},
 		seenForeign: newForeignCache(),
+		doubted:     map[label]bool{},
 		outside:     outside,
 		stated:      stated,
 		standard:    false,
-		actuals:     map[label]label{},
 		loose:       false,
 		laid:        globOrList,
 	}
@@ -782,7 +785,7 @@ func (c *closure) deps(lib *call, from string) error {
 			return refuse("it depends on %s, which is outside the archive", quoted(dep, quotedPath))
 		}
 
-		next = c.actual(next)
+		next = c.provenDep(next)
 		if c.seen[next] || c.claims[next] {
 			continue
 		}
@@ -798,37 +801,77 @@ func (c *closure) deps(lib *call, from string) error {
 	return nil
 }
 
+// provenDep is actual, except that a proved claim follows no alias to what rests on an unproved
+// library, so that it is left out alone and the other libraries are still claimed.
+func (c *closure) provenDep(want label) label {
+	end := c.actual(want)
+	if end == want || c.loose {
+		return end
+	}
+
+	rests, known := c.doubted[end]
+	if !known {
+		rests = c.restsOnUnproved(end)
+		c.doubted[end] = rests
+	}
+
+	if rests {
+		return want
+	}
+
+	return end
+}
+
+func (c *closure) restsOnUnproved(start label) bool {
+	seen := map[label]bool{start: true}
+
+	for todo := []label{start}; len(todo) > 0; {
+		last := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+
+		lib, err := c.library(last)
+		if err != nil {
+			continue
+		}
+
+		if unprovedLibrary(&lib) {
+			return true
+		}
+
+		for _, dep := range slices.Concat(lib.list(attrDeps), lib.list(attrTestDeps)) {
+			next, ok := parseLabel(dep, last.pkg)
+			if !ok {
+				continue
+			}
+
+			next = c.actual(next)
+			if !seen[next] {
+				seen[next] = true
+				todo = append(todo, next)
+			}
+		}
+	}
+
+	return false
+}
+
 // actual follows the aliases of the archive to the library that a label stands for. A label it
 // cannot follow comes back as it is, and is then refused.
 func (c *closure) actual(want label) label {
-	var walked []label
-
-	end := label{pkg: "", name: ""}
-
-	for step, more := want, true; more; {
-		if done, known := c.actuals[step]; known {
-			end = done
-
-			break
-		}
-
-		c.actuals[step] = end
-		walked = append(walked, step)
-
+	for step, followed := want, 0; followed <= maxAliases; followed++ {
 		if c.isLibrary(step) {
-			end = step
+			return step
+		}
 
+		next, ok := c.aliasOf(step)
+		if !ok {
 			break
 		}
 
-		step, more = c.aliasOf(step)
+		step = next
 	}
 
-	for _, one := range walked {
-		c.actuals[one] = end
-	}
-
-	return cmp.Or(end, want)
+	return want
 }
 
 func (c *closure) isLibrary(want label) bool {
@@ -995,7 +1038,7 @@ func (c *closure) library(want label) (call, error) {
 func (c *closure) strict(dir string, lib *call, name string) error {
 	// The standard libraries keep the shorter list: their rules let a library do more.
 	allowed := []string{
-		attrName, attrDeps, "visibility", attrTestDeps, "crate_edition", "const_eval",
+		attrName, attrDeps, attrSeen, attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 	}

@@ -225,10 +225,10 @@ func TestPackageLeavesOnlyTheUnreadableLibraryUnclaimed(t *testing.T) {
 		"sets srcs":             rulesLoad + `rattle_library(name = "b", srcs = ["//x:y.rt"])`,
 	} {
 		bundle, err := claims.Package(files(t, map[string]string{
-			aBuild:         rulesLoad + `rattle_library(name = "a")`,
-			aSource:        source,
-			bBuild:         text,
-			"b/src/lib.rt": source,
+			aBuild:  rulesLoad + `rattle_library(name = "a")`,
+			aSource: source,
+			bBuild:  text,
+			bSource: source,
 		}))
 		if err != nil || len(bundle.Libraries) != 1 || bundle.Libraries[0].Library != "a" {
 			t.Errorf("%s: %+v, %v", why, bundle.Libraries, err)
