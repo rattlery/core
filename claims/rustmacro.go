@@ -2,6 +2,7 @@ package claims
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -296,8 +297,6 @@ func foreignNames(text string) []string {
 	}
 
 	for _, loc := range uses {
-		names = append(names, renamedMacros(text[loc[0]:loc[1]])...)
-
 		root := text[loc[2]:loc[3]]
 		if !strings.Contains(ownRoots, " "+root+" ") &&
 			!beside[strconv.Itoa(around[loc[0]])+" "+root] {
@@ -311,19 +310,47 @@ func foreignNames(text string) []string {
 	return names
 }
 
-// renamedMacros gives the names under which a use hides include, or a macro that may write anything,
-// behind a name that writes nothing.
-func renamedMacros(use string) []string {
-	var names []string
+// rename is one name that a use gives another.
+type rename struct{ from, name string }
 
-	for _, found := range renamed.FindAllStringSubmatch(use, -1) {
-		from, name := found[1], found[2]
-		if from == wordInclude || isPlain(name) && !isPlain(from) && strings.ToLower(name) == name {
-			names = append(names, name)
+func renamesIn(text string) []rename {
+	var out []rename
+
+	for _, use := range imported.FindAllString(text, -1) {
+		for _, found := range renamed.FindAllStringSubmatch(use, -1) {
+			out = append(out, rename{from: found[1], name: found[2]})
 		}
 	}
 
-	return names
+	return out
+}
+
+// follow adds to the foreign names every name under which a use hides include, a foreign name, or a
+// macro that may write anything behind a name that writes nothing, and every further name of those.
+func follow(foreign map[string]bool, renames []rename) {
+	further := map[string][]string{}
+	todo := slices.AppendSeq([]string{wordInclude}, maps.Keys(foreign))
+
+	for _, one := range renames {
+		further[one.from] = append(further[one.from], one.name)
+
+		if isPlain(one.name) && !isPlain(one.from) && strings.ToLower(one.name) == one.name {
+			foreign[one.name] = true
+			todo = append(todo, one.name)
+		}
+	}
+
+	for len(todo) > 0 {
+		from := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+
+		for _, name := range further[from] {
+			if !foreign[name] {
+				foreign[name] = true
+				todo = append(todo, name)
+			}
+		}
+	}
 }
 
 // blocks gives for the start of each match where the braces around it open.
@@ -365,7 +392,11 @@ func namesOfMacros(sources map[string]*source) macroNames {
 		defined: map[string]bool{}, foreign: map[string]bool{}, modules: map[string]bool{},
 	}
 
+	var renames []rename
+
 	for _, one := range sources {
+		renames = append(renames, one.renames...)
+
 		for _, name := range one.defines {
 			found.defined[name] = true
 		}
@@ -378,6 +409,8 @@ func namesOfMacros(sources map[string]*source) macroNames {
 			found.modules[decl[1]] = true
 		}
 	}
+
+	follow(found.foreign, renames)
 
 	return found
 }

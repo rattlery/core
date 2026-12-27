@@ -51,6 +51,7 @@ type source struct {
 	defines   []string
 	// imports are what a file brings in from other crates, also under a cfg.
 	imports []string
+	renames []rename
 	line    int
 	spared  spared
 }
@@ -65,7 +66,7 @@ func readSource(raw string, features []string) *source {
 		blankFeatureAttributes(text)
 	}
 
-	imports := foreignNames(string(text))
+	imports, renames := foreignNames(string(text)), renamesIn(string(text))
 
 	blankItems(text, cfgTest, read.braces)
 	blankModules(text, onlyTest)
@@ -74,7 +75,7 @@ func readSource(raw string, features []string) *source {
 		text: "", functions: nil, marks: nil, why: read.why, line: read.line,
 		calls: words(read.calls, kept), inner: words(read.inner, kept), defines: nil,
 		split:  words(read.split, kept),
-		spared: read.spared(kept), imports: imports,
+		spared: read.spared(kept), imports: imports, renames: renames,
 	}
 	modules := len(modDecl.FindAllIndex(text, -1))
 

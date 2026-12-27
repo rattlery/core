@@ -85,35 +85,36 @@ func TestPackageSkipsThePreambleOfARustFile(t *testing.T) {
 	}
 }
 
+func markedCrate(items string) string {
+	return "#![total]\nmacro_rules! h { () => {} }\n" + items + "\npub fn host() {}\n"
+}
+
 func TestPackageKnowsWhoOwnsAMacroName(t *testing.T) {
 	t.Parallel()
 
-	crate := func(items string) string {
-		return "#![total]\nmacro_rules! h { () => {} }\n" + items + "\npub fn host() {}\n"
-	}
 	handOn := "macro_rules! go { ($n:ident $b:tt) => { $n $b (); } }\n"
 
 	for name, source := range map[string]string{
-		"a raw keyword":           crate("dep::r#try!();"),
-		"a raw keyword in a body": crate("pub fn q() { dep::r#match!(); }"),
-		"an alias in a body":      crate("use dep as m;\npub fn q() { crate::m::w!(); }"),
-		"an alias through self":   crate("use dep as m;\npub fn q() { self::m::h!(); }"),
-		"an alias of an alias": crate(
+		"a raw keyword":           markedCrate("dep::r#try!();"),
+		"a raw keyword in a body": markedCrate("pub fn q() { dep::r#match!(); }"),
+		"an alias in a body":      markedCrate("use dep as m;\npub fn q() { crate::m::w!(); }"),
+		"an alias through self":   markedCrate("use dep as m;\npub fn q() { self::m::h!(); }"),
+		"an alias of an alias": markedCrate(
 			"use dep as m;\nuse crate::m as k;\npub fn q() { crate::k::w!(); }",
 		),
-		"an alias in a module": crate(
+		"an alias in a module": markedCrate(
 			"mod a { pub use dep as m; }\npub fn q() { crate::a::m::w!(); }",
 		),
-		"include renamed": crate("use core::include as assert;\nassert!(\"extra.rs\");"),
-		"include renamed in a group": crate(
+		"include renamed": markedCrate("use core::include as assert;\nassert!(\"extra.rs\");"),
+		"include renamed in a group": markedCrate(
 			"use core::{include as vec};\npub fn q() { vec!(\"x\"); }",
 		),
-		"include as a new name":     crate("use core::include as w;\npub fn q() { w!(\"x\"); }"),
-		"a glob beyond the prelude": crate("use dep::*;\npub fn q() { pin!(); }"),
-		"a bang passed by a macro": crate(
+		"include as a new name":     markedCrate("use core::include as w;\npub fn q() { w!(\"x\"); }"),
+		"a glob beyond the prelude": markedCrate("use dep::*;\npub fn q() { pin!(); }"),
+		"a bang passed by a macro": markedCrate(
 			handOn + "macro_rules! on { () => { go!(h !); } }\non!();",
 		),
-		"a bang passed in a plain call": crate(handOn + "pub fn q() { assert!(go!(h !)); }"),
+		"a bang passed in a plain call": markedCrate(handOn + "pub fn q() { assert!(go!(h !)); }"),
 	} {
 		if got := crateScope(t, "", source); got != unreadCode {
 			t.Errorf("%s: got %q", name, got)
@@ -121,28 +122,52 @@ func TestPackageKnowsWhoOwnsAMacroName(t *testing.T) {
 	}
 
 	for name, source := range map[string]string{
-		"an own raw keyword":            crate("macro_rules! r#try { () => {} }\nr#try!();"),
-		"a negation in a head":          crate("pub fn q(x: bool) { if !(x) {} }"),
-		"an own module in a body":       crate("mod m {}\npub fn q() { crate::m::h!(); }"),
-		"an own module beside an alias": crate("use dep as n;\nmod m {}\ncrate::m::h!();"),
-		"a standard rename": crate(
+		"an own raw keyword":            markedCrate("macro_rules! r#try { () => {} }\nr#try!();"),
+		"a negation in a head":          markedCrate("pub fn q(x: bool) { if !(x) {} }"),
+		"an own module in a body":       markedCrate("mod m {}\npub fn q() { crate::m::h!(); }"),
+		"an own module beside an alias": markedCrate("use dep as n;\nmod m {}\ncrate::m::h!();"),
+		"a standard rename": markedCrate(
 			"use std::assert as check;\npub fn q() { check!(true); }",
 		),
-		"a trait as nothing": crate("use core::fmt::Write as _;"),
-		"a plain for a plain": crate(
+		"a trait as nothing": markedCrate("use core::fmt::Write as _;"),
+		"a plain for a plain": markedCrate(
 			"use std::assert_eq as assert;\npub fn q() { assert!(1, 1); }",
 		),
-		"a glob and the prelude": crate(
+		"a glob and the prelude": markedCrate(
 			"use dep::*;\nthread_local!();\npub fn q() { vec!(); }",
 		),
-		"a glob of core":         crate("use core::ptr::*;\npub fn q() { addr_of!(1); }"),
-		"fragments with no bang": crate(handOn + "go!(a b);"),
-		"a tt muncher": crate("macro_rules! go { (@s $n:tt $($r:tt)*) => " +
+		"a glob of core":         markedCrate("use core::ptr::*;\npub fn q() { addr_of!(1); }"),
+		"fragments with no bang": markedCrate(handOn + "go!(a b);"),
+		"a tt muncher": markedCrate("macro_rules! go { (@s $n:tt $($r:tt)*) => " +
 			"{ go!(@t $n $($r)*) }; (@t $($r:tt)*) => {}; }\ngo!(@s a b);"),
-		"a bang in a plain call": crate(handOn + "pub fn q(x: bool) { assert!(!x); }"),
+		"a bang in a plain call": markedCrate(handOn + "pub fn q(x: bool) { assert!(!x); }"),
 	} {
 		if got := crateScope(t, "", source); got != "" {
 			t.Errorf("%s: got %q", name, got)
 		}
+	}
+}
+
+func TestPackageFollowsARenameOfARenamedMacro(t *testing.T) {
+	t.Parallel()
+
+	for name, source := range map[string]string{
+		"an include": markedCrate(
+			"use core::include as assert;\nuse crate::assert as w;\npub fn q() { w!(\"x\"); }",
+		),
+		"a chain in modules": markedCrate("mod a { pub use core::include as b; }\n" +
+			"mod c { pub use crate::a::b as d; }\nuse crate::c::d as e;\npub fn q() { e!(\"x\"); }"),
+		"a foreign name": markedCrate("use dep::w as x;\nuse crate::x as y;\npub fn q() { y!(); }"),
+	} {
+		if got := crateScope(t, "", source); got != unreadCode {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+
+	standard := markedCrate(
+		"use std::assert as check;\nuse crate::check as sure;\npub fn q() { sure!(true); }",
+	)
+	if got := crateScope(t, "", standard); got != "" {
+		t.Errorf("a standard rename twice: got %q", got)
 	}
 }
