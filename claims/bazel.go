@@ -34,6 +34,8 @@ type target struct {
 	open   []string
 	axioms []string
 	proved bool
+	// foreign gives memory safety the scope ForeignScope.
+	foreign bool
 }
 
 func IsBazel(dir string) bool {
@@ -57,6 +59,8 @@ type Plan struct {
 	own       plainNames
 	uncovered string
 	pkg       target
+	// Unchecked names the dependencies that were not looked into for ForeignScope.
+	Unchecked []string
 }
 
 func Bazel(dir string) (Plan, error) {
@@ -75,6 +79,11 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
+	pkg.foreign, err = holdsForeign(dir, filepath.Join(dir, "src"))
+	if err != nil {
+		return Plan{}, fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
 	props, own := properties(dir, &pkg)
 
 	return Plan{
@@ -88,6 +97,7 @@ func Bazel(dir string) (Plan, error) {
 		pkg:        pkg,
 		own:        own,
 		uncovered:  "",
+		Unchecked:  nil,
 	}, nil
 }
 
@@ -146,6 +156,9 @@ func isMemorySafe(prop *Property) bool {
 
 func properties(dir string, pkg *target) ([]Property, plainNames) {
 	found := unqualified(dir, pkg)
+	if pkg.foreign && pkg.proved {
+		noteForeign(&found.props[0])
+	}
 
 	return qualify(found.props, found.modules, found.again)
 }
@@ -232,6 +245,7 @@ func parseTarget(dir, text string) (target, error) {
 		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
 		open:     lib.list(attrUnproved),
 		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
+		foreign:  false,
 	}
 
 	if pkg.library == "" {

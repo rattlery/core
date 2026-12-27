@@ -12,6 +12,7 @@ func TestStandardBuild(t *testing.T) {
 	t.Parallel()
 
 	got := recheck.StandardTargets(&claims.Plan{
+		Unchecked:  nil,
 		Library:    "std",
 		Package:    "library/std",
 		Tests:      nil,

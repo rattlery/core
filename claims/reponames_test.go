@@ -11,7 +11,7 @@ import (
 	"github.com/rattlery/core/recheck"
 )
 
-func taken() claims.Options { return claims.Options{StatedNames: true, RepoRules: false} }
+func taken() claims.Options { return claims.Options{StatedNames: true, RepoRules: false, Sources: nil} }
 
 const (
 	coil    = "github.com/chalfel/coil"
@@ -128,7 +128,7 @@ func TestStatedNamesAreIgnoredUnlessAskedFor(t *testing.T) {
 	t.Parallel()
 
 	dir := stating(t, `"@coil//x:y"`, coil)
-	for _, opts := range [][]claims.Options{nil, {{StatedNames: false, RepoRules: false}}} {
+	for _, opts := range [][]claims.Options{nil, {{StatedNames: false, RepoRules: false, Sources: nil}}} {
 		_, err := claims.Package(dir, opts...)
 		if !errors.Is(err, claims.ErrRefused) {
 			t.Error(opts, err)

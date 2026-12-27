@@ -91,7 +91,7 @@ func TestARepositoryRuleKeepsTheNameThatWorked(t *testing.T) {
 	}
 }
 
-func ruled() claims.Options { return claims.Options{StatedNames: true, RepoRules: true} }
+func ruled() claims.Options { return claims.Options{StatedNames: true, RepoRules: true, Sources: nil} }
 
 func TestADependencyNamedByARepositoryRuleIsRestedOn(t *testing.T) {
 	t.Parallel()

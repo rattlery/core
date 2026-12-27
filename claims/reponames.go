@@ -35,12 +35,24 @@ var (
 
 // Options chooses how a package is read.
 type Options struct {
+	// Sources gives the unpacked folder of a dependency by its manifest name, where it is looked
+	// into for ForeignScope.
+	Sources map[string]string
 	// StatedNames takes the repository names that Repository names in spec/recheck.md gives.
 	// Without it they are ignored, which keeps the judgement of an entry logged before them.
 	StatedNames bool
 	// RepoRules also takes the names of repositories that use_repo_rule declares. The caller
 	// sets it from the entry that first has it, so that earlier entries read as before.
 	RepoRules bool
+}
+
+func dependencySources(opts []Options) map[string]string {
+	out := map[string]string{}
+	for _, one := range opts {
+		maps.Copy(out, one.Sources)
+	}
+
+	return out
 }
 
 func statedNames(opts []Options) bool {

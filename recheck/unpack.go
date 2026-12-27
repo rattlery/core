@@ -111,7 +111,7 @@ func authoredModule(dir string, entries []os.DirEntry) []byte {
 
 		text, err := os.ReadFile(path) //nolint:gosec // the unpacked package
 
-		every := claims.Options{StatedNames: true, RepoRules: true}
+		every := claims.Options{StatedNames: true, RepoRules: true, Sources: nil}
 		if err == nil && len(claims.ReadModuleFile(string(text), every).Deps) > 0 {
 			return text
 		}

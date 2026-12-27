@@ -83,6 +83,7 @@ func SourceProperties(dir, crate string, assumed, unproved []string) []Property 
 		open:     unproved,
 		axioms:   assumed,
 		proved:   true,
+		foreign:  false,
 	})
 
 	props, _ := qualify(found.props, found.modules, found.again)

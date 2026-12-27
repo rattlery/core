@@ -105,7 +105,9 @@ func Locate(root, library string, opts ...Options) (Plan, error) {
 		return Plan{}, err
 	}
 
-	plan, err := newClosure(root, map[label]bool{want: true}, opts...).plan(want)
+	walk := newClosure(root, map[label]bool{want: true}, opts...)
+
+	plan, err := walk.plan(want)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -113,6 +115,13 @@ func Locate(root, library string, opts ...Options) (Plan, error) {
 	if !plan.pkg.proved {
 		return Plan{}, refuse("%s sets proved = False, so building it proves nothing", library)
 	}
+
+	got, err := walk.foreign(want, dependencySources(opts))
+	if err != nil {
+		return Plan{}, err
+	}
+
+	plan.pkg.foreign, plan.Unchecked = got.found, got.unchecked
 
 	plan.Properties, plan.own = properties(plan.dir, &plan.pkg)
 	plan.uncovered = uncovered(found.beside(library))
@@ -603,6 +612,7 @@ type closure struct {
 	nodes    map[label]node
 	claims   map[label]bool
 	seen     map[label]bool
+	imports  map[string]bool
 	actuals  map[label]label
 	outside  map[string]string
 	stated   map[string]bool
@@ -622,6 +632,7 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		nodes:    map[label]node{},
 		claims:   claimed,
 		seen:     map[label]bool{},
+		imports:  map[string]bool{},
 		outside:  outside,
 		stated:   stated,
 		standard: false,
@@ -650,6 +661,7 @@ func (c *closure) plan(want label) (Plan, error) {
 		pkg:        pkg,
 		own:        nil,
 		uncovered:  "",
+		Unchecked:  nil,
 	}, nil
 }
 
@@ -670,6 +682,7 @@ func (c *closure) claimed(want label) (target, error) {
 		unproved: slices.Concat([]string{}, lib.list(attrUnproved), lib.list(attrOpenTests)),
 		open:     lib.list(attrUnproved),
 		axioms:   []string{},
+		foreign:  false,
 	}
 
 	if tooLong(pkg.unproved) {

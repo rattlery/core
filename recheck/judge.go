@@ -188,7 +188,7 @@ func proves(stat *Status, prop *claims.Property) bool { return stat.proved() && 
 
 // shows holds when every text that the claim gives is the declaration's.
 func shows(stat *Status, prop *claims.Property) bool {
-	return same(prop.Says, stat.Says) && same(prop.Scope, stat.Scope) &&
+	return same(prop.Says, stat.Says) && (prop.Scope == "" || scoped(prop.Scope, stat.Scope)) &&
 		same(prop.Covers, stat.Covers) && same(prop.Statement, stat.Statement)
 }
 
@@ -253,13 +253,18 @@ func fitting(covered []*Status, prop *claims.Property, named func(*Status) bool)
 	var fit []*Status
 
 	for _, stat := range covered {
-		if named(stat) && stat.Scope == prop.Scope &&
+		if named(stat) && scoped(prop.Scope, stat.Scope) &&
 			same(prop.Says, stat.Says) && same(prop.Statement, stat.Statement) {
 			fit = append(fit, stat)
 		}
 	}
 
 	return fit
+}
+
+// scoped holds for the declaration's scope, or for the one it had before claims.ForeignScope.
+func scoped(claimed, declared string) bool {
+	return claimed == declared || claimed == claims.WithoutForeign(declared)
 }
 
 // same holds when a claim gives no text to show, or the source's own.

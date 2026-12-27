@@ -63,7 +63,7 @@ func Standard(root string) (Bundle, error) {
 		wanted = append(wanted, want)
 	}
 
-	return bundle(walk, wanted)
+	return bundle(walk, wanted, nil)
 }
 
 // linked refuses a symbolic link, which could put another folder's files in a library's place.
