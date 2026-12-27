@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [claims packages, claims cost, claims rest, other packages]
+        shard: [claims packages, claims cost, claims rest, defs limits, defs rest, other packages]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,17 +114,20 @@ jobs:
           SHARD: ${{ matrix.shard }}
           TESTED: ${{ needs.changes.outputs.tested }}
         run: |
-          # "claims rest" skips exactly what the other two claims shards run, so a new test always runs.
-          package='^Test(Package|AnUnproved)'
-          cost='CostIsLinear|^Test(Foreign|Listing|Repeats)'
+          # Each "rest" shard skips exactly what its siblings run, so a new test always runs.
+          package='^Test(Package|AnUnproved|Foreign|Listing)'
+          cost='CostIsLinear|^TestRepeats'
+          limits='^TestLimitsPerPackage$'
           packages=./claims
           case $SHARD in
             'claims packages') select=(-run "$package") ;;
             'claims cost') select=(-run "$cost") ;;
             'claims rest') select=(-skip "$package|$cost") ;;
+            'defs limits') packages=./defs; select=(-run "$limits") ;;
+            'defs rest') packages=./defs; select=(-skip "$limits") ;;
             'other packages')
               all=$(go list ./...)
-              packages=$(grep -v '/claims$' <<< "$all")
+              packages=$(grep -Ev '/(claims|defs)$' <<< "$all")
               select=() ;;
             *) exit 1 ;;
           esac
