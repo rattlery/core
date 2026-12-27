@@ -624,6 +624,7 @@ type closure struct {
 	outside     map[string]string
 	stated      map[string]bool
 	laid        layout
+	processors  *processors
 	root        string
 	standard    bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
@@ -646,6 +647,7 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		standard:    false,
 		loose:       false,
 		laid:        globOrList,
+		processors:  newProcessors(root),
 	}
 }
 
@@ -742,7 +744,7 @@ func testsOf(lib *call, name string, tests []call) ([]string, error) {
 // harmlessOnTest tells a setting of a test that leaves alone what the library's proofs cover.
 func harmlessOnTest(test *call, key string) bool {
 	switch key {
-	case attrName, wordCrate, "size", "timeout":
+	case attrName, wordCrate, "size", "timeout", attrProcessor:
 		return true
 	case attrLarge, "flaky":
 		return test.args[key].kind == kindBool
@@ -1055,7 +1057,7 @@ func (c *closure) strict(dir string, lib *call, name string) error {
 			}
 		}
 	} else {
-		key = untaken(dir, lib, c.laid)
+		key = untaken(dir, lib, c.laid, c.processors)
 	}
 
 	if key != "" {

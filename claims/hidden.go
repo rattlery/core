@@ -292,6 +292,8 @@ func (p *parsed) spelt(words []lexeme, start int, vars map[string]value) spelt {
 		opaque:     false,
 		depth:      0,
 		spent:      &p.spent,
+		follow:     nil,
+		followed:   nil,
 	}
 	got := expr.read(0)
 	ended := expr.peek() == "," || expr.peek() == ")"

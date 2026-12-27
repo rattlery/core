@@ -273,7 +273,7 @@ func parseTarget(dir, text string) (target, error) {
 
 // harmless refuses an attribute that could change what the rules prove, and any unknown one.
 func harmless(dir string, lib *call) error {
-	if key := untaken(dir, lib, globOrList); key != "" {
+	if key := untaken(dir, lib, globOrList, newProcessors(dir)); key != "" {
 		return fmt.Errorf(
 			"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
 			ErrBad, key,
@@ -289,7 +289,7 @@ func harmless(dir string, lib *call) error {
 }
 
 // untaken names an attribute of a library that could change what is proved, if it has one.
-func untaken(dir string, lib *call, laid layout) string {
+func untaken(dir string, lib *call, laid layout, processor *processors) string {
 	unchanging := []string{
 		attrName, attrDeps, attrSeen, attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
@@ -304,7 +304,7 @@ func untaken(dir string, lib *call, laid layout) string {
 
 	for _, key := range slices.Sorted(maps.Keys(lib.args)) {
 		got := lib.args[key]
-		if key == attrRoot && libRoot(dir, got) {
+		if key == attrRoot && libRoot(dir, got) || key == attrProcessor && processor.taken(got) {
 			continue
 		}
 

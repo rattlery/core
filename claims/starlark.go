@@ -14,6 +14,9 @@ const (
 	kindInt
 	kindBool
 	kindList
+	// kindSelect and kindNamed are what only a processor attribute takes.
+	kindSelect
+	kindNamed
 )
 
 type value struct {

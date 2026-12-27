@@ -172,7 +172,7 @@ func stringEnd(text, mark string) stringBody {
 }
 
 const (
-	kindDict kind = iota + kindList + 1
+	kindDict kind = iota + kindNamed + 1
 	// kindOther is a value that is read and that no attribute takes.
 	kindOther
 )
@@ -182,9 +182,12 @@ type expression struct {
 	// spent counts what the whole file has joined and copied, which can grow without end.
 	spent *int
 	vars  map[string]value
-	words []lexeme
-	at    int
-	depth int
+	// follow maps a loaded name to its module, and followed counts its uses, in a Rattle rule.
+	follow   map[string]string
+	followed map[string]int
+	words    []lexeme
+	at       int
+	depth    int
 	// positional counts the arguments of a call that are given without a name.
 	positional int
 	failed     bool
@@ -518,8 +521,14 @@ type parsed struct {
 	aliases []alias
 	// loads maps a loaded word to its module.
 	loads map[string]string
-	uses  []use
-	line  int
+	// bound counts the loads of each name, and follow and followed are those of expression.
+	bound    map[string]int
+	follow   map[string]string
+	followed map[string]int
+	// matchers tells of each native config_setting whether only a --define can meet it.
+	matchers map[string]bool
+	uses     []use
+	line     int
 	// hidden is the line where a library may be declared under a name that cannot be read.
 	hidden int
 	spent  int
@@ -579,18 +588,22 @@ func loneReturn(text string) int {
 // parseBuild reads the BUILD file of the folder dir.
 func parseBuild(dir, text string) parsed {
 	out := parsed{
-		dir:     dir,
-		vars:    map[string]value{},
-		builtin: plainRules(),
-		why:     "",
-		calls:   nil,
-		names:   nil,
-		aliases: nil,
-		loads:   map[string]string{},
-		uses:    nil,
-		line:    0,
-		hidden:  0,
-		spent:   0,
+		dir:      dir,
+		vars:     map[string]value{},
+		builtin:  plainRules(),
+		why:      "",
+		calls:    nil,
+		names:    nil,
+		aliases:  nil,
+		loads:    map[string]string{},
+		uses:     nil,
+		bound:    map[string]int{},
+		follow:   map[string]string{},
+		followed: map[string]int{},
+		matchers: map[string]bool{},
+		line:     0,
+		hidden:   0,
+		spent:    0,
 	}
 
 	if line := loneReturn(text); line > 0 {
@@ -618,6 +631,8 @@ func parseBuild(dir, text string) parsed {
 		out.sight(words[start:end])
 		start = end
 	}
+
+	out.onlyAsProcessor(words)
 
 	if out.why != "" {
 		for idx := range out.calls {
@@ -675,6 +690,8 @@ func (p *parsed) assign(head lexeme, words []lexeme) {
 		opaque:     false,
 		depth:      0,
 		spent:      &p.spent,
+		follow:     nil,
+		followed:   nil,
 	}
 	got := expr.read(0)
 
@@ -698,7 +715,7 @@ func (p *parsed) unreadLoad(line int) {
 func (p *parsed) load(line int, words []lexeme) {
 	expr := &expression{
 		vars: nil, words: words, at: 0, positional: 0, failed: false, opaque: false, depth: 0,
-		spent: &p.spent,
+		spent: &p.spent, follow: nil, followed: nil,
 	}
 	if len(words) == 0 || !words[0].quoted {
 		p.unreadLoad(line)
@@ -753,6 +770,8 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 		)
 	}
 
+	p.followsLoad(module, alias, symbol)
+
 	p.loads[alias] = module.text
 	if symbol == libraryRule && !rattle {
 		p.loads[alias] = renamedRule
@@ -760,6 +779,17 @@ func (p *parsed) bind(line int, module lexeme, alias, symbol string) {
 
 	p.builtin[alias] = neighbour
 	delete(p.vars, alias)
+}
+
+// argument reads the value of one argument. Only a Rattle rule has a follow map.
+func (e *expression) argument(key string) value {
+	if key == attrProcessor && e.follow != nil {
+		if got, ok := e.processorValue(); ok {
+			return got
+		}
+	}
+
+	return e.read(0)
 }
 
 // arguments reads the arguments of a call.
@@ -778,7 +808,7 @@ func (e *expression) arguments() map[string]value {
 			e.positional++
 		}
 
-		args[key] = e.read(0)
+		args[key] = e.argument(key)
 
 		if !e.is(",") {
 			if !e.is(")") {
@@ -806,7 +836,13 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 		opaque:     false,
 		depth:      0,
 		spent:      &p.spent,
+		follow:     nil,
+		followed:   nil,
 	}
+	if rattleRule(head.text) {
+		expr.follow, expr.followed = p.follow, p.followed
+	}
+
 	args := expr.arguments()
 
 	if expr.failed || expr.at < len(words) {
@@ -818,6 +854,8 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 
 		return
 	}
+
+	p.match(head, args, expr.positional)
 
 	switch {
 	case head.text == packageRule:
@@ -831,6 +869,13 @@ func (p *parsed) call(head lexeme, words []lexeme) {
 			head.line, "it calls %s, which can declare targets and files that it does not show",
 			quoted(head.text, quotedWord),
 		)
+	}
+}
+
+// match keeps what a native config_setting is met by.
+func (p *parsed) match(head lexeme, args map[string]value, positional int) {
+	if head.text == matcherRule && p.builtin[matcherRule] && positional == 0 {
+		p.matchers[args[attrName].str] = onlyDefines(args)
 	}
 }
 
