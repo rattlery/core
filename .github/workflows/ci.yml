@@ -8,8 +8,59 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  gate:
-    name: gate
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read # read the gate result of the merged pull request
+      pull-requests: read # find the pull request a push to main merged
+    outputs:
+      tests: ${{ steps.list.outputs.tests }}
+      tested: ${{ steps.list.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: list
+        name: Decide whether to test
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tests=true
+          files=$(git diff --no-renames --name-only HEAD^1 HEAD) || files=
+          if [ "$EVENT" = pull_request ] && [ -n "$files" ]; then
+            tests=false
+            while IFS= read -r file; do
+              case $file in
+                README.md | AGENTS.md | LICENSE | .github/logo.svg) ;;
+                .github/SECURITY.md | .github/PULL_REQUEST_TEMPLATE.md | .github/ISSUE_TEMPLATE/*.yml) ;;
+                *) tests=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "tests=$tests" | tee -a "$GITHUB_OUTPUT"
+          # A push of the very tree the merged pull request passed the gate on is not tested twice.
+          tested=false
+          if [ "$EVENT" = push ]; then
+            pulls="repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls"
+            head=$(gh api "$pulls" --jq '.[0].head.sha // empty') || head=
+            query='[.check_runs[].conclusion] | unique | join(",")'
+            if [ -n "$head" ] &&
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = \
+                "$(git rev-parse 'HEAD^{tree}')" ] &&
+              [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?check_name=gate" \
+                --jq "$query")" = success ]; then
+              tested=true
+            fi
+          fi
+          echo "tested=$tested" | tee -a "$GITHUB_OUTPUT"
+  lint:
+    name: lint
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -31,5 +82,78 @@ jobs:
           uv tool install typos==1.50.3
           npm install --global markdownlint-cli2@0.23.3
           python -m pip install cryptography==51.0.1
-      - name: Gate
-        run: make gate
+      - name: Lint
+        env:
+          TESTS: ${{ needs.changes.outputs.tests }}
+        run: |
+          make -j8 --output-sync=target text tidy
+          if [ "$TESTS" != false ]; then
+            make fmt
+            make lint
+            make -j2 --output-sync=target audit
+          fi
+  test:
+    name: test (${{ matrix.shard }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.tests != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # The last claims shard skips exactly what the others run, so a new test always runs somewhere.
+      matrix:
+        include:
+          - shard: claims packages
+            flag: -run
+            pattern: ^Test(Package|AnUnproved)
+            packages: ./claims
+          - shard: claims cost
+            flag: -run
+            pattern: CostIsLinear|^Test(Foreign|Listing|Repeats)
+            packages: ./claims
+          - shard: claims rest
+            flag: -skip
+            pattern: ^Test(Package|AnUnproved)|CostIsLinear|^Test(Foreign|Listing|Repeats)
+            packages: ./claims
+          - shard: other packages
+            flag: -skip
+            pattern: ^$
+            packages: others
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.mod
+      - name: Test
+        env:
+          FLAG: ${{ matrix.flag }}
+          PATTERN: ${{ matrix.pattern }}
+          PACKAGES: ${{ matrix.packages }}
+          TESTED: ${{ needs.changes.outputs.tested }}
+        run: |
+          if [ "$PACKAGES" = others ]; then PACKAGES=$(go list ./... | grep -v '/claims$'); fi
+          # Compile only when the merged pull request already tested this tree, to keep main's cache warm.
+          if [ "$TESTED" = true ]; then FLAG=-run PATTERN='^$'; fi
+          # shellcheck disable=SC2086
+          go test -race -count=1 "$FLAG" "$PATTERN" $PACKAGES
+  # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
+  gate:
+    name: gate
+    needs: [changes, lint, test]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every job
+        env:
+          LINT: ${{ needs.lint.result }}
+          TEST: ${{ needs.test.result }}
+          TESTS: ${{ needs.changes.outputs.tests }}
+        run: |
+          test "$LINT" = success
+          test "$TEST" = success || test "$TEST:$TESTS" = skipped:false
