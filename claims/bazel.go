@@ -31,9 +31,10 @@ type target struct {
 	tests    []string
 	unproved []string
 	// open leaves out unproved_tests, which only the test build has.
-	open   []string
-	axioms []string
-	proved bool
+	open     []string
+	axioms   []string
+	features []string
+	proved   bool
 	// foreign gives memory safety the scope ForeignScope.
 	foreign bool
 }
@@ -251,6 +252,7 @@ func parseTarget(dir, text string) (target, error) {
 		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
 		foreign:  false,
 		root:     rootFile(&lib),
+		features: lib.list(attrFeatures),
 	}
 
 	if pkg.library == "" {
@@ -271,7 +273,7 @@ func parseTarget(dir, text string) (target, error) {
 
 // harmless refuses an attribute that could change what the rules prove, and any unknown one.
 func harmless(dir string, lib *call) error {
-	if key := untaken(dir, lib, globOrList); key != "" {
+	if key := untaken(dir, lib, globOrList, newProcessors(dir)); key != "" {
 		return fmt.Errorf(
 			"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
 			ErrBad, key,
@@ -287,12 +289,13 @@ func harmless(dir string, lib *call) error {
 }
 
 // untaken names an attribute of a library that could change what is proved, if it has one.
-func untaken(dir string, lib *call, laid layout) string {
+func untaken(dir string, lib *call, laid layout, processor *processors) string {
 	unchanging := []string{
 		attrName, attrDeps, attrSeen, attrTestDeps, "crate_edition", "const_eval",
 		attrProved, attrUnproved, attrOpenTests, attrAxioms,
 		attrSources, attrSliced, attrLarge, attrDepth, attrUsesCore, attrLogic,
 		"proof_megabytes", "threads", "fuel", attrTestOnly, attrTags, attrEnv, attrForeign,
+		attrFeatures, attrOnBuild,
 	}
 	usual := map[string][]string{
 		attrSpecs:  {"specs/**/*.antt", "lemmas/**/*.antt"},
@@ -301,7 +304,7 @@ func untaken(dir string, lib *call, laid layout) string {
 
 	for _, key := range slices.Sorted(maps.Keys(lib.args)) {
 		got := lib.args[key]
-		if key == attrRoot && libRoot(dir, got) {
+		if key == attrRoot && libRoot(dir, got) || key == attrProcessor && processor.taken(got) {
 			continue
 		}
 
@@ -348,13 +351,15 @@ func globOrList(dir string, patterns []string, got value) bool {
 func unaffecting(key string, got value) bool {
 	kinds := map[string]kind{
 		attrSources: kindList, attrTestOnly: kindBool, attrEnv: kindDict,
-		attrTags: kindList, attrForeign: kindList,
+		attrTags: kindList, attrForeign: kindList, attrFeatures: kindList,
 	}
 	if want, known := kinds[key]; known && got.kind != want {
 		return false
 	}
 
 	switch key {
+	case attrOnBuild:
+		return got.kind == kindBool && got.str == pyTrue
 	case attrSources:
 		return got.str == globbed || !slices.ContainsFunc(got.list, elsewhere)
 	case attrTags:

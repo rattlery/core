@@ -47,11 +47,15 @@ func external(module string) bool {
 		)
 }
 
-// offered tells a load, under its own name, of a public rule of the other modules that the
-// checker's MODULE.bazel names.
+// offered tells a load, under its own name, of a public rule that declares no rattle_library, of
+// Rattle or of the other modules that the checker's MODULE.bazel names.
 func offered(module lexeme, alias, rule string) bool {
 	if module.opaque || alias != rule {
 		return false
+	}
+
+	if module.text == rulesFile {
+		return slices.Contains([]string{"rattle_exports", "rattle_join"}, rule)
 	}
 
 	for folder, rules := range map[string][]string{
@@ -288,6 +292,8 @@ func (p *parsed) spelt(words []lexeme, start int, vars map[string]value) spelt {
 		opaque:     false,
 		depth:      0,
 		spent:      &p.spent,
+		follow:     nil,
+		followed:   nil,
 	}
 	got := expr.read(0)
 	ended := expr.peek() == "," || expr.peek() == ")"

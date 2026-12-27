@@ -180,7 +180,7 @@ An output is read without what precedes its `:`, and no `name`, `out` or `outs` 
 
 No target may make a file that ends in `.rt`, `.rs` or `.antt`, or sits under `src/`, `specs/`, `lemmas/` or `proofs/`. Anything else, such as a macro, another function or a string that does not end, leaves every library of that file unclaimed, since what the file declares cannot be told.
 
-`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from the file `root` names, or without it from the one of `lib.rt` and `lib.rs` that is there, without comments, `#[cfg]` items (a `cfg_attr` under a `feature` is never applied, since no library may set one), `#[path]` modules or macro arguments. A `#![cfg]` leaves out the module it is in, or the file. A lemma file in a `ForTests` module is not read, since the build of a library leaves it out. Anything else is not declared, so a claim about it is not proved.
+`SourceProperties` counts only what the source alone shows to be compiled: files under `src/` that `mod` declarations reach from the file `root` names, or without it from the one of `lib.rt` and `lib.rs` that is there, without comments, the byte order mark and the `#!` line of a `.rs` file that the compiler drops (`#![` opens an attribute and is kept), `#[cfg]` items (a `cfg_attr` under a `feature` is never applied, since no library may set one), `#[path]` modules or macro arguments. A `#![cfg]` leaves out the module it is in, or the file. A lemma file in a `ForTests` module is not read, since the build of a library leaves it out. Anything else is not declared, so a claim about it is not proved.
 
 Source is split into the tokens that Rattle's own lexers give:
 
@@ -210,7 +210,7 @@ The `says` of `#[total]` and `#[never_panics]` names what the function requires,
 - `functions that macros write`, when a macro holds one of those words
 - `code that is not read`, when the source alone cannot show all of the library
 
-Code is not read when a module is under a `cfg` or a `path`, or `partial` stands in a `cfg_attr`. The same holds when a macro contains `mod`, or when an item comes from a macro or a derive that the library does not define. The derives and macros of the standard library are known and do not count.
+Code is not read when a module is under a `cfg` or a `path`, or `partial` stands in a `cfg_attr`. The same holds when a macro contains `mod`, when a `macro_use` stands on anything but a module, when a `macro_rules` of the library may put a call of a macro together from its fragments, or when an item comes from a macro or a derive that the library does not define. The derives and macros of the standard library are known and do not count, unless a `use` renames `include` or another macro onto one of their names, or a glob from another crate may give a name that no prelude has. Every further name that a `use` gives to such a name, or to one from another crate, counts too. A macro behind a path from `crate`, `self` or `super` is the library's only when the library declares each module on the way.
 
 Test functions and `#[cfg(test)]` items do not count. Without any of these the mark has no such `scope`.
 

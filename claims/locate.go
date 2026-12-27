@@ -32,6 +32,8 @@ const (
 
 	attrDeps     = "deps"
 	attrTestDeps = "test_deps"
+	attrFeatures = "crate_features"
+	attrOnBuild  = "proves_on_build"
 	attrSources  = "srcs"
 	attrRoot     = "root"
 	attrSpecs    = "specs"
@@ -622,6 +624,7 @@ type closure struct {
 	outside     map[string]string
 	stated      map[string]bool
 	laid        layout
+	processors  *processors
 	root        string
 	standard    bool
 	// loose says that the claimed library is not proved, so its dependencies need not be.
@@ -644,6 +647,7 @@ func newClosure(root string, claimed map[label]bool, opts ...Options) *closure {
 		standard:    false,
 		loose:       false,
 		laid:        globOrList,
+		processors:  newProcessors(root),
 	}
 }
 
@@ -689,6 +693,7 @@ func (c *closure) claimed(want label) (target, error) {
 		axioms:   []string{},
 		foreign:  false,
 		root:     rootFile(&lib),
+		features: lib.list(attrFeatures),
 	}
 
 	if tooLong(pkg.unproved) {
@@ -739,7 +744,7 @@ func testsOf(lib *call, name string, tests []call) ([]string, error) {
 // harmlessOnTest tells a setting of a test that leaves alone what the library's proofs cover.
 func harmlessOnTest(test *call, key string) bool {
 	switch key {
-	case attrName, wordCrate, "size", "timeout":
+	case attrName, wordCrate, "size", "timeout", attrProcessor:
 		return true
 	case attrLarge, "flaky":
 		return test.args[key].kind == kindBool
@@ -766,7 +771,7 @@ func repeats(test, lib *call, key string) bool {
 		return set.kind == kindBool && (set.str == pyFalse || !unprovedLibrary(lib))
 	case attrAxioms:
 		return unprovedLibrary(lib) && same(set, lib, key)
-	case attrEnv, attrLogic:
+	case attrEnv, attrLogic, attrFeatures:
 		return same(set, lib, key)
 	default:
 		return false
@@ -1052,7 +1057,7 @@ func (c *closure) strict(dir string, lib *call, name string) error {
 			}
 		}
 	} else {
-		key = untaken(dir, lib, c.laid)
+		key = untaken(dir, lib, c.laid, c.processors)
 	}
 
 	if key != "" {
