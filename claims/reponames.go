@@ -25,9 +25,6 @@ const (
 )
 
 var (
-	// The lexemes of Starlark that matter here: comments, strings, words and single marks.
-	starlarkToken = regexp.MustCompile(`#[^\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''|` +
-		`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\w+|[^\s\w#]`)
 	forgeAddress = regexp.MustCompile(
 		`^(?:https?://|git://|ssh://git@|git@)(github\.com|gitlab\.com)[/:]([\w./-]+)`)
 	statedName = regexp.MustCompile(`^[A-Za-z][-.\w]{0,99}$`)
@@ -290,12 +287,6 @@ func readStart(path string) string {
 	}
 
 	return string(text[:min(len(text), maxStarlark)])
-}
-
-func starlarkTokens(text string) []string {
-	return slices.DeleteFunc(starlarkToken.FindAllString(text, -1), func(token string) bool {
-		return strings.HasPrefix(token, "#")
-	})
 }
 
 func (f *ModuleFile) addDep(args map[string][]string) {
