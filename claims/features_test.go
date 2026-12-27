@@ -186,3 +186,24 @@ func TestPackageTakesATestThatRepeatsTheFeatures(t *testing.T) {
 		}
 	}
 }
+
+func TestPackageSeesAForeignMacroUnderAConfiguration(t *testing.T) {
+	t.Parallel()
+
+	for _, attr := range []string{"#[cfg(unix)]", "#[cfg_attr(unix, allow(unused))]"} {
+		bundle, err := claims.Package(files(t, map[string]string{
+			aBuild: featured(""),
+			aSource: "#![total]\n" + attr + "\nuse other::vec;\nimpl S {\n    vec! {}\n}\n" +
+				featureFunc("plain"),
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if !slices.ContainsFunc(bundle.Properties, func(prop claims.Property) bool {
+			return strings.Contains(prop.Scope, "code that is not read")
+		}) {
+			t.Errorf("%s: %+v", attr, bundle.Properties)
+		}
+	}
+}

@@ -47,7 +47,7 @@ type source struct {
 	marks     []string
 	calls     []string
 	defines   []string
-	// imports are what a file with features brings in from other crates, also under a cfg.
+	// imports are what a file brings in from other crates, also under a cfg.
 	imports []string
 	line    int
 	spared  spared
@@ -59,13 +59,11 @@ func readSource(raw string, features []string) *source {
 	text := read.out
 	kept := func(at int) bool { return !rustSpace(text[at]) }
 
-	var imports []string
-
-	if len(features) > 0 {
-		imports = foreignNames(string(text))
-	} else {
+	if len(features) == 0 {
 		blankFeatureAttributes(text)
 	}
+
+	imports := foreignNames(string(text))
 
 	blankItems(text, cfgTest, read.braces)
 	blankModules(text, onlyTest)
