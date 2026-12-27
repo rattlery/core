@@ -173,8 +173,8 @@ const unchangedWire = `{"rattlec":"rattle sha256:309f3cbb24224271","compiler_has
 	`ed behaviour","status":"assumed","covers":"a"},{"name":"blocks_for total","status":"assume` +
 	`d","says":"Never panics and always ends, when n \u003c= 10","covers":"a::blocks_for","stat` +
 	`ement":"#[total]\nrequires { n \u003c= 10 }"},{"name":"blocks_for","status":"assumed","say` +
-	`s":"Whenever blocks_for returns, this holds of its result","covers":"a::blocks_for","state` +
-	`ment":"requires { n \u003c= 10 }\nensures { n \u003c= result }"}],"unproved_modules":[],"a` +
+	`s":"Whenever blocks_for returns, this holds of its result","covers":"a::blocks_for",` +
+	`"statement":"requires { n \u003c= 10 }\nensures { n \u003c= result }"}],"unproved_modules":[],"a` +
 	`xioms":0,"holes":0,"contract_share":0}`
 
 func TestForeignCodeLeavesOtherClaimsAsTheyWere(t *testing.T) {
