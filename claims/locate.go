@@ -683,6 +683,7 @@ func (c *closure) claimed(want label) (target, error) {
 		open:     lib.list(attrUnproved),
 		axioms:   []string{},
 		foreign:  false,
+		root:     rootFile(&lib),
 	}
 
 	if tooLong(pkg.unproved) {
@@ -694,7 +695,7 @@ func (c *closure) claimed(want label) (target, error) {
 		return target{}, err
 	}
 
-	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)))
+	err = plainModules(filepath.Join(c.root, filepath.FromSlash(want.pkg)), pkg.root)
 	if err != nil {
 		return target{}, err
 	}

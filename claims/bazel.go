@@ -3,9 +3,7 @@ package claims
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -27,7 +25,9 @@ var (
 )
 
 type target struct {
-	library  string
+	library string
+	// root is the lib file under src that the library names, if it names one.
+	root     string
 	tests    []string
 	unproved []string
 	// open leaves out unproved_tests, which only the test build has.
@@ -54,13 +54,14 @@ type Plan struct {
 	Unproved []string
 	Axioms   []string
 
+	// Unchecked names the dependencies that were not looked into for ForeignScope.
+	Unchecked []string
+
 	dir string
 	// own is OwnName by the name in Properties.
 	own       plainNames
 	uncovered string
 	pkg       target
-	// Unchecked names the dependencies that were not looked into for ForeignScope.
-	Unchecked []string
 }
 
 func Bazel(dir string) (Plan, error) {
@@ -74,7 +75,7 @@ func Bazel(dir string) (Plan, error) {
 		return Plan{}, err
 	}
 
-	err = plainModules(dir)
+	err = plainModules(dir, pkg.root)
 	if err != nil {
 		return Plan{}, err
 	}
@@ -246,6 +247,7 @@ func parseTarget(dir, text string) (target, error) {
 		open:     lib.list(attrUnproved),
 		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
 		foreign:  false,
+		root:     rootFile(&lib),
 	}
 
 	if pkg.library == "" {
@@ -296,7 +298,7 @@ func untaken(dir string, lib *call, laid layout) string {
 
 	for _, key := range slices.Sorted(maps.Keys(lib.args)) {
 		got := lib.args[key]
-		if key == attrRoot && defaultRoot(dir, got) {
+		if key == attrRoot && libRoot(dir, got) {
 			continue
 		}
 
@@ -372,15 +374,17 @@ func unconfined(tag string) bool {
 		strings.HasPrefix(tag, "requires-") || strings.HasPrefix(tag, "supports-")
 }
 
-func defaultRoot(dir string, root value) bool {
-	for stem, other := range map[string]string{"src/lib.rt": "src/lib.rs", "src/lib.rs": "src/lib.rt"} {
-		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(other)))
-		if root.kind == kindString && root.str == stem && errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
+func rootFile(lib *call) string { return strings.TrimPrefix(lib.text(attrRoot), "src/") }
+
+// libRoot tells a root that names one of the two lib files of a package.
+func libRoot(dir string, root value) bool {
+	if root.kind != kindString || root.str != "src/lib.rt" && root.str != "src/lib.rs" {
+		return false
 	}
 
-	return false
+	info, err := os.Stat(filepath.Join(dir, filepath.FromSlash(root.str)))
+
+	return err == nil && info.Mode().IsRegular()
 }
 
 func provedTrue(lib *call) error {

@@ -320,7 +320,7 @@ func kindOf(text []byte) itemKind {
 
 // reachable gives the files under src that mod declarations lead to from the library's root, and
 // whether they name a module that is not among them.
-func reachable(dir string) (map[string]*source, bool) {
+func reachable(dir, root string) (map[string]*source, bool) {
 	src := filepath.Join(dir, "src")
 	found := map[string]*source{}
 	todo := []string{rootModule}
@@ -336,7 +336,12 @@ func reachable(dir string) (map[string]*source, bool) {
 		}
 
 		named[stem] = true
+
 		rel := onlyFile(src, stem)
+
+		if stem == rootModule && root != "" {
+			rel = root
+		}
 
 		raw, err := os.ReadFile( //nolint:gosec // the package folder
 			filepath.Join(src, filepath.FromSlash(rel)),
@@ -358,8 +363,8 @@ func reachable(dir string) (map[string]*source, bool) {
 
 // plainModules refuses a lib file below the root that declares a module in a file of its own, since
 // nothing says whether that file sits beside it or in a lib folder.
-func plainModules(dir string) error {
-	sources, _ := reachable(dir)
+func plainModules(dir, root string) error {
+	sources, _ := reachable(dir, root)
 
 	for rel, one := range sources {
 		if strings.TrimSuffix(path.Base(rel), path.Ext(rel)) != rootModule || path.Dir(rel) == "." {
