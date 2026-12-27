@@ -171,11 +171,15 @@ type reader struct {
 	macros []macro
 	calls  []rustToken
 	// inner are the macros that a body calls, which write items only if they are foreign.
-	inner   []rustToken
+	inner []rustToken
+	// split is what a macro does or a call gives that together may make a call no one wrote.
+	split   []rustToken
 	defines []rustToken
 	braces  map[int]braceKind
 	closes  []int
 	last    [8]rustToken
+	// path is where the last path of names starts, however long it is.
+	path    int
 	count   int
 	pos     int
 	line    int
@@ -188,6 +192,7 @@ func readRust(text string) *reader {
 		text:  text,
 		out:   []byte(text),
 		pos:   0,
+		path:  0,
 		last:  [8]rustToken{},
 		count: 0,
 		frames: []frame{
@@ -197,6 +202,7 @@ func readRust(text string) *reader {
 		marking:   marking{at: 0, level: 0},
 		calls:     nil,
 		inner:     nil,
+		split:     nil,
 		defines:   nil,
 		braces:    map[int]braceKind{},
 		functions: nil,
@@ -236,8 +242,14 @@ func (r *reader) back(count int) rustToken {
 	return r.last[(r.count-count+len(r.last))%len(r.last)]
 }
 
-func (r *reader) push(kind tokenKind, text string, at int) {
-	r.last[r.count%len(r.last)] = rustToken{kind: kind, text: text, at: at}
+func (r *reader) push(kind tokenKind, text string, start int) {
+	named := kind == tokenWord || kind == tokenRaw
+	if before := r.back(second).kind; named &&
+		(!r.back(1).is("::") || before != tokenWord && before != tokenRaw) {
+		r.path = start
+	}
+
+	r.last[r.count%len(r.last)] = rustToken{kind: kind, text: text, at: start}
 	r.count++
 }
 

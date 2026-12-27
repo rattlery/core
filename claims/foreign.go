@@ -321,7 +321,7 @@ func (p *parsed) mayNameTarget(src string) bool {
 	}
 
 	ext := path.Ext(src)
-	if ext == ".rt" || ext == ".rs" || strings.Contains(src, "*") {
+	if ext == ".rt" || ext == extRust || strings.Contains(src, "*") {
 		return false
 	}
 
@@ -420,7 +420,7 @@ func (f *foreignCache) readForeign(file string) (sourceRead, error) {
 		foreign:  false,
 	}
 
-	text := strings.TrimPrefix(string(raw), string(rune(byteOrderMark)))
+	text := withoutPreamble(file, strings.TrimPrefix(string(raw), string(rune(byteOrderMark))))
 	out.scan(file, text)
 
 	if below := belowShebang(text); below != text {

@@ -47,6 +47,7 @@ type source struct {
 	marks     []string
 	calls     []string
 	inner     []string
+	split     []string
 	defines   []string
 	// imports are what a file brings in from other crates, also under a cfg.
 	imports []string
@@ -72,6 +73,7 @@ func readSource(raw string, features []string) *source {
 	out := &source{
 		text: "", functions: nil, marks: nil, why: read.why, line: read.line,
 		calls: words(read.calls, kept), inner: words(read.inner, kept), defines: nil,
+		split:  words(read.split, kept),
 		spared: read.spared(kept), imports: imports,
 	}
 	modules := len(modDecl.FindAllIndex(text, -1))
@@ -315,8 +317,19 @@ func kindOf(text []byte) itemKind {
 		braced = slices.Contains([]string{"{", wordFn, "unsafe", "async", wordExtern}, next)
 	case "asm":
 		braced = next == wordFn
-	case wordFn, "struct", "enum", "union", wordTrait, "impl", "mod", wordExtern, "unsafe", "async",
-		"safe", "auto", "loop":
+	case wordFn,
+		"struct",
+		"enum",
+		"union",
+		wordTrait,
+		"impl",
+		wordMod,
+		wordExtern,
+		"unsafe",
+		"async",
+		"safe",
+		"auto",
+		"loop":
 		braced = true
 	case "if", "match", "while", wordFor:
 		return endsHead
@@ -364,7 +377,7 @@ func reachable(dir, root string, features []string) (map[string]*source, bool) {
 			continue
 		}
 
-		found[rel] = readSource(string(raw), features)
+		found[rel] = readSource(withoutPreamble(rel, string(raw)), features)
 		stems, elsewhere := declared(rel, found[rel].text)
 		todo = append(todo, stems...)
 		unread = unread || elsewhere
@@ -399,7 +412,7 @@ func plainModules(dir, root string) error {
 func onlyFile(src, stem string) string {
 	found := ""
 
-	for _, end := range []string{".rt", ".rs", "/mod.rt", "/mod.rs"} {
+	for _, end := range []string{".rt", extRust, "/mod.rt", "/mod.rs"} {
 		_, err := os.Stat(filepath.Join(src, filepath.FromSlash(stem+end)))
 		if err != nil {
 			continue

@@ -474,7 +474,7 @@ func (e *expression) glob() value {
 		got := e.read(0)
 
 		switch {
-		case key == "include" || key == "" && index == 0:
+		case key == wordInclude || key == "" && index == 0:
 			out.list = got.list
 		case key != "allow_empty":
 			out.str = mixed

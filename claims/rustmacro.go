@@ -17,11 +17,15 @@ var (
 	changed  = regexp.MustCompile(
 		`(?s)\bcfg_attr\b.*(?:\b(?:partial|total_if|panics_only_if)\b|` + specClause + `)`,
 	)
-	derives  = regexp.MustCompile(`\bderive\s*\(([^()]*)\)`)
-	derived  = regexp.MustCompile(`(?:(\w+)\s*::\s*)?(?:\w+\s*::\s*)*(\w+)\s*(?:,|$)`)
-	called   = regexp.MustCompile(`(?:(\w+)\s*::\s*)?(?:\w+\s*::\s*)*(\w+)\s*!\s*[(\[{]`)
+	renamed = regexp.MustCompile(`(?:r#)?(\w+)\s+as\s+(?:r#)?(\w+)`)
+	derives = regexp.MustCompile(`\bderive\s*\(([^()]*)\)`)
+	derived = regexp.MustCompile(
+		`(?:(?:r#)?(\w+)\s*::\s*)?(?:(?:r#)?\w+\s*::\s*)*(?:r#)?(\w+)\s*(?:,|$)`,
+	)
+	called = regexp.MustCompile(
+		`(?:(?:r#)?(\w+)\s*::\s*)?(?:(?:r#)?\w+\s*::\s*)*(?:r#)?(\w+)\s*!\s*[(\[{]`,
+	)
 	imported = regexp.MustCompile(`\buse\s+(?:::\s*)?(\w*)([^;]*);`)
-	macroUse = regexp.MustCompile(`\bmacro_use\b[^\]]*\]\s*(?:pub\s+)?extern\s+crate\b`)
 	// bounding finds a bound in what a macro may write, and generics a type parameter after a name.
 	bounding = regexp.MustCompile(
 		`\b(?:fn|impl|trait)\b[^(){};]*<[^(){};]*\w\s*:[^:]|\bwhere\b|:[\s&]*(?:mut\s+)?impl\b`,
@@ -43,6 +47,16 @@ const (
 		"print println eprint eprintln write writeln vec matches concat stringify line file column " +
 		"module_path env option_env include_str include_bytes cfg dbg addr_of addr_of_mut pin prove " +
 		"Clone Copy Debug Default Drop Eq Hash Ord PartialEq PartialOrd "
+	// beyondPrelude are those of them that no prelude names, so a glob may bring another.
+	beyondPrelude = " addr_of addr_of_mut include_bytes pin "
+	// assembles and passesBang are what a text does that together may make a call no one wrote.
+	wordInclude = "include"
+	wordMod     = "mod"
+	extRust     = ".rs"
+	assembles   = "assembles"
+	passesBang  = "bang"
+	// cratePaths are the roots that lead to what the crate declares, or imports from anywhere.
+	cratePaths = " crate self super "
 )
 
 // macro is a text that may take functions out of the crate's mark.
@@ -148,7 +162,7 @@ func (r *reader) macro(text string) {
 	}
 
 	if !defines {
-		addCalls(into, called, r.out[r.pathStart():r.pos+1], r.pos)
+		addCalls(into, called, r.out[r.path:r.pos+1], r.pos)
 	}
 
 	end := rustEnd(r.text, r.pos, allBrackets, r.hide)
@@ -167,6 +181,8 @@ func (r *reader) macro(text string) {
 		r.derive(group, r.pos)
 	}
 
+	r.splits(string(group))
+
 	r.hide(r.pos+1, end-1)
 	r.push(tokenGroup, "", r.pos)
 	r.pos = end
@@ -175,6 +191,35 @@ func (r *reader) macro(text string) {
 		r.ended()
 	}
 }
+
+// splits keeps what the rules of a macro of the crate, or the arguments of a call, may do to hide
+// whose macro is called.
+func (r *reader) splits(group string) {
+	var found splitting
+	if r.back(1).ident() {
+		found = splitsCall(group)
+		found.written = found.written || foreignMacroUse(group)
+	} else {
+		found = splitting{
+			written: false, assembled: false,
+			bang: passesABang(group, r.back(second).text),
+		}
+	}
+
+	if found.written {
+		r.calls = append(r.calls, rustToken{kind: tokenWord, text: "", at: r.pos})
+	}
+
+	if found.assembled {
+		r.split = append(r.split, rustToken{kind: tokenWord, text: assembles, at: r.pos})
+	}
+
+	if found.bang {
+		r.split = append(r.split, rustToken{kind: tokenWord, text: passesBang, at: r.pos})
+	}
+}
+
+func isPlain(name string) bool { return strings.Contains(plainMacros, " "+name+" ") }
 
 func (r *reader) writes(group []byte) {
 	found := macro{
@@ -187,30 +232,45 @@ func (r *reader) writes(group []byte) {
 	}
 }
 
-// pathStart gives where the path of a called macro starts, as far back as the last tokens go.
-func (r *reader) pathStart() int {
-	back := second
-	for back+second <= len(r.last) && r.back(back+1).is("::") {
-		back += second
-	}
-
-	return r.back(back).at
-}
-
-// addCalls keeps the macros that a text calls. One that a path from another crate leads to has no name.
+// addCalls keeps the macros that a text calls. One that a path from another crate leads to has no
+// name, and one behind a path of the crate keeps the steps of that path before its name.
 func addCalls(into *[]rustToken, form *regexp.Regexp, text []byte, start int) {
-	for _, found := range form.FindAllSubmatch(text, -1) {
-		name := string(found[2])
-		if strings.Contains(rustKeywords, " "+name+" ") {
+	for _, loc := range form.FindAllSubmatchIndex(text, -1) {
+		name := string(text[loc[4]:loc[5]])
+		raw := bytes.HasSuffix(text[:loc[4]], []byte("r#"))
+
+		if !raw && strings.Contains(rustKeywords, " "+name+" ") {
 			continue
 		}
 
-		if from := string(found[1]); from != "" && !strings.Contains(ownRoots, " "+from+" ") {
-			name = ""
+		if loc[2] >= 0 {
+			name = behind(string(text[loc[0]:loc[5]]))
 		}
 
 		*into = append(*into, rustToken{kind: tokenWord, text: name, at: start})
 	}
+}
+
+// behind gives the name of a macro that a path leads to, with the steps that the crate must own.
+func behind(path string) string {
+	steps := strings.Split(path, "::")
+	for idx, step := range steps {
+		steps[idx] = strings.TrimPrefix(strings.TrimSpace(step), "r#")
+	}
+
+	if !strings.Contains(ownRoots, " "+steps[0]+" ") {
+		return ""
+	}
+
+	if !strings.Contains(cratePaths, " "+steps[0]+" ") {
+		return steps[len(steps)-1]
+	}
+
+	steps = slices.DeleteFunc(steps, func(step string) bool {
+		return strings.Contains(cratePaths, " "+step+" ")
+	})
+
+	return strings.Join(steps, "::")
 }
 
 // foreignNames gives what a file brings in from other crates. A path may also start at a module
@@ -218,7 +278,7 @@ func addCalls(into *[]rustToken, form *regexp.Regexp, text []byte, start int) {
 func foreignNames(text string) []string {
 	var names []string
 
-	if macroUse.MatchString(text) {
+	if foreignMacroUse(text) {
 		names = append(names, allNames)
 	}
 
@@ -236,6 +296,8 @@ func foreignNames(text string) []string {
 	}
 
 	for _, loc := range uses {
+		names = append(names, renamedMacros(text[loc[0]:loc[1]])...)
+
 		root := text[loc[2]:loc[3]]
 		if !strings.Contains(ownRoots, " "+root+" ") &&
 			!beside[strconv.Itoa(around[loc[0]])+" "+root] {
@@ -243,6 +305,21 @@ func foreignNames(text string) []string {
 			if strings.Contains(text[loc[4]:loc[5]], allNames) {
 				names = append(names, allNames)
 			}
+		}
+	}
+
+	return names
+}
+
+// renamedMacros gives the names under which a use hides include, or a macro that may write anything,
+// behind a name that writes nothing.
+func renamedMacros(use string) []string {
+	var names []string
+
+	for _, found := range renamed.FindAllStringSubmatch(use, -1) {
+		from, name := found[1], found[2]
+		if from == wordInclude || isPlain(name) && !isPlain(from) && strings.ToLower(name) == name {
+			names = append(names, name)
 		}
 	}
 
@@ -278,44 +355,82 @@ func blocks(text string, matches [][]int) map[int]int {
 type macroNames struct {
 	defined map[string]bool
 	foreign map[string]bool
+	modules map[string]bool
 }
 
-// namesOfMacros gives the macros that the crate defines and the names that it brings from others.
+// namesOfMacros gives the macros and modules that the crate declares and the names that it brings
+// from others.
 func namesOfMacros(sources map[string]*source) macroNames {
-	defined, foreign := map[string]bool{}, map[string]bool{}
+	found := macroNames{
+		defined: map[string]bool{}, foreign: map[string]bool{}, modules: map[string]bool{},
+	}
 
 	for _, one := range sources {
 		for _, name := range one.defines {
-			defined[name] = true
+			found.defined[name] = true
 		}
 
 		for _, name := range slices.Concat(one.imports, foreignNames(one.text)) {
-			foreign[name] = true
+			found.foreign[name] = true
+		}
+
+		for _, decl := range modDecl.FindAllStringSubmatch(one.text, -1) {
+			found.modules[decl[1]] = true
 		}
 	}
 
-	return macroNames{defined: defined, foreign: foreign}
+	return found
+}
+
+// owner is the one rule on whose macro a name is. It gives the name alone, or nothing where the
+// path to it may lead to another crate.
+func (n macroNames) owner(call string) string {
+	steps := strings.Split(call, "::")
+	for _, step := range steps[:len(steps)-1] {
+		if !n.modules[step] || n.foreign[step] {
+			return ""
+		}
+	}
+
+	return steps[len(steps)-1]
+}
+
+// hidden tells whether a glob from another crate may give the name.
+func (n macroNames) hidden(name string) bool {
+	return n.foreign[allNames] && !n.defined[name] &&
+		(!isPlain(name) || strings.Contains(beyondPrelude, " "+name+" "))
+}
+
+// atTop tells whether a call at the top of a file may be of code that is not read.
+func (n macroNames) atTop(call string) bool {
+	name := n.owner(call)
+
+	return n.foreign[name] || !n.defined[name] && !isPlain(name) || n.hidden(name)
+}
+
+// inBody is the same for a call in a body, which may be of what is not listed, so that there only a
+// foreign origin counts.
+func (n macroNames) inBody(call string) bool {
+	name := n.owner(call)
+
+	return name == "" || name == wordInclude || n.foreign[name] || n.hidden(name)
 }
 
 // callsUnread tells whether a macro that writes items is not among those of the crate.
 func callsUnread(sources map[string]*source) bool {
 	names := namesOfMacros(sources)
-	defined, foreign := names.defined, names.foreign
-	unknown := func(name string) bool {
-		return !defined[name] && !strings.Contains(plainMacros, " "+name+" ")
-	}
-	atTop := func(name string) bool { return foreign[name] || unknown(name) }
-	// A body may call what is not listed, so there only a foreign origin counts.
-	inBody := func(name string) bool {
-		return name == "" || name == "include" || foreign[name] ||
-			foreign[allNames] && unknown(name)
-	}
+	split := map[string]bool{}
 
 	for _, one := range sources {
-		if slices.ContainsFunc(one.calls, atTop) || slices.ContainsFunc(one.inner, inBody) {
+		if slices.ContainsFunc(one.calls, names.atTop) ||
+			slices.ContainsFunc(one.inner, names.inBody) {
 			return true
+		}
+
+		for _, does := range one.split {
+			split[does] = true
 		}
 	}
 
-	return false
+	return split[assembles] && split[passesBang]
 }
