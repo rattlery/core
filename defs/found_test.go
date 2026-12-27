@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/rattlery/core/defs"
 )
@@ -124,7 +125,7 @@ func TestResolveLeavesNamesToOtherLibraries(t *testing.T) {
 		"ghost { use Rattle.json.specs.A as json };\n" +
 		"ghost { use Rattle.twice.specs.A as twice };"
 	contract := "List.nil × json.one × twice.one × specs.A.hidden × specs.A.gone"
-	got := []string{}
+	got := make([]string, 0, 1)
 
 	for _, ref := range set.Resolve("src/lib.rt", source, contract)[0] {
 		got = append(got, ref.Text+"="+ref.Path+ref.Def.Name)
@@ -134,8 +135,9 @@ func TestResolveLeavesNamesToOtherLibraries(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 
-	if got := set.Libraries(); !slices.Equal(got, []string{"hex", "json"}) {
-		t.Errorf("got %q", got)
+	got2, sure := set.Libraries()
+	if sure || !slices.Equal(got2, []string{"hex", "json"}) {
+		t.Errorf("got %q, sure %t", got2, sure)
 	}
 }
 
@@ -180,4 +182,101 @@ func TestReadALongNumberButNoLongPath(t *testing.T) {
 	long := strings.Repeat("1.", 1<<18) + "1"
 
 	quick(t, func() { pkg(ownFile, "from "+long+" use "+strings.Join(names, ", ")+"\n") })
+}
+
+func TestDefWithinCutsALongHead(t *testing.T) {
+	t.Parallel()
+
+	head := "pub mod M (x : ℕ" + strings.Repeat(" → ℕ", 40000) + ") where\n"
+	read := pkg(ownFile, head+"  pub one : ℕ\n  one = 1\n").Defs()
+
+	if len(read) != 1 || len(read[0].Within) != 1 {
+		t.Fatalf("got %d definitions", len(read))
+	}
+
+	got := read[0].Within[0]
+	if utf8.RuneCountInString(got) != 513 || !strings.HasSuffix(got, "…") {
+		t.Errorf("got %d bytes", len(got))
+	}
+}
+
+func TestDefStatementStopsAtALineOfItsBody(t *testing.T) {
+	t.Parallel()
+
+	for text, want := range map[string]string{
+		"pub one : y ≡ y\n  unfolding y\n  one = refl\n":  "pub one : y ≡ y",
+		"pub one : ℕ\n  one = 1\n":                        "pub one : ℕ",
+		"pub one : let y = 1 in\n  y ≡ y\n  one = refl\n": "pub one : let y = 1 in\n  y ≡ y",
+	} {
+		if got := pkg(ownFile, text).Defs()[0].Statement; got != want {
+			t.Errorf("got %q", got)
+		}
+	}
+}
+
+func TestNoPathWhereABuildFileIsNotUnderstood(t *testing.T) {
+	t.Parallel()
+
+	for _, build := range []string{
+		`load(":d.bzl", "my_lib")` + "\n" + `my_lib(name = "json")`,
+		`load("@rattle//rattle:defs.bzl", lib = "rattle_library")` + "\n" + `lib(name = "json")`,
+		`[rattle_library(name = n) for n in ["json"]]`,
+		`rattle_library(name = "json"`,
+		`rattle_library(name = "hex")` + "\n" + `rattle_library(name = "hex")`,
+		`rattle_library(name = "` + strings.Repeat("n", 257) + `")`,
+	} {
+		set := defs.Read(map[string][]byte{buildFile: []byte(build)})
+		got := set.Resolve("src/lib.rt", "ghost { use Rattle.json.specs.A as json };", "json.one")[0]
+
+		if _, sure := set.Libraries(); sure || len(got) != 0 {
+			t.Errorf("%s: sure %t, got %+v", build, sure, got)
+		}
+	}
+
+	if _, sure := pkg(ownFile, found).Libraries(); !sure {
+		t.Error("not sure of a plain BUILD file")
+	}
+}
+
+func TestResolveNoLinkToALibraryNameOutsideEveryLibrary(t *testing.T) {
+	t.Parallel()
+
+	for _, file := range []string{"Rattle/std/List.antt", "Rattle.std.List.antt"} {
+		set := defs.Read(map[string][]byte{
+			buildFile:   []byte("x()"),
+			"hex/BUILD": []byte(hexBuild),
+			file:        []byte("pub data List : Type 0 where\n  nil : List\n"),
+		})
+		source := "ghost { from Rattle.std.List use List };"
+
+		for _, ref := range set.Resolve("hex/src/lib.rt", source, "List.nil")[0] {
+			if ref.Def.Name != "" {
+				t.Errorf("%s: got %s", file, ref.Def.Name)
+			}
+		}
+
+		if _, ok := set.Find("Rattle.std.List.List"); ok {
+			t.Errorf("%s: found", file)
+		}
+	}
+}
+
+func TestResolveSkipsALongContractName(t *testing.T) {
+	t.Parallel()
+
+	contract := "specs.A" + strings.Repeat(".a", 125) + " × specs.A.one"
+	if got := pkg(ownFile, found).Resolve("src/lib.rt", "", contract)[0]; len(got) != 1 {
+		t.Errorf("got %d refs", len(got))
+	}
+}
+
+func TestReadNameLimitCountsCharacters(t *testing.T) {
+	t.Parallel()
+
+	for count, skipped := range map[int]int{256: 0, 257: 1} {
+		set := pkg(ownFile, "pub "+strings.Repeat("é", count)+" : ℕ\n")
+		if len(set.Skipped) != skipped {
+			t.Errorf("%d: got %q", count, set.Skipped)
+		}
+	}
 }

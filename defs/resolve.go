@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rattlery/core/internal/hook"
 )
@@ -279,7 +280,7 @@ func (s *Set) ref(path string) (Ref, bool) {
 
 // foreign tells whether a path leads into a library that the package does not declare.
 func (s *Set) foreign(parts []string) bool {
-	if len(parts) <= pathEnd || parts[0] != root {
+	if s.partial || len(parts) <= pathEnd || parts[0] != root {
 		return false
 	}
 
@@ -288,19 +289,24 @@ func (s *Set) foreign(parts []string) bool {
 	return s.own[library] == 0
 }
 
-// Libraries gives the names of the libraries that the package declares exactly once.
-func (s *Set) Libraries() []string {
-	var out []string
+// Libraries gives the names of the libraries that the package declares exactly once. It is sure
+// only where no other can be among them: everything was read and no name is declared twice.
+func (s *Set) Libraries() ([]string, bool) {
+	var names []string
+
+	sure := !s.partial && len(s.Skipped) == 0
 
 	for name, count := range s.own {
 		if count == 1 {
-			out = append(out, name)
+			names = append(names, name)
+		} else {
+			sure = false
 		}
 	}
 
-	slices.Sort(out)
+	slices.Sort(names)
 
-	return out
+	return names, sure
 }
 
 // Find gives the one public definition that a full path surely leads to. It gives none where part
@@ -308,7 +314,7 @@ func (s *Set) Libraries() []string {
 func (s *Set) Find(path string) (Def, bool) {
 	var empty Def
 
-	if len(s.Skipped) > 0 || len(path) > pathEnd*maxWord {
+	if len(s.Skipped) > 0 || utf8.RuneCountInString(path) > pathEnd*maxWord {
 		return empty, false
 	}
 
@@ -331,9 +337,14 @@ func joined(one, two []string) []string {
 	return append(one, two...)
 }
 
-// whole tells that a word stands in the contract as it is read, with nothing blanked in it or
-// right after it, such as an escaped name or what looks like a Rust literal after a prime.
+// whole tells that a word within the limit stands in the contract as it is read, with nothing
+// blanked in it or right after it, such as an escaped name or what looks like a Rust literal after
+// a prime.
 func whole(contract, code string, one token) bool {
+	if tooLong(one) {
+		return false
+	}
+
 	end := min(one.at+len(one.text)+1, len(code))
 
 	return contract[one.at:end] == code[one.at:end]

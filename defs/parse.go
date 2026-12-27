@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/rattlery/core/internal/hook"
 )
@@ -27,8 +28,10 @@ const (
 
 	maxDepth = 16
 	maxQuote = 60
-	// maxWord bounds a dotted name, which every import and member repeats.
+	// maxWord bounds the characters of a dotted name, which every import and member repeats.
 	maxWord = 256
+	// maxHead bounds the characters of a head in Within, which every definition below repeats.
+	maxHead = 512
 )
 
 // marking are the words that may stand before a declaration.
@@ -133,7 +136,7 @@ func among(list, name string) bool {
 func plain(name string) bool {
 	first := firstRune(name)
 
-	return len(name) <= maxWord && !among(reserved, name) && strings.ContainsFunc(first, inName) &&
+	return !long(name) && !among(reserved, name) && strings.ContainsFunc(first, inName) &&
 		!strings.ContainsAny(name, ".")
 }
 
@@ -246,7 +249,24 @@ func (s *Set) file(file, raw string) {
 
 // tooLong lets a number pass, which plain keeps from being a name.
 func tooLong(one token) bool {
-	return len(one.text) > maxWord && (one.text[0] < '0' || one.text[0] > '9')
+	return long(one.text) && (one.text[0] < '0' || one.text[0] > '9')
+}
+
+func long(name string) bool { return utf8.RuneCountInString(name) > maxWord }
+
+// cut ends a head that is too long with a mark.
+func cut(head string) string {
+	count := 0
+
+	for at := range head {
+		if count == maxHead {
+			return head[:at] + "…"
+		}
+
+		count++
+	}
+
+	return head
 }
 
 // lines gives the lines that hold code.
@@ -567,11 +587,23 @@ func (r *reader) definition(now *item, key string) Def {
 	}
 }
 
+// signed gives how many lines come before the first that unfolds or starts an equation.
+func (r *reader) signed(lines []line, short string) int {
+	for at := 1; at < len(lines); at++ {
+		first := r.split(lines[at : at+1])[0].text
+		if first == wordUnfold || first == short {
+			return at
+		}
+	}
+
+	return len(lines)
+}
+
 // statement gives the source of a signature, or of a whole type.
 func (r *reader) statement(now *item) string {
 	lines := now.lines
 	if now.kind != KindStructure && now.kind != KindInductive {
-		lines = lines[:now.stated]
+		lines = lines[:r.signed(lines[:now.stated], now.short)]
 	}
 
 	return r.raw[lines[0].from:lines[len(lines)-1].to]
@@ -697,7 +729,7 @@ func (r *reader) within(around place, start line, head []token) []string {
 	last := head[len(head)-1]
 	text := strings.TrimSpace(r.raw[start.from : last.at+len(last.text)])
 
-	return append(slices.Clip(around.within), text)
+	return append(slices.Clip(around.within), cut(text))
 }
 
 // types reads a "data" or a "record" with its members.

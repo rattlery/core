@@ -1125,17 +1125,27 @@ func (c *closure) parse(dir, raw string) ([]call, []alias, error) {
 	return withCore(calls), nil, err
 }
 
-// libraryNames gives the names of the libraries and binaries that a BUILD file declares.
-func libraryNames(build string) []string {
+// libraryNames gives the names of the libraries and binaries that a BUILD file declares, and
+// whether those are surely all of them.
+func libraryNames(build string) ([]string, bool) {
 	var names []string
 
-	for _, one := range parseBuild("", build).calls {
-		if (one.rule == libraryRule || one.rule == binaryRule) && one.text(attrName) != "" {
+	read := parseBuild("", build)
+	sure := read.why == "" && read.hidden == 0
+
+	for _, one := range read.calls {
+		if one.rule != libraryRule && one.rule != binaryRule {
+			continue
+		}
+
+		sure = sure && one.flaw == "" && one.text(attrName) != ""
+
+		if one.text(attrName) != "" {
 			names = append(names, one.text(attrName))
 		}
 	}
 
-	return names
+	return names, sure
 }
 
 func index(calls []call, pkg string) folder {

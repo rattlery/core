@@ -126,6 +126,8 @@ type Set struct {
 	total   int
 	left    int
 	kept    int
+	// partial is set where a BUILD file may declare more libraries than were read.
+	partial bool
 }
 
 // Read takes the files of one package version, each path with slashes. Diff needs the Rust source
@@ -134,7 +136,7 @@ func Read(files map[string][]byte) *Set {
 	set := &Set{
 		modules: map[string]*module{}, libs: map[string][]string{}, builds: map[string]bool{},
 		nodes: map[string][]*node{}, instances: map[string]bool{}, ghosts: map[string]bool{},
-		own: map[string]int{}, outside: nil,
+		own: map[string]int{}, outside: nil, partial: false,
 		all: nil, Skipped: nil, total: 0, left: budget, kept: 0,
 	}
 	paths := slices.Sorted(maps.Keys(files))
@@ -266,11 +268,16 @@ func (s *Set) declare(dir, build string) {
 		s.outside = append(s.outside, strings.Trim(label, `"`))
 	}
 
-	names := hook.LibraryNames(build)
+	names, sure := hook.LibraryNames(build)
 	slices.Sort(names)
 
-	for _, name := range slices.Compact(names) {
-		if len(name) > maxWord {
+	once := slices.Compact(slices.Clone(names))
+	s.partial = s.partial || !sure || len(once) < len(names)
+
+	for _, name := range once {
+		if long(name) {
+			s.partial = true
+
 			continue
 		}
 
@@ -307,13 +314,24 @@ func (s *Set) home(file string) (string, bool) {
 	return "", false
 }
 
+// loose names a file of no library. It is never a name in one, which no import of such a file
+// could reach.
+func loose(stem string) string {
+	name := strings.ReplaceAll(stem, "/", ".")
+	if head, _, _ := strings.Cut(name, "."); head == root {
+		return "/" + stem
+	}
+
+	return name
+}
+
 // moduleNames gives the names under which other files reach a file, the first being its own.
 func (s *Set) moduleNames(file string) []string {
 	stem := strings.TrimSuffix(file, ".antt")
 
 	dir, ok := s.home(file)
 	if !ok || len(s.libs[dir]) == 0 {
-		return []string{strings.ReplaceAll(stem, "/", ".")}
+		return []string{loose(stem)}
 	}
 
 	if dir != "." {
