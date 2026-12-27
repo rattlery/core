@@ -657,8 +657,7 @@ func (p *parsed) statement(words []lexeme) {
 	switch {
 	case head.quoted && len(words) == 1:
 	case head.quoted || head.text == "" || !wordByte(head.text[0]):
-		p.forget(words)
-		p.doubtf(head.line, "it has a statement that is not a call")
+		p.notCall(words)
 	case second == "=":
 		p.assign(head, words[2:])
 	case second != "(":
@@ -669,6 +668,122 @@ func (p *parsed) statement(words []lexeme) {
 	default:
 		p.call(head, words[2:])
 	}
+}
+
+// notCall takes a statement that is no call, such as a comprehension.
+func (p *parsed) notCall(words []lexeme) {
+	why := "it has a statement that is not a call"
+
+	if isSign(words[0], "[") {
+		if p.comprehension(words) {
+			return
+		}
+
+		why = "it has a comprehension that is more than rattle_binary calls over a list of " +
+			"strings (write the targets out)"
+	}
+
+	p.forget(words)
+	p.doubtf(words[0].line, "%s", why)
+}
+
+// binaryList is the shape of [rattle_binary(...) for name in list].
+type binaryList struct {
+	name string
+	call []lexeme
+	list []lexeme
+}
+
+func binaries(words []lexeme) (binaryList, bool) {
+	// Where the "(" of the call stands, and how many words lead from its ")" to the list.
+	const open, toList = 2, 4
+
+	end := closing(words, open)
+	list, last := end+toList, len(words)-1
+
+	shape := list < last && isSign(words[1], binaryRule) && isSign(words[open], "(") &&
+		isSign(words[end+1], "for") && isSign(words[list-1], "in") && isSign(words[last], "]")
+	if !shape {
+		return binaryList{name: "", call: nil, list: nil}, false
+	}
+
+	name := words[list-open]
+
+	return binaryList{call: words[1 : end+1], list: words[list:last], name: name.text},
+		!name.quoted && startsWord(name.text) && !reserved(name.text)
+}
+
+// comprehension reads rattle_binary calls made over a list of strings as those calls written out.
+// A binary is never claimed or depended on, so this shows every target that Bazel would get.
+func (p *parsed) comprehension(words []lexeme) bool {
+	shape, ok := binaries(words)
+	if !ok {
+		return false
+	}
+
+	expr := &expression{
+		vars:       p.vars,
+		words:      shape.list,
+		at:         0,
+		positional: 0,
+		failed:     false,
+		opaque:     false,
+		depth:      0,
+		spent:      &p.spent,
+		follow:     nil,
+		followed:   nil,
+	}
+	got := expr.read(0)
+	whole := !expr.failed && !expr.opaque && expr.at == len(shape.list)
+
+	// Each item reads the whole call again.
+	const wordCost = 16
+
+	p.spent += len(got.list) * len(shape.call) * wordCost
+	if !whole || got.kind != kindList || got.str != "" || p.spent > maxSpent {
+		return false
+	}
+
+	p.repeat(shape, got.list)
+
+	return true
+}
+
+// repeat reads the call once for each item, which the name stands for only there.
+func (p *parsed) repeat(shape binaryList, items []string) {
+	outer, shadows := p.vars[shape.name]
+
+	for _, item := range items {
+		p.vars[shape.name] = value{str: item, list: nil, kind: kindString}
+		p.call(shape.call[0], shape.call[2:])
+	}
+
+	delete(p.vars, shape.name)
+
+	if shadows {
+		p.vars[shape.name] = outer
+	}
+}
+
+// closing gives where the bracket at an index closes, or the number of words.
+func closing(words []lexeme, from int) int {
+	depth := 0
+
+	for index := from; index < len(words); index++ {
+		switch {
+		case words[index].quoted:
+		case opens(words[index].text):
+			depth++
+		case closes(words[index].text):
+			depth--
+			if depth == 0 {
+				return index
+			}
+		default:
+		}
+	}
+
+	return len(words)
 }
 
 // forget drops the variables that a statement which cannot be read may change.
