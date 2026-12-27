@@ -266,13 +266,22 @@ func TestForeignCodeBehindUnreadSrcs(t *testing.T) {
 		"repository label": {`srcs = ["@x//:lib.rt"]`, true},
 		"generated":        {`srcs = ["src/lib.rt", ":g"]`, true},
 		"unreadable call":  {`deps = select({})`, true},
+		"star name":        {`srcs = ["src/lib.rt", "all*"]`, true},
+		"star beside glob": {`srcs = glob(["src/**"]) + ["all*"]`, true},
+		"glob beside star": {`srcs = ["all*"] + glob(["src/**"])`, true},
+		"missing file":     {`srcs = ["gone.txt"]`, true},
+		"data file":        {`srcs = ["src/lib.rt", "src/usage.txt"]`, false},
+		"file in a glob":   {`srcs = glob(["*.rs", "gone.toml"])`, false},
+		"glob and list":    {`srcs = glob(["src/**"]) + ["src/usage.txt"]`, false},
 		"plain files":      {`srcs = ["src/lib.rt"]`, false},
 		"glob":             {`srcs = glob(["src/**"])`, false},
 	} {
 		dep := files(t, map[string]string{
 			rootBuild: rulesLoad + "filegroup(name = \"s\", srcs = [\"ffi/lib.rt\"])\n" +
+				"rattle_test(name = \"t\", deps = select({}))\n" +
 				"rattle_library(name = \"c\", " + row.attrs + ")\n",
 			libFile:              source,
+			"src/usage.txt":      "",
 			"ffi/lib.rt":         imports,
 			archive.ManifestName: manifestOf(t),
 		})
