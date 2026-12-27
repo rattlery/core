@@ -25,9 +25,6 @@ const (
 )
 
 var (
-	// The lexemes of Starlark that matter here: comments, strings, words and single marks.
-	starlarkToken = regexp.MustCompile(`#[^\n]*|"""(?s:.*?)"""|'''(?s:.*?)'''|` +
-		`"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\w+|[^\s\w#]`)
 	forgeAddress = regexp.MustCompile(
 		`^(?:https?://|git://|ssh://git@|git@)(github\.com|gitlab\.com)[/:]([\w./-]+)`)
 	statedName = regexp.MustCompile(`^[A-Za-z][-.\w]{0,99}$`)
@@ -191,19 +188,41 @@ func RepoNames(file ModuleFile, used []string, deps []manifest.Dep) map[string]s
 	out := map[string]string{}
 
 	for repo, found := range seen.wanted {
-		if seen.stated[repo] != 1 || len(seen.repos[found[0]]) != 1 ||
-			!statedName.MatchString(repo) || reservedRepo(repo) || repo == file.Name ||
-			!slices.Contains(used, repo) ||
-			slices.ContainsFunc(packageModules(found[0]), func(module string) bool {
-				return slices.Contains(used, module)
-			}) {
-			continue
+		if seen.stated[repo] == 1 && len(seen.repos[found[0]]) == 1 &&
+			statedName.MatchString(repo) && !reservedRepo(repo) && repo != file.Name {
+			out[repo] = found[0]
 		}
-
-		out[repo] = found[0]
 	}
 
+	named := namedIn(out, used)
+
+	maps.DeleteFunc(out, func(repo, dep string) bool {
+		return !named[repo] || slices.ContainsFunc(packageModules(dep), func(module string) bool {
+			return named[module]
+		})
+	})
+
 	return out
+}
+
+// namedIn tells which repository and module names of found are among used, reading used once.
+func namedIn(found map[string]string, used []string) map[string]bool {
+	named := map[string]bool{}
+
+	for repo, dep := range found {
+		named[repo] = false
+		for _, module := range packageModules(dep) {
+			named[module] = false
+		}
+	}
+
+	for _, name := range used {
+		if _, asked := named[name]; asked {
+			named[name] = true
+		}
+	}
+
+	return named
 }
 
 // pairs counts the bazel_deps of each repository name, and pairs those that match one
@@ -290,12 +309,6 @@ func readStart(path string) string {
 	}
 
 	return string(text[:min(len(text), maxStarlark)])
-}
-
-func starlarkTokens(text string) []string {
-	return slices.DeleteFunc(starlarkToken.FindAllString(text, -1), func(token string) bool {
-		return strings.HasPrefix(token, "#")
-	})
 }
 
 func (f *ModuleFile) addDep(args map[string][]string) {
