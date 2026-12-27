@@ -133,7 +133,7 @@ func among(list, name string) bool {
 func plain(name string) bool {
 	first := firstRune(name)
 
-	return !among(reserved, name) && strings.ContainsFunc(first, inName) &&
+	return len(name) <= maxWord && !among(reserved, name) && strings.ContainsFunc(first, inName) &&
 		!strings.ContainsAny(name, ".")
 }
 
@@ -170,6 +170,7 @@ type place struct {
 	scope string
 	// context is a word for the heads of the blocks around, which bind names in it.
 	context string
+	within  []string
 	depth   int
 	// open is set where others can reach what stands in the block by its name alone.
 	open bool
@@ -184,7 +185,9 @@ type item struct {
 	members     map[string]bool
 	uses        map[string]bool
 	around      place
-	pub         bool
+	// stated counts the lines of the signature.
+	stated int
+	pub    bool
 	// waits is set for a signature until its first equation.
 	waits bool
 }
@@ -220,10 +223,10 @@ func (s *Set) file(file, raw string) {
 	read := &reader{
 		set: s, mod: mod, base: names[0], file: file, raw: raw, code: code, plain: plain,
 	}
-	top := place{scope: "", context: "", depth: 0, open: true}
+	top := place{scope: "", context: "", within: nil, depth: 0, open: true}
 	lines := read.lines()
 
-	if slices.ContainsFunc(split(code), func(one token) bool { return len(one.text) > maxWord }) {
+	if slices.ContainsFunc(split(code), tooLong) {
 		s.skip(file, "it has a name that is too long")
 
 		return
@@ -239,6 +242,11 @@ func (s *Set) file(file, raw string) {
 	}
 
 	read.block(top, lines)
+}
+
+// tooLong lets a number pass, which plain keeps from being a name.
+func tooLong(one token) bool {
+	return len(one.text) > maxWord && (one.text[0] < '0' || one.text[0] > '9')
 }
 
 // lines gives the lines that hold code.
@@ -473,7 +481,7 @@ func (r *reader) quote(start line, what string) string {
 func (r *reader) begin(around place, lines []line, words []token, marks int) *item {
 	now := &item{
 		around: around, kind: KindDef, short: "", why: "", lines: slices.Clone(lines), known: nil,
-		members: map[string]bool{}, uses: map[string]bool{}, waits: false,
+		members: map[string]bool{}, uses: map[string]bool{}, waits: false, stated: len(lines),
 		pub: slices.Contains(texts(words[:marks]), wordPub),
 	}
 	r.mention(now, words)
@@ -535,10 +543,7 @@ func (r *reader) close(now *item) {
 		key = digest(r.base, now.around.scope, text)
 	} else {
 		r.names(now, name, len(r.set.all))
-		r.set.all = append(r.set.all, Def{
-			Name: key, Kind: now.kind, File: r.file, Text: r.raw[first.from:last.to],
-			First: first.number, Last: last.number,
-		})
+		r.set.all = append(r.set.all, r.definition(now, key))
 	}
 
 	now.uses[now.around.context] = true
@@ -550,6 +555,26 @@ func (r *reader) close(now *item) {
 	one := r.node(text, now.known, slices.Collect(maps.Keys(now.uses)))
 	one.why, one.def, one.pub = now.why, now.short != "", now.pub || now.short == ""
 	r.set.keep(key, one)
+}
+
+func (r *reader) definition(now *item, key string) Def {
+	first, last := now.lines[0], now.lines[len(now.lines)-1]
+
+	return Def{
+		Name: key, Kind: now.kind, File: r.file, Text: r.raw[first.from:last.to],
+		Statement: r.statement(now), Within: now.around.within,
+		First: first.number, Last: last.number, Pub: now.around.open && now.pub,
+	}
+}
+
+// statement gives the source of a signature, or of a whole type.
+func (r *reader) statement(now *item) string {
+	lines := now.lines
+	if now.kind != KindStructure && now.kind != KindInductive {
+		lines = lines[:now.stated]
+	}
+
+	return r.raw[lines[0].from:lines[len(lines)-1].to]
 }
 
 func (r *reader) node(text string, known, uses []string) *node {
@@ -640,6 +665,8 @@ func (r *reader) inner(around place, lines []line, words []token, marks int) *it
 	text := around.context + strings.Join(head, " ")
 	if text != "mutual" {
 		inside.context = digest(text)
+
+		inside.within = r.within(around, lines[0], words[:open+1])
 		r.head(around, lines, words[:open+1], marks, name, inside.context)
 	}
 
@@ -659,6 +686,18 @@ func (r *reader) head(around place, lines []line, words []token, marks int, know
 	one := r.node(text, matched(known), slices.Collect(maps.Keys(about.uses)))
 	one.pub = about.pub
 	r.set.keep(digest(r.base, around.scope, text), one)
+}
+
+// within adds the head of a block to those around, where it binds parameters.
+func (r *reader) within(around place, start line, head []token) []string {
+	if !slices.ContainsFunc(head, func(one token) bool { return bracket(one.text) > 0 }) {
+		return around.within
+	}
+
+	last := head[len(head)-1]
+	text := strings.TrimSpace(r.raw[start.from : last.at+len(last.text)])
+
+	return append(slices.Clip(around.within), text)
 }
 
 // types reads a "data" or a "record" with its members.

@@ -1,0 +1,183 @@
+package defs_test
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rattlery/core/defs"
+)
+
+const found = `abbrev pub one : ℕ
+one = 1
+
+abbrev hidden : ℕ
+hidden = 2
+
+mod Inner where
+  pub two : ℕ
+  two = 2
+
+pub mod Over {A : Type} (x : A) where
+  pub same : x ≡ x
+  unfolding one
+  same = let y = x in refl
+
+pub mod Plain where
+  pub bare : (n : ℕ) → n ≡ n
+
+pub data Unit : Type 0 where
+  unit : Unit
+`
+
+func byName(set *defs.Set) map[string]defs.Def {
+	out := map[string]defs.Def{}
+	all := set.Defs()
+
+	for at := range all {
+		out[strings.TrimPrefix(all[at].Name, "Rattle.hex.specs.A.")] = all[at]
+	}
+
+	return out
+}
+
+func TestDefPublicOrNot(t *testing.T) {
+	t.Parallel()
+
+	read := byName(pkg(ownFile, found))
+	for name, want := range map[string]bool{
+		"one": true, "hidden": false, "Inner.two": false, "Over.same": true,
+	} {
+		if read[name].Pub != want {
+			t.Errorf("%s: got %t", name, !want)
+		}
+	}
+}
+
+func TestDefStatementHoldsNoBody(t *testing.T) {
+	t.Parallel()
+
+	read := byName(pkg(ownFile, found))
+	for name, want := range map[string]string{
+		"one":        "abbrev pub one : ℕ",
+		"Over.same":  "  pub same : x ≡ x",
+		"Plain.bare": "  pub bare : (n : ℕ) → n ≡ n",
+		"Unit":       "pub data Unit : Type 0 where\n  unit : Unit",
+	} {
+		if got := read[name].Statement; got != want {
+			t.Errorf("%s: got %q", name, got)
+		}
+	}
+}
+
+func TestDefWithinNamesTheBlockParameters(t *testing.T) {
+	t.Parallel()
+
+	read := byName(pkg(ownFile, found))
+	want := []string{"pub mod Over {A : Type} (x : A) where"}
+
+	if got := read["Over.same"].Within; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+
+	if got := read["Plain.bare"].Within; len(got) != 0 {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestResolveNamesEveryPlace(t *testing.T) {
+	t.Parallel()
+
+	contract := "specs.A.one × α × specs.A.one"
+	refs := pkg(ownFile, found).Resolve("src/lib.rt", "", contract)[0]
+	got := make([]int, 0, len(refs))
+
+	for at := range refs {
+		ref := &refs[at]
+		got = append(got, ref.At)
+
+		if !strings.HasPrefix(contract[ref.At:], ref.Text) || ref.Path != "" {
+			t.Errorf("got %+v", ref)
+		}
+	}
+
+	if want := []int{0, strings.LastIndex(contract, "specs")}; !slices.Equal(got, want) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestResolveLeavesNamesToOtherLibraries(t *testing.T) {
+	t.Parallel()
+
+	set := defs.Read(map[string][]byte{
+		buildFile: []byte(
+			`rattle_library(name = "hex", deps = ["@one//:json", "@two//:json"])`,
+		),
+		"json/BUILD":        []byte(`rattle_library(name = "json")`),
+		"json/specs/A.antt": []byte(found),
+		"left/BUILD":        []byte(`rattle_library(name = "twice")`),
+		"right/BUILD":       []byte(`rattle_library(name = "twice")`),
+		ownFile:             []byte(found),
+	})
+	source := "ghost { from Rattle.std use List };\n" +
+		"ghost { use Rattle.json.specs.A as json };\n" +
+		"ghost { use Rattle.twice.specs.A as twice };"
+	contract := "List.nil × json.one × twice.one × specs.A.hidden × specs.A.gone"
+	got := []string{}
+
+	for _, ref := range set.Resolve("src/lib.rt", source, contract)[0] {
+		got = append(got, ref.Text+"="+ref.Path+ref.Def.Name)
+	}
+
+	if want := []string{"List.nil=Rattle.std.List.nil"}; !slices.Equal(got, want) {
+		t.Errorf("got %q", got)
+	}
+
+	if got := set.Libraries(); !slices.Equal(got, []string{"hex", "json"}) {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestFindGivesOnlyASurePublicDefinition(t *testing.T) {
+	t.Parallel()
+
+	set := pkg(ownFile, found)
+	if one, ok := set.Find("Rattle.hex.specs.A.one"); !ok || one.Kind != defs.KindAbbrev {
+		t.Errorf("got %+v", one)
+	}
+
+	left := pkg(ownFile, found, "specs/B.antt", "\x00")
+
+	for _, path := range []string{
+		"Rattle.hex.specs.A.hidden", "Rattle.hex.specs.A.gone", strings.Repeat("a.", 1<<20),
+	} {
+		if _, ok := set.Find(path); ok {
+			t.Errorf("found %.40s", path)
+		}
+	}
+
+	if _, ok := left.Find("Rattle.hex.specs.A.one"); ok {
+		t.Error("found beside a file that was left out")
+	}
+}
+
+func TestReadALongNumberButNoLongPath(t *testing.T) {
+	t.Parallel()
+
+	number := strings.Repeat("3", 1000)
+	set := pkg(ownFile, found+"\npub pi : ℕ\npi = "+number+"\n")
+
+	if _, ok := set.Find("Rattle.hex.specs.A.one"); !ok || len(set.Skipped) != 0 {
+		t.Errorf("got %q", set.Skipped)
+	}
+
+	names := make([]string, 10000)
+	for at := range names {
+		names[at] = "n" + strconv.Itoa(at)
+	}
+
+	long := strings.Repeat("1.", 1<<18) + "1"
+
+	quick(t, func() { pkg(ownFile, "from "+long+" use "+strings.Join(names, ", ")+"\n") })
+}

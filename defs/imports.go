@@ -88,6 +88,11 @@ func named(path string, rest []string) (bringing, bool) {
 }
 
 func dotted(path string) bool {
+	// Every import of a list repeats the path before it.
+	if len(path) > maxWord {
+		return false
+	}
+
 	for part := range strings.SplitSeq(path, ".") {
 		if !plain(part) {
 			return false

@@ -51,12 +51,17 @@ const (
 
 // Def is one definition.
 type Def struct {
-	Name  string
-	Kind  string
-	File  string
-	Text  string
-	First int
-	Last  int
+	Name string
+	Kind string
+	File string
+	Text string
+	// Statement is the signature of a definition without its equations, or a whole type.
+	Statement string
+	// Within are the heads of the blocks around that bind parameters, the outermost first.
+	Within []string
+	First  int
+	Last   int
+	Pub    bool
 }
 
 // rustWord stands for the Rust source in the words of what is made from it.
@@ -133,7 +138,7 @@ func Read(files map[string][]byte) *Set {
 		all: nil, Skipped: nil, total: 0, left: budget, kept: 0,
 	}
 	paths := slices.Sorted(maps.Keys(files))
-	set.libraries(files, paths)
+	set.builtFiles(files, paths)
 
 	rust := ""
 
@@ -211,7 +216,7 @@ func (s *Set) skip(file, why string) {
 	s.Skipped = append(s.Skipped, fmt.Sprintf("%q was not read: %s", file, why))
 }
 
-func (s *Set) libraries(files map[string][]byte, paths []string) {
+func (s *Set) builtFiles(files map[string][]byte, paths []string) {
 	for _, file := range paths {
 		if !isBuild(file) {
 			continue
@@ -265,6 +270,10 @@ func (s *Set) declare(dir, build string) {
 	slices.Sort(names)
 
 	for _, name := range slices.Compact(names) {
+		if len(name) > maxWord {
+			continue
+		}
+
 		s.libs[dir] = append(s.libs[dir], name)
 		s.own[name]++
 	}

@@ -21,8 +21,9 @@ func linked(set *defs.Set, contract string, source ...string) []string {
 	refs := set.Resolve("src/lib.rt", strings.Join(source, "\n"), contract)[0]
 	out := make([]string, 0, len(refs))
 
-	for _, ref := range refs {
-		out = append(out, ref.Text+"="+strings.TrimPrefix(ref.Def.Name, "Rattle.hex."))
+	for at := range refs {
+		short := strings.TrimPrefix(refs[at].Def.Name, "Rattle.hex.")
+		out = append(out, refs[at].Text+"="+short)
 	}
 
 	return out
@@ -96,8 +97,8 @@ func TestResolveMembers(t *testing.T) {
 	contract := "specs.Sorted.nil × specs.Frame.Head.size × specs.Sorted.no"
 	got := linked(defs.Read(files(twin)), contract)
 	want := []string{
-		"specs.Frame.Head.size=specs.Twin.Frame.Head",
 		"specs.Sorted.nil=specs.Twin.Sorted",
+		"specs.Frame.Head.size=specs.Twin.Frame.Head",
 	}
 
 	if !slices.Equal(got, want) {

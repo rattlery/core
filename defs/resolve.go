@@ -45,11 +45,17 @@ var (
 // Ref is a name in a contract and the definition it points to.
 type Ref struct {
 	Text string
+	// Path is the full path of a name in a library that the package does not declare. Def is
+	// then empty.
+	Path string
 	Def  Def
+	// At is the byte offset of Text in the contract.
+	At int
 }
 
-// Resolve gives, for each contract of the Rust file source, the names that surely point to a
-// public definition of the package. The file is the source's path. It gives nothing where part of
+// Resolve gives, for each contract of the Rust file source, each place of a name that surely
+// points to a public definition of the package or into another library.
+// The file is the source's path. It gives nothing where part of
 // the package was skipped or the source is over MaxFileBytes, and nothing for a contract over
 // MaxContractBytes.
 func (s *Set) Resolve(file, source string, contracts ...string) [][]Ref {
@@ -239,19 +245,81 @@ func (s *Set) links(seen map[string]string, contract string) []Ref {
 		head, rest, _ := strings.Cut(one.text, ".")
 
 		path := seen[head]
-		if path != "" && !done[head] && !done[one.text] && whole(contract, code, one) {
-			done[one.text] = head != one.text
-			parts, steps := strings.Split(strings.TrimSuffix(path+"."+rest, "."), "."), 0
+		if path == "" || done[head] || done[one.text] || !whole(contract, code, one) ||
+			!s.spend(len(path)+len(rest)) {
+			continue
+		}
 
-			if at := s.find("", parts, &steps); at >= 0 {
-				out = append(out, Ref{Text: one.text, Def: s.all[at]})
-			}
+		if ref, ok := s.ref(strings.TrimSuffix(path+"."+rest, ".")); ok {
+			ref.Text, ref.At = one.text, one.at
+			out = append(out, ref)
 		}
 	}
 
-	slices.SortFunc(out, func(a, b Ref) int { return strings.Compare(a.Text, b.Text) })
+	return out
+}
 
-	return slices.CompactFunc(out, func(a, b Ref) bool { return a.Text == b.Text })
+// ref says what a full path leads to, and false where that gets no link.
+func (s *Set) ref(path string) (Ref, bool) {
+	var out Ref
+
+	parts, steps := strings.Split(path, "."), 0
+
+	switch at := s.follow("", parts, &steps); {
+	case at >= 0:
+		out.Def = s.all[at]
+	case at == none && s.foreign(parts):
+		out.Path = path
+	default:
+		return out, false
+	}
+
+	return out, true
+}
+
+// foreign tells whether a path leads into a library that the package does not declare.
+func (s *Set) foreign(parts []string) bool {
+	if len(parts) <= pathEnd || parts[0] != root {
+		return false
+	}
+
+	library, _, _ := strings.Cut(parts[1], "@")
+
+	return s.own[library] == 0
+}
+
+// Libraries gives the names of the libraries that the package declares exactly once.
+func (s *Set) Libraries() []string {
+	var out []string
+
+	for name, count := range s.own {
+		if count == 1 {
+			out = append(out, name)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
+}
+
+// Find gives the one public definition that a full path surely leads to. It gives none where part
+// of the package was skipped.
+func (s *Set) Find(path string) (Def, bool) {
+	var empty Def
+
+	if len(s.Skipped) > 0 || len(path) > pathEnd*maxWord {
+		return empty, false
+	}
+
+	steps := 0
+
+	at := s.follow("", strings.Split(path, "."), &steps)
+	if at < 0 {
+		return empty, false
+	}
+
+	return s.all[at], true
 }
 
 // joined adds the shorter list to the longer one, so that nested brackets cost no more than flat.
@@ -312,9 +380,9 @@ func binders(tokens []token) map[string]bool {
 	return out
 }
 
-// find gives the one definition that a path leads to from a module, or says that there is none or
+// follow gives the one definition that a path leads to from a module, or says that there is none or
 // no certainty.
-func (s *Set) find(from string, parts []string, steps *int) int {
+func (s *Set) follow(from string, parts []string, steps *int) int {
 	*steps++
 	if *steps > maxSteps || len(parts) > maxParts || !s.spend(stepCost+len(from)) {
 		return unsure
@@ -337,7 +405,7 @@ func (s *Set) find(from string, parts []string, steps *int) int {
 func (s *Set) through(mod *module, parts []string, steps *int) int {
 	best := none
 	for _, module := range mod.globs {
-		best = either(best, s.find("", append(strings.Split(module, "."), parts...), steps))
+		best = either(best, s.follow("", append(strings.Split(module, "."), parts...), steps))
 	}
 
 	if best != none && mod.opaque {
@@ -353,7 +421,7 @@ func (s *Set) below(from string, parts []string, steps *int) int {
 		return none
 	}
 
-	return s.find(strings.TrimPrefix(from+"."+parts[0], "."), parts[1:], steps)
+	return s.follow(strings.TrimPrefix(from+"."+parts[0], "."), parts[1:], steps)
 }
 
 // either gives what two ways lead to, which has to be the same thing.
@@ -381,7 +449,7 @@ func (s *Set) inside(mod *module, parts []string, steps *int) int {
 	case mod.words[parts[0]]:
 		return unsure
 	case passed:
-		return s.find("", append(strings.Split(path, "."), parts[1:]...), steps)
+		return s.follow("", append(strings.Split(path, "."), parts[1:]...), steps)
 	default:
 		return none
 	}

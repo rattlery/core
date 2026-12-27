@@ -105,10 +105,10 @@ func TestResolve(t *testing.T) {
 	}
 
 	want := []string{
-		"Sorted=Sorted",
-		"specs.byte=byte",
-		"twin.Frame.Head=Frame.Head",
 		"twin.encode=encode",
+		"specs.byte=byte",
+		"Sorted=Sorted",
+		"twin.Frame.Head=Frame.Head",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q", got)
