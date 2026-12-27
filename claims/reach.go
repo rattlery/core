@@ -46,6 +46,7 @@ type source struct {
 	functions []*function
 	marks     []string
 	calls     []string
+	inner     []string
 	defines   []string
 	// imports are what a file brings in from other crates, also under a cfg.
 	imports []string
@@ -70,7 +71,8 @@ func readSource(raw string, features []string) *source {
 
 	out := &source{
 		text: "", functions: nil, marks: nil, why: read.why, line: read.line,
-		calls: words(read.calls, kept), defines: nil, spared: read.spared(kept), imports: imports,
+		calls: words(read.calls, kept), inner: words(read.inner, kept), defines: nil,
+		spared: read.spared(kept), imports: imports,
 	}
 	modules := len(modDecl.FindAllIndex(text, -1))
 

@@ -252,9 +252,12 @@ func TestCrateMarksNameWhatIsNotRead(t *testing.T) {
 		"a derive of another crate": {
 			"#![total]\n#[derive(Clone, other::Make)]\nstruct S;", allTotal + unreadCode,
 		},
+		"a macro of another crate in a body": {
+			"#![total]\nfn f() { other::h!() }", allTotal + unreadCode,
+		},
 		"macros that are known": {
 			"#![total]\n#[derive(Clone, std::fmt::Debug)]\nstruct S;\nmacro_rules! m { () => " +
-				"{ fn g() { assert!(true) } } }\nm!();\nstd::thread_local! {}\nfn f() { other::h!() }",
+				"{ fn g() { assert!(true) } } }\nm!();\nstd::thread_local! {}\nfn f() { core::ptr::addr_of!(x); }",
 			allTotal,
 		},
 	} {

@@ -167,9 +167,11 @@ type reader struct {
 	functions []*function
 	crate     []rustToken
 	// types are those whose derives leave out the crate's mark.
-	types   []int
-	macros  []macro
-	calls   []rustToken
+	types  []int
+	macros []macro
+	calls  []rustToken
+	// inner are the macros that a body calls, which write items only if they are foreign.
+	inner   []rustToken
 	defines []rustToken
 	braces  map[int]braceKind
 	closes  []int
@@ -194,6 +196,7 @@ func readRust(text string) *reader {
 		outer:     outermost{open: 0, level: 0, kept: 0},
 		marking:   marking{at: 0, level: 0},
 		calls:     nil,
+		inner:     nil,
 		defines:   nil,
 		braces:    map[int]braceKind{},
 		functions: nil,
