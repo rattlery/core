@@ -736,10 +736,7 @@ func (p *parsed) comprehension(words []lexeme) bool {
 	got := expr.read(0)
 	whole := !expr.failed && !expr.opaque && expr.at == len(shape.list)
 
-	// Each item reads the whole call again.
-	const wordCost = 16
-
-	p.spent += len(got.list) * len(shape.call) * wordCost
+	p.spent += len(got.list) * p.weight(shape.call)
 	if !whole || got.kind != kindList || got.str != "" || p.spent > maxSpent {
 		return false
 	}
@@ -747,6 +744,30 @@ func (p *parsed) comprehension(words []lexeme) bool {
 	p.repeat(shape, got.list)
 
 	return true
+}
+
+// weight is what one reading of a call costs: its words and all the text they stand for.
+func (p *parsed) weight(call []lexeme) int {
+	const wordCost = 16
+
+	out := 0
+
+	for _, word := range call {
+		out += wordCost + len(word.text)
+
+		if word.quoted {
+			continue
+		}
+
+		known := p.vars[word.text]
+		out += len(known.str)
+
+		for _, item := range known.list {
+			out += wordCost + len(item)
+		}
+	}
+
+	return out
 }
 
 // repeat reads the call once for each item, which the name stands for only there.

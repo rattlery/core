@@ -76,6 +76,11 @@ func TestPackageRefusesOtherComprehensions(t *testing.T) {
 			strings.Repeat(`"a",`, 200_000) + `]]`,
 		"variable kept": plain + dep + `[rattle_binary(name = n)` + each + "\n" +
 			`rattle_binary(name = n)`,
+		"long name written once": plain + dep + `[rattle_binary(name = "` +
+			strings.Repeat("x", 300_000) + `") for n in [` + strings.Repeat(`"a",`, 20_000) + `]]`,
+		"long list behind a variable": plain + dep + `L = ["` + strings.Repeat("x", 300_000) +
+			`"]` + "\n" + `[rattle_binary(name = n, outs = L) for n in [` +
+			strings.Repeat(`"a",`, 20_000) + `]]`,
 	} {
 		out := claimed(t, map[string]string{
 			rootBuild: rulesLoad + build + "\n",
