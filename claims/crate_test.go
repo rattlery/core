@@ -68,6 +68,54 @@ func TestPackageWarnsOfATestWithoutALibrary(t *testing.T) {
 	}
 }
 
+func TestPackageSaysNothingOfTheTestOfABinary(t *testing.T) {
+	t.Parallel()
+
+	const more = "\n" + `rattle_binary(name = "bin")` + "\n" +
+		`alias(name = "al", actual = "@//:bin")` + "\n" +
+		`alias(name = "far", actual = ":al")` + "\n" +
+		`[rattle_binary(name = n) for n in ["one", "two"]]`
+
+	for _, crate := range []string{
+		`":bin"`, `"//:bin"`, `"@@//:bin"`, `":al"`, `"far"`, `":two"`,
+	} {
+		got, err := claims.Package(files(t, map[string]string{
+			rootBuild: rulesLoad + `rattle_library(name = "csv")` + more + "\n" +
+				`rattle_test(name = "t", crate = ` + crate + ")\n",
+			libFile: source,
+		}))
+		if err != nil {
+			t.Fatalf("%s: %v", crate, err)
+		}
+
+		if len(got.Libraries[0].Tests) != 0 || len(got.Warnings) != 0 {
+			t.Errorf("%s: %v %q", crate, got.Libraries[0].Tests, got.Warnings)
+		}
+	}
+}
+
+func TestPackageWarnsOfATestOfABinaryElsewhere(t *testing.T) {
+	t.Parallel()
+
+	bundle, err := claims.Package(files(t, map[string]string{
+		rootBuild: rulesLoad + `rattle_library(name = "csv")` + "\n" +
+			`rattle_test(name = "t", crate = "//cli:bin")` + "\n" +
+			`rattle_test(name = "u", crate = ":bin")` + "\n",
+		"cli/BUILD.bazel": rulesLoad + `rattle_binary(name = "bin")` + "\n",
+		libFile:           source,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	all := strings.Join(bundle.Warnings, "\n")
+	for _, name := range []string{`rattle_test "t"`, `rattle_test "u"`} {
+		if !strings.Contains(all, name+" leads to no rattle_library") {
+			t.Errorf("%s: %s", name, all)
+		}
+	}
+}
+
 func TestPackageReadsTheEscapesOfALoadedModule(t *testing.T) {
 	t.Parallel()
 

@@ -169,11 +169,40 @@ func (l *libraries) keep(one *held) {
 		return
 	}
 
+	binaries, aliases := map[string]bool{}, targets(one.build.aliases)
+
 	for _, each := range one.build.calls {
-		if _, given := each.args[wordCrate]; given && each.rule == testRule {
+		if each.rule == binaryRule {
+			binaries[each.text(attrName)] = true
+		}
+	}
+
+	for _, each := range one.build.calls {
+		_, given := each.args[wordCrate]
+		if given && each.rule == testRule && !ofBinary(&each, one.rel, binaries, aliases) {
 			l.tests = append(l.tests, heldTest{pkg: one.rel, file: one.file, call: each})
 		}
 	}
+}
+
+// ofBinary tells a test whose crate is a rattle_binary of its own file, maybe through aliases.
+func ofBinary(test *call, pkg string, binaries map[string]bool, aliases map[string]string) bool {
+	step, parsed := crateOf(test, pkg)
+
+	for followed := 0; parsed && step.pkg == pkg && followed <= maxAliases; followed++ {
+		if binaries[step.name] {
+			return true
+		}
+
+		next, has := aliases[step.name]
+		if !has {
+			break
+		}
+
+		step, parsed = parseLabel(mainRepo(next), pkg)
+	}
+
+	return false
 }
 
 // untied warns of each test whose crate leads to no library, so that none is dropped unsaid.
