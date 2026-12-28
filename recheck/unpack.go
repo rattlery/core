@@ -28,8 +28,8 @@ var owned = []string{
 }
 
 // Unpack extracts the archive into dir, which must not exist but whose parent must, after checking
-// it against hash. The build files that only the checker writes are left out, a MODULE.bazel that declares
-// dependencies is kept as claims.AuthorFile, and a folder is never replaced.
+// it against hash. The build files that only the checker writes are left out, a MODULE.bazel is kept
+// as claims.AuthorFile, and a folder is never replaced.
 func Unpack(data []byte, hash, dir string) error {
 	return UnpackFrom(bytes.NewReader(data), int64(len(data)), hash, dir)
 }
@@ -100,7 +100,6 @@ func Drops(name string, isDir bool) bool {
 	return checkers && (!isDir || stands(lower))
 }
 
-// authoredModule gives the author's MODULE.bazel when it declares anything.
 func authoredModule(dir string, entries []os.DirEntry) []byte {
 	for _, entry := range entries {
 		if entry.Name() != moduleName || !entry.Type().IsRegular() {
@@ -110,9 +109,7 @@ func authoredModule(dir string, entries []os.DirEntry) []byte {
 		path := filepath.Join(dir, moduleName)
 
 		text, err := os.ReadFile(path) //nolint:gosec // the unpacked package
-
-		every := claims.Options{StatedNames: true, RepoRules: true, Sources: nil}
-		if err == nil && len(claims.ReadModuleFile(string(text), every).Deps) > 0 {
+		if err == nil {
 			return text
 		}
 	}

@@ -140,6 +140,13 @@ func TestPackageRefusesAKeyThatABuildWithoutFlagsMayMeet(t *testing.T) {
 	if !errors.Is(err, claims.ErrRefused) {
 		t.Error("no module file", err)
 	}
+
+	tree[claims.AuthorFile] = moduleBazel
+
+	_, err = claims.Package(files(t, tree))
+	if err != nil {
+		t.Error("the unpacked author's file", err)
+	}
 }
 
 func TestPackageRefusesAProcessorThatIsNotPlainByDefault(t *testing.T) {

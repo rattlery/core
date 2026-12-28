@@ -91,7 +91,7 @@ func (p *processors) defined(key string) bool {
 
 func rootMatchers(root string) map[string]bool {
 	found, err := rawBuild(root)
-	if err != nil || !regular(filepath.Join(root, moduleMarker)) {
+	if err != nil || !moduleRoot(root) {
 		return map[string]bool{}
 	}
 
@@ -132,7 +132,7 @@ func (p *processors) named(want label) bool {
 // folder gives the folder of the package pkg of this module.
 func (p *processors) folder(pkg string) (string, bool) {
 	dir := p.root
-	if !regular(filepath.Join(dir, moduleMarker)) {
+	if !moduleRoot(dir) {
 		return "", false
 	}
 
@@ -169,6 +169,11 @@ func (p *processors) assigned(want label) (value, bool) {
 	}
 
 	return assignment(string(raw), want.name)
+}
+
+// moduleRoot also takes the author's file under the name an unpacked package keeps it.
+func moduleRoot(dir string) bool {
+	return regular(filepath.Join(dir, moduleMarker)) || regular(filepath.Join(dir, AuthorFile))
 }
 
 func leavesModule(dir string) bool {

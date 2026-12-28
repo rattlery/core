@@ -106,7 +106,7 @@ func AllProved(props []Property) bool
 
 `Unpack` extracts the archive into `dir`, which must not exist (`ErrExists`) and whose parent must exist, by the rules of `spec/archive.md` (`archive.Extract`, checked against `hash`). `dir` is cleaned first, so a trailing separator is harmless. After extraction it removes every file of the root named, in any ASCII case, `MODULE.bazel`, `MODULE.bazel.lock`, `WORKSPACE`, `WORKSPACE.bazel` or `REPO.bazel`, or ending in `.bazelrc`, since only the checker writes these and an ordinary Bazel project has its own. A folder with such a name stays, since Bazel does not read it. A folder named `.bazelrc`, or whose name starts with `MODULE.bazel`, is removed too, since the checker writes a file there.
 
-Whatever the archive holds as `MODULE.bazel.authored`, in any ASCII case, is removed. A file `MODULE.bazel` of the root that has a `bazel_dep` is then written back under that name, so that the names under Repository names can still be read.
+Whatever the archive holds as `MODULE.bazel.authored`, in any ASCII case, is removed. A file `MODULE.bazel` of the root is then written back under that name, so that the names under Repository names can still be read and the root still counts as a module's.
 
 It is all or nothing: a refusal writes nothing, and a folder that appears at `dir` meanwhile is never replaced, because `archive.Extract` publishes the folder with its own no-replace rename.
 
