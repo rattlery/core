@@ -160,7 +160,7 @@ A BUILD file may hold:
 - Variables set to strings, numbers, booleans, lists, dictionaries and tuples, joined with `+`, or for numbers `-`, `*` and `<<`. `glob`, `select` and `Label`.
 - `package()` with `default_visibility`, `default_testonly`, `default_deprecation`, `default_applicable_licenses` and `default_package_metadata`.
 - `rattle_library`, `rattle_test` and `rattle_binary` with keyword arguments.
-- `[rattle_binary(...) for x in <list of strings>]` as a whole statement, with one loop and no condition. It is read as those calls written out. Any other comprehension leaves every library of the file unclaimed.
+- `[rattle_binary(...) for x in <list of strings>]` or `[rattle_test(...) for x in <list of strings>]` as a whole statement, with one loop and no condition. It is read as those calls written out. Any other comprehension leaves every library of the file unclaimed.
 - `alias`, `config_setting`, `exports_files`, `filegroup`, `genrule`, `licenses`, `package_group`, `test_suite`, and the `cc_`, `py_` and `sh_` rules.
 
 `crate_env` is only what `env!` and `option_env!` find in the crate: the Rattle rules pass it to the compiler as `--env <crate>/<name>=<value>` and never as the environment of the process. So no name in it can change the compiler, the logic or the machine, and any name is taken. It is part of the archive, so a re-check proves the same code. A test need not set it, since the library is built as a target of its own.
