@@ -22,8 +22,8 @@ func TestPackageClaimsBesideBinariesOfAComprehension(t *testing.T) {
 	for name, want := range map[string][]string{
 		"json":  {":json"},
 		"http":  {":http"},
-		"email": nil,
-		"axum":  nil,
+		"email": {":email"},
+		"axum":  {":axum", "core:axum_core"},
 	} {
 		kept := "testdata/comprehension/" + name + ".BUILD"
 
