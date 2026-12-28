@@ -242,7 +242,80 @@ func parseTarget(dir, text string) (target, error) {
 		return target{}, fmt.Errorf("%w: expected one rattle_library, found %d", ErrBad, len(libs))
 	}
 
-	lib := libs[0]
+	return targetOf(dir, &libs[0], tests)
+}
+
+// Libraries names the rattle_library targets of the folder at dir, when each reads well alone.
+// A library that sets proved = False is never claimed, so its settings are not judged.
+func Libraries(dir string) ([]string, error) {
+	found, err := rawBuild(dir)
+	if err != nil {
+		return nil, err
+	}
+
+	build := parseBuild(dir, found.text)
+	if build.why != "" {
+		return nil, fmt.Errorf("%w: BUILD line %d: %s", ErrBad, build.line, build.why)
+	}
+
+	libs, tests, err := splitCalls(build.calls)
+	if err != nil {
+		return nil, err
+	}
+
+	names, err := named(dir, libs, tests)
+	if err != nil {
+		return nil, err
+	}
+
+	cache := newForeignCache()
+
+	_, err = cache.look(dir, dependencyPatterns(dir, found.text))
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBad, err)
+	}
+
+	return names, nil
+}
+
+func named(dir string, libs []call, tests []string) ([]string, error) {
+	names, proved := make([]string, 0, len(libs)), false
+
+	for idx := range libs {
+		lib := &libs[idx]
+		name := lib.text(attrName)
+
+		if len(libs) > 1 && (!targetName.MatchString(name) || slices.Contains(names, name)) {
+			return nil, fmt.Errorf("%w: a rattle_library has no plain name of its own", ErrBad)
+		}
+
+		names = append(names, name)
+
+		if unprovedLibrary(lib) {
+			continue
+		}
+
+		pkg, failed := targetOf(dir, lib, tests)
+		if failed != nil {
+			return nil, failed
+		}
+
+		failed = plainModules(dir, pkg.root)
+		if failed != nil {
+			return nil, failed
+		}
+
+		proved = true
+	}
+
+	if !proved {
+		return nil, fmt.Errorf("%w: no rattle_library here sets proved = True", ErrBuild)
+	}
+
+	return names, nil
+}
+
+func targetOf(dir string, lib *call, tests []string) (target, error) {
 	pkg := target{
 		library:  lib.text(attrName),
 		tests:    tests,
@@ -251,7 +324,7 @@ func parseTarget(dir, text string) (target, error) {
 		open:     lib.list(attrUnproved),
 		axioms:   slices.Concat([]string{}, lib.list(attrAxioms)),
 		foreign:  false,
-		root:     rootFile(&lib),
+		root:     rootFile(lib),
 		features: lib.list(attrFeatures),
 	}
 
@@ -263,12 +336,12 @@ func parseTarget(dir, text string) (target, error) {
 		return target{}, fmt.Errorf("%w: an unproved module has too long a name", ErrBad)
 	}
 
-	err = provedTrue(&lib)
+	err := provedTrue(lib)
 	if err != nil {
 		return target{}, err
 	}
 
-	return pkg, harmless(dir, &lib)
+	return pkg, harmless(dir, lib)
 }
 
 // harmless refuses an attribute that could change what the rules prove, and any unknown one.
