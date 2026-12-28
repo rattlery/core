@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -18,12 +19,13 @@ import (
 )
 
 const (
-	greeting     = "hello"
-	buildFile    = "MODULE.bazel"
-	aFile        = "a.txt"
-	oldWorkspace = "WORKSPACE.bazel"
-	admitted     = "admitted"
-	holeStatus   = "hole"
+	greeting      = "hello"
+	buildFile     = "MODULE.bazel"
+	aFile         = "a.txt"
+	oldWorkspace  = "WORKSPACE.bazel"
+	admitted      = "admitted"
+	holeStatus    = "hole"
+	rootBuildFile = "BUILD.bazel"
 )
 
 func vectors(tb testing.TB) [][2]string {
@@ -210,7 +212,7 @@ func TestUnpackDropsBuildFiles(t *testing.T) {
 
 	for _, name := range []string{
 		buildFile, "MODULE.bazel.lock", "WORKSPACE", oldWorkspace, "REPO.bazel", "x.bazelrc",
-		".bazelrc", "BUILD.bazel", "sub/MODULE.bazel",
+		".bazelrc", rootBuildFile, "sub/MODULE.bazel",
 	} {
 		path := filepath.Join(source, filepath.FromSlash(name))
 
@@ -237,9 +239,14 @@ func TestUnpackDropsBuildFiles(t *testing.T) {
 	}
 
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 2 || entries[0].Name() != "BUILD.bazel" ||
-		entries[1].Name() != "sub" {
-		t.Fatalf("got %v %v", entries, err)
+
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+
+	if err != nil || !slices.Equal(names, []string{rootBuildFile, claims.AuthorFile, "sub"}) {
+		t.Fatalf("got %v %v", names, err)
 	}
 
 	_, err = os.Stat(filepath.Join(dir, "sub", buildFile))
@@ -276,6 +283,51 @@ func TestUnpackKeepsTheAuthorsDeclarations(t *testing.T) {
 		_, err = os.Stat(filepath.Join(dir, buildFile))
 		if !errors.Is(err, os.ErrNotExist) {
 			t.Error(name, err)
+		}
+	}
+}
+
+func TestUnpackedPackageKeepsItsProcessorClaims(t *testing.T) {
+	t.Parallel()
+
+	const build = `load("@rattle//bazel:rules.bzl", "rattle_library")
+config_setting(name = "avx512", define_values = {"a": "b"})
+rattle_library(name = "demo", processor = select({
+    "//:avx512": "x86-64-v4+vbmi2+vnni+vpopcntdq",
+    "//conditions:default": "",
+}))
+`
+
+	for what, one := range map[string]struct {
+		file    string
+		claimed bool
+	}{
+		"no dependency": {buildFile, true},
+		"no file":       {"other.txt", false},
+		"only planted":  {claims.AuthorFile, false},
+		"a folder":      {buildFile + "/a", false},
+		"below":         {"sub/" + buildFile, false},
+	} {
+		data := packageTar(t, map[string]string{
+			rootBuildFile: build,
+			rootCode:      "fn one() -> u8 { 1 }\n",
+			one.file:      "module(name = \"a\")\n",
+		})
+		dir := filepath.Join(t.TempDir(), "pkg")
+
+		err := recheck.Unpack(data, manifest.Hash(data), dir)
+		if err != nil {
+			t.Fatal(what, err)
+		}
+
+		_, err = claims.Package(dir)
+		if (err == nil) != one.claimed || err != nil && !errors.Is(err, claims.ErrRefused) {
+			t.Error(what, err)
+		}
+
+		_, err = os.Stat(filepath.Join(dir, buildFile))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Error(what, err)
 		}
 	}
 }

@@ -13,8 +13,7 @@ import (
 	"github.com/rattlery/core/manifest"
 )
 
-// AuthorFile is where an unpacked package keeps the MODULE.bazel its author wrote, when that
-// file declares dependencies.
+// AuthorFile is where an unpacked package keeps the MODULE.bazel its author wrote.
 const AuthorFile = "MODULE.bazel.authored"
 
 const (
