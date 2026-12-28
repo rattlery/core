@@ -392,6 +392,66 @@ func TestAnUnprovedModuleLeavesTheWholeCrateAssumed(t *testing.T) {
 	}
 }
 
+func TestATestOnlyModuleInUnprovedTestsMarksNothing(t *testing.T) {
+	t.Parallel()
+
+	const (
+		listed = `unproved_tests = ["tests"]`
+		behind = "#[cfg(test)]\nmod tests;\n"
+		beside = "src/tests.rt"
+	)
+
+	for what, one := range map[string]struct {
+		attr, declares, file, want string
+	}{
+		"a file":             {listed, behind, beside, stateProved},
+		"a folder":           {listed, behind, "src/tests/lib.rt", stateProved},
+		"inside that file":   {`unproved_tests = ["tests-helpers"]`, behind, beside, stateProved},
+		"no file of its own": {listed, "mod tests {}\n", "src/other.rt", stateAssumed},
+		"a name of no file":  {`unproved_tests = ["gone"]`, behind, beside, stateAssumed},
+		"in unproved":        {`unproved = ["tests"]`, behind, beside, stateAssumed},
+		"in both lists":      {`unproved = ["tests"], ` + listed, behind, beside, stateAssumed},
+		"in the library too": {listed, "mod tests;\n", beside, stateProved},
+	} {
+		plan, err := claims.Bazel(files(t, map[string]string{
+			rootBuild: rulesLoad + "rattle_library(name = \"sha1\", " + one.attr + ")\n",
+			libFile:   "#![never_panics]\n" + one.declares + source,
+			one.file:  strings.ReplaceAll(source, "blocks_for", "other"),
+		}))
+		if err != nil {
+			t.Fatal(what, err)
+		}
+
+		rootClaims(t, what, plan.Properties, one.want)
+	}
+}
+
+func rootClaims(t *testing.T, what string, props []claims.Property, want string) {
+	t.Helper()
+
+	seen := 0
+
+	for _, prop := range props {
+		switch {
+		case prop.Covers == "crate" || strings.HasPrefix(prop.Name, "blocks_for"):
+			seen++
+
+			if prop.Status != want {
+				t.Errorf("%s: %q is %q", what, prop.Name, prop.Status)
+			}
+		case what == "in the library too" && strings.HasPrefix(prop.Name, "other"):
+			if prop.Status != stateAssumed {
+				t.Errorf("%s: %q is %q", what, prop.Name, prop.Status)
+			}
+		default:
+		}
+	}
+
+	if seen < 2 {
+		t.Errorf("%s: %d claims of the root", what, seen)
+	}
+}
+
 func TestAnUnprovedInlineModuleWithAChildFile(t *testing.T) {
 	t.Parallel()
 

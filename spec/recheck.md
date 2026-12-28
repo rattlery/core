@@ -229,7 +229,7 @@ Every claim of an `asm fn` names its processor in the `scope`, as in `only on x8
 
 Each part of a `scope` from another rule follows after a semicolon and a space.
 
-A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files. Such a name is at most 200 bytes, and a longer one is refused.
+A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files. A name of `unproved_tests` has a file of its own also when only the tests compile that file, and then marks no other file, since the library's build leaves none of them out. Such a name is at most 200 bytes, and a longer one is refused.
 
 A library with a non-empty `unproved` is not proved memory safe as a whole, so its memory safety and every `#![total]` or `#![never_panics]` mark are `assumed` too. `unproved_tests` only leaves out modules of the test build and does not do this.
 

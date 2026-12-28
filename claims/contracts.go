@@ -178,7 +178,8 @@ func (c *collection) add(prop *Property, module string, from *function) {
 
 func fromCode(dir string, pkg *target, into *collection) {
 	sources, unread := reachable(dir, pkg.root, pkg.features)
-	open := leftOut(sources, pkg.unproved)
+	held := listFiles(filepath.Join(dir, "src"), ".rt", ".rs")
+	open := leftOut(sources, pkg.unproved, len(pkg.open), held)
 
 	var left spared
 
@@ -188,7 +189,7 @@ func fromCode(dir string, pkg *target, into *collection) {
 		left.add(&one.spared)
 	}
 
-	for _, rel := range listFiles(filepath.Join(dir, "src"), ".rt", ".rs") {
+	for _, rel := range held {
 		one, compiles := sources[rel]
 		if !compiles {
 			continue
@@ -288,19 +289,40 @@ type modules struct {
 }
 
 // Rattle names a module by its path with "-" between the parts.
-func leftOut(sources map[string]*source, unproved []string) map[string]bool {
+func fileModules(rels []string) map[string]bool {
+	files := map[string]bool{"": true}
+	for _, rel := range rels {
+		files[strings.TrimPrefix(modulePath("", rel), "::")] = true
+	}
+
+	return files
+}
+
+func leftOut(
+	sources map[string]*source,
+	unproved []string,
+	own int,
+	held []string,
+) map[string]bool {
 	tree := moduleTree(sources)
 	whole, inline := map[string]bool{}, map[string]bool{}
+	onDisk := fileModules(held)
 
-	for _, name := range unproved {
+	for idx, name := range unproved {
 		module := strings.ReplaceAll(name, "-", "::")
 		whole[module] = true
 
-		if tree.files[module] {
+		// The library's build never leaves out unproved_tests, so a file only the tests compile marks nothing.
+		files := tree.files
+		if idx >= own {
+			files = onDisk
+		}
+
+		if files[module] {
 			continue
 		}
 
-		for !tree.files[module] {
+		for !files[module] {
 			module = module[:max(strings.LastIndex(module, "::"), 0)]
 		}
 
