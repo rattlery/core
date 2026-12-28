@@ -211,7 +211,7 @@ func (l *libraries) untied(walk *closure) []string {
 
 	for _, one := range l.tests {
 		crate, ok := crateOf(&one.call, one.pkg)
-		if ok && walk.isLibrary(walk.actual(crate)) {
+		if ok && (walk.isLibrary(walk.actual(crate)) || walk.silent(crate, one.pkg)) {
 			continue
 		}
 
@@ -673,6 +673,7 @@ func obeyed(rel string, entry fs.DirEntry) bool {
 
 type folder struct {
 	libraries map[string]call
+	binaries  map[string]bool
 	aliases   map[string]string
 	file      string
 	tests     []call
@@ -774,13 +775,14 @@ func (c *closure) claimed(want label) (target, error) {
 		foreign:  false,
 		root:     rootFile(&lib),
 		features: lib.list(attrFeatures),
+		unlisted: nil,
 	}
 
 	if tooLong(pkg.unproved) {
 		return target{}, refuse("%s names an unproved module too long to be one", want.name)
 	}
 
-	pkg.tests, err = testsOf(&lib, want.name, c.testsFor(want))
+	err = testsOf(&pkg, &lib, want, c.folders[want.pkg].file, c.testsFor(want))
 	if err != nil {
 		return target{}, err
 	}
@@ -821,29 +823,53 @@ func crateOf(test *call, pkg string) (label, bool) {
 	return parseLabel(mainRepo(test.text(wordCrate)), pkg)
 }
 
-// testsOf names the tests of a library, and refuses a setting that could change what it proves.
-func testsOf(lib *call, name string, tests []call) ([]string, error) {
-	var names []string
-
+// testsOf names the tests of a library, and refuses a setting that could change what it proves. A
+// test whose crate only an alias or a newer reading leads to the library is left out instead.
+func testsOf(pkg *target, lib *call, want label, file string, tests []call) error {
 	for _, test := range tests {
-		if test.flaw != "" {
-			return nil, refuse("a test of %s, line %d: %s", name, test.line, test.flaw)
-		}
+		fault, why := unlistable(&test, lib, want.name)
 
-		if !targetName.MatchString(test.text(attrName)) {
-			return nil, refuse("a test of %s has no plain name", name)
+		switch {
+		case why == nil:
+			pkg.tests = append(pkg.tests, test.text(attrName))
+		case plainCrate(&test, want):
+			return why
+		default:
+			pkg.unlisted = append(pkg.unlisted, fmt.Sprintf(
+				"%s line %d: the rattle_test %s is not listed as a test: %s",
+				quoted(file, quotedPath), test.line, quoted(test.text(attrName), quotedName), fault,
+			))
 		}
-
-		for _, key := range slices.Sorted(maps.Keys(test.args)) {
-			if !harmlessOnTest(&test, key) && !repeats(&test, lib, key) {
-				return nil, refuse("a test of %s, line %d, sets %.40s", name, test.line, key)
-			}
-		}
-
-		names = append(names, test.text(attrName))
 	}
 
-	return names, nil
+	return nil
+}
+
+// plainCrate tells a crate that names the library in so many words.
+func plainCrate(test *call, want label) bool {
+	named, ok := parseLabel(test.text(wordCrate), want.pkg)
+
+	return ok && named == want && !test.args[wordCrate].respelt
+}
+
+// unlistable says why a test cannot be listed, and the refusal that this is for a plain crate.
+func unlistable(test, lib *call, name string) (string, error) {
+	if test.flaw != "" {
+		return test.flaw, refuse("a test of %s, line %d: %s", name, test.line, test.flaw)
+	}
+
+	if !targetName.MatchString(test.text(attrName)) {
+		return "it has no plain name", refuse("a test of %s has no plain name", name)
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(test.args)) {
+		if !harmlessOnTest(test, key) && !repeats(test, lib, key) {
+			return fmt.Sprintf("it sets %.40s", key),
+				refuse("a test of %s, line %d, sets %.40s", name, test.line, key)
+		}
+	}
+
+	return "", nil
 }
 
 // harmlessOnTest tells a setting of a test that leaves alone what the library's proofs cover.
@@ -982,6 +1008,35 @@ func (c *closure) actual(want label) label {
 	}
 
 	return want
+}
+
+// silent tells a crate, seen from the package from, that needs no warning: it leads to a
+// rattle_binary, or into a BUILD file of another folder that cannot be read.
+func (c *closure) silent(crate label, from string) bool {
+	for followed := 0; followed <= maxAliases; followed++ {
+		loaded, err := c.load(crate.pkg)
+		if err != nil {
+			_, missing := rawBuild(filepath.Join(c.root, filepath.FromSlash(crate.pkg)))
+
+			return crate.pkg != from && missing == nil
+		}
+
+		if loaded.binaries[crate.name] {
+			return true
+		}
+
+		next, found := loaded.aliases[crate.name]
+		if !found {
+			break
+		}
+
+		crate, found = parseLabel(mainRepo(next), crate.pkg)
+		if !found {
+			break
+		}
+	}
+
+	return false
 }
 
 func (c *closure) isLibrary(want label) bool {
@@ -1324,7 +1379,10 @@ func libraryNames(build string) (hook.Declared, bool) {
 }
 
 func index(calls []call) folder {
-	out := folder{libraries: map[string]call{}, tests: nil, file: "", aliases: nil}
+	out := folder{
+		libraries: map[string]call{}, binaries: map[string]bool{},
+		tests: nil, file: "", aliases: nil,
+	}
 
 	for _, one := range calls {
 		switch one.rule {
@@ -1334,6 +1392,8 @@ func index(calls []call) folder {
 			}
 		case testRule:
 			out.tests = append(out.tests, one)
+		case binaryRule:
+			out.binaries[one.text(attrName)] = true
 		default:
 		}
 	}

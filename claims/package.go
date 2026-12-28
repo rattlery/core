@@ -58,7 +58,7 @@ func (l *libraries) bundle(root string) (Bundle, error) {
 
 	out.Warnings = slices.Concat(l.warnings, out.Warnings)
 	if err == nil {
-		out.Warnings = append(out.Warnings, l.untied(walk)...)
+		out.Warnings = append(out.Warnings, l.unlisted(walk, out.Libraries)...)
 	}
 
 	left := uncovered(l.missing)
@@ -71,6 +71,25 @@ func (l *libraries) bundle(root string) (Bundle, error) {
 	}
 
 	return out, err
+}
+
+// maxTestWarnings is how many tests of a package are warned of one by one.
+const maxTestWarnings = 20
+
+// unlisted warns of the tests of a package that are listed for no library.
+func (l *libraries) unlisted(walk *closure, plans []Plan) []string {
+	out := l.untied(walk)
+	for idx := range plans {
+		out = append(out, plans[idx].pkg.unlisted...)
+	}
+
+	if left := len(out) - maxTestWarnings; left > 0 {
+		out = append(out[:maxTestWarnings], fmt.Sprintf(
+			"%d more warnings of tests that are not listed are left out", left,
+		))
+	}
+
+	return out
 }
 
 // leading gives the first warning, and how many more there are.

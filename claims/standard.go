@@ -125,7 +125,7 @@ func withCore(calls []call) []call {
 		deps := slices.DeleteFunc(slices.Clone(lib.list("deps")), func(dep string) bool {
 			return strings.TrimSuffix(dep, ":"+coreLibrary) == below
 		})
-		lib.args["deps"] = value{str: "", list: append(deps, below), kind: kindList}
+		lib.args["deps"] = value{str: "", list: append(deps, below), kind: kindList, respelt: false}
 	}
 
 	return calls

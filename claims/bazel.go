@@ -34,6 +34,8 @@ type target struct {
 	open     []string
 	axioms   []string
 	features []string
+	// unlisted warns of each test that is left out of tests.
+	unlisted []string
 	proved   bool
 	// foreign gives memory safety the scope ForeignScope.
 	foreign bool
@@ -334,6 +336,7 @@ func targetOf(
 		foreign:  false,
 		root:     rootFile(lib),
 		features: lib.list(attrFeatures),
+		unlisted: nil,
 	}
 
 	if pkg.library == "" {

@@ -148,12 +148,13 @@ func repoRules(opts []Options) map[string]bool {
 func LabelRepos(text string) []string {
 	var repos []string
 
-	for _, token := range starlarkTokens(text) {
+	tokens := starlarkTokens(text)
+	for idx, token := range tokens {
 		if len(token) < len(`"@"`) || token[0] != '"' && token[0] != '\'' {
 			continue
 		}
 
-		rest, external := strings.CutPrefix(tokenString(token), "@")
+		rest, external := strings.CutPrefix(tokenValue(tokens, idx), "@")
 		if repo, _, _ := strings.Cut(rest, "//"); external && statedName.MatchString(repo) {
 			repos = append(repos, repo)
 		}
@@ -428,7 +429,7 @@ func callArgs(tokens []string) map[string][]string {
 		case depth == 1 && followedBy(tokens, idx, "="):
 			key = token
 		case key != "" && plainValue(tokens, idx, depth):
-			args[key] = append(args[key], tokenString(token))
+			args[key] = append(args[key], tokenValue(tokens, idx))
 		default:
 		}
 	}

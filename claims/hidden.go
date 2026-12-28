@@ -226,12 +226,14 @@ func (p *parsed) unexplained(word lexeme, base string, method bool, given spelt)
 }
 
 // receiver gives what a method is called on.
-func receiver(words []lexeme, at int) (lexeme, bool) {
-	if at < 2 || words[at-1].quoted || words[at-1].text != "." {
-		return lexeme{text: "", line: 0, quoted: false, opaque: false, head: false}, false
+func receiver(words []lexeme, called int) (lexeme, bool) {
+	if called < 2 || words[called-1].quoted || words[called-1].text != "." {
+		var none lexeme
+
+		return none, false
 	}
 
-	return words[at-2], true
+	return words[called-2], true
 }
 
 // given is where the values of two arguments of a call start, or 0.
