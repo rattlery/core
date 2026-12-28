@@ -182,9 +182,10 @@ type expression struct {
 	// spent counts what the whole file has joined and copied, which can grow without end.
 	spent *int
 	vars  map[string]value
-	// follow maps a loaded name to its module, and followed counts its uses, in a Rattle rule.
+	// follow maps a loaded name to its module, and followed keeps the words that use one as the
+	// processor of a Rattle rule.
 	follow   map[string]string
-	followed map[string]int
+	followed map[*lexeme]bool
 	words    []lexeme
 	at       int
 	depth    int
@@ -531,7 +532,7 @@ type parsed struct {
 	// bound counts the loads of each name, and follow and followed are those of expression.
 	bound    map[string]int
 	follow   map[string]string
-	followed map[string]int
+	followed map[*lexeme]bool
 	// matchers tells of each native config_setting whether only a --define can meet it.
 	matchers map[string]bool
 	uses     []use
@@ -606,7 +607,7 @@ func parseBuild(dir, text string) parsed {
 		uses:     nil,
 		bound:    map[string]int{},
 		follow:   map[string]string{},
-		followed: map[string]int{},
+		followed: map[*lexeme]bool{},
 		matchers: map[string]bool{},
 		line:     0,
 		hidden:   0,

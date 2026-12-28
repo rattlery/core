@@ -319,8 +319,8 @@ func (e *expression) processorValue() (value, bool) {
 
 	word := e.peek()
 	if module, ok := e.follow[word]; ok && ends(1) {
+		e.followed[&e.words[e.at]] = true
 		e.at++
-		e.followed[word]++
 
 		return value{str: word, list: []string{module}, kind: kindNamed}, true
 	}
@@ -346,18 +346,23 @@ func (p *parsed) onlyAsProcessor(words []lexeme) {
 		return
 	}
 
-	seen := map[string]int{}
 	lines := map[string]int{}
+	other := map[string]bool{}
 
-	for _, word := range words {
-		if _, used := p.followed[word.text]; used && !word.quoted {
-			seen[word.text]++
+	for word := range p.followed {
+		lines[word.text] = 0
+	}
+
+	for index := range words {
+		word := &words[index]
+		if _, used := lines[word.text]; used && !word.quoted {
 			lines[word.text] = word.line
+			other[word.text] = other[word.text] || !p.followed[word]
 		}
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(p.followed)) {
-		if p.bound[name] != 1 || seen[name] != p.followed[name] {
+	for _, name := range slices.Sorted(maps.Keys(lines)) {
+		if p.bound[name] != 1 || other[name] {
 			p.doubtf(
 				lines[name], "it uses %s for more than processor",
 				quoted(name, quotedWord),
