@@ -259,6 +259,13 @@ func (e *expression) spend(got value) bool {
 
 	*e.spent += len(got.str) + header*len(got.list)
 
+	// The text of the items costs too, since what takes the list reads each of them again.
+	if *e.spent <= maxSpent {
+		for _, item := range got.list {
+			*e.spent += len(item)
+		}
+	}
+
 	return *e.spent <= maxSpent
 }
 

@@ -242,7 +242,7 @@ func parseTarget(dir, text string) (target, error) {
 		return target{}, fmt.Errorf("%w: expected one rattle_library, found %d", ErrBad, len(libs))
 	}
 
-	return targetOf(dir, &libs[0], tests)
+	return targetOf(dir, &libs[0], tests, globOrList, newProcessors(dir))
 }
 
 // Libraries names the rattle_library targets of the folder at dir, when each reads well alone.
@@ -279,25 +279,31 @@ func Libraries(dir string) ([]string, error) {
 }
 
 func named(dir string, libs []call, tests []string) ([]string, error) {
-	names, proved := make([]string, 0, len(libs)), false
+	names, taken := make([]string, 0, len(libs)), map[string]bool{}
+	// A file may declare any number of libraries, so what they share is read once.
+	laid, processor, roots := listedOnce(), newProcessors(dir), map[string]bool{}
 
 	for idx := range libs {
 		lib := &libs[idx]
 		name := lib.text(attrName)
 
-		if len(libs) > 1 && (!targetName.MatchString(name) || slices.Contains(names, name)) {
+		if len(libs) > 1 && (!targetName.MatchString(name) || taken[name]) {
 			return nil, fmt.Errorf("%w: a rattle_library has no plain name of its own", ErrBad)
 		}
 
-		names = append(names, name)
+		names, taken[name] = append(names, name), true
 
 		if unprovedLibrary(lib) {
 			continue
 		}
 
-		pkg, failed := targetOf(dir, lib, tests)
+		pkg, failed := targetOf(dir, lib, tests, laid, processor)
 		if failed != nil {
 			return nil, failed
+		}
+
+		if roots[pkg.root] {
+			continue
 		}
 
 		failed = plainModules(dir, pkg.root)
@@ -305,17 +311,19 @@ func named(dir string, libs []call, tests []string) ([]string, error) {
 			return nil, failed
 		}
 
-		proved = true
+		roots[pkg.root] = true
 	}
 
-	if !proved {
+	if len(roots) == 0 {
 		return nil, fmt.Errorf("%w: no rattle_library here sets proved = True", ErrBuild)
 	}
 
 	return names, nil
 }
 
-func targetOf(dir string, lib *call, tests []string) (target, error) {
+func targetOf(
+	dir string, lib *call, tests []string, laid layout, processor *processors,
+) (target, error) {
 	pkg := target{
 		library:  lib.text(attrName),
 		tests:    tests,
@@ -341,12 +349,12 @@ func targetOf(dir string, lib *call, tests []string) (target, error) {
 		return target{}, err
 	}
 
-	return pkg, harmless(dir, lib)
+	return pkg, harmless(dir, lib, laid, processor)
 }
 
 // harmless refuses an attribute that could change what the rules prove, and any unknown one.
-func harmless(dir string, lib *call) error {
-	if key := untaken(dir, lib, globOrList, newProcessors(dir)); key != "" {
+func harmless(dir string, lib *call, laid layout, processor *processors) error {
+	if key := untaken(dir, lib, laid, processor); key != "" {
 		return fmt.Errorf(
 			"%w: the rattle_library sets %.40s, which the hub does not take: remove it",
 			ErrBad, key,
@@ -402,22 +410,36 @@ func usualGlob(_ string, patterns []string, got value) bool {
 }
 
 func globOrList(dir string, patterns []string, got value) bool {
-	if got.kind != kindList || got.str != "" {
-		return usualGlob(dir, patterns, got)
-	}
+	return listedOnce()(dir, patterns, got)
+}
 
-	var matched []string
+// listedOnce is globOrList for many libraries, which lists the folders of the patterns once.
+func listedOnce() layout {
+	listed := map[string][]string{}
 
-	for _, pattern := range patterns {
-		folder, _, _ := strings.Cut(pattern, "/")
-		for _, rel := range listFiles(filepath.Join(dir, folder), ".antt") {
-			matched = append(matched, folder+"/"+rel)
+	return func(dir string, patterns []string, got value) bool {
+		if got.kind != kindList || got.str != "" {
+			return usualGlob(dir, patterns, got)
 		}
+
+		key := dir + "\x00" + strings.Join(patterns, "\x00")
+
+		matched, known := listed[key]
+		if !known {
+			for _, pattern := range patterns {
+				folder, _, _ := strings.Cut(pattern, "/")
+				for _, rel := range listFiles(filepath.Join(dir, folder), ".antt") {
+					matched = append(matched, folder+"/"+rel)
+				}
+			}
+
+			slices.Sort(matched)
+			listed[key] = matched
+		}
+
+		return len(got.list) == len(matched) &&
+			slices.Equal(slices.Sorted(slices.Values(got.list)), matched)
 	}
-
-	slices.Sort(matched)
-
-	return slices.Equal(slices.Sorted(slices.Values(got.list)), matched)
 }
 
 // unaffecting tells whether a value leaves alone what is built and where the build runs.
