@@ -153,7 +153,7 @@ func LabelRepos(text string) []string {
 			continue
 		}
 
-		rest, external := strings.CutPrefix(token[1:len(token)-1], "@")
+		rest, external := strings.CutPrefix(tokenString(token), "@")
 		if repo, _, _ := strings.Cut(rest, "//"); external && statedName.MatchString(repo) {
 			repos = append(repos, repo)
 		}
@@ -428,7 +428,7 @@ func callArgs(tokens []string) map[string][]string {
 		case depth == 1 && followedBy(tokens, idx, "="):
 			key = token
 		case key != "" && plainValue(tokens, idx, depth):
-			args[key] = append(args[key], token[1:len(token)-1])
+			args[key] = append(args[key], tokenString(token))
 		default:
 		}
 	}

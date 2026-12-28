@@ -61,7 +61,7 @@ func (s *scanned) step() bool {
 			s.at++
 		}
 	case char == '"' || char == '\'':
-		return s.quoted(false)
+		return s.quoted("")
 	case wordByte(char):
 		return s.word()
 	default:
@@ -93,7 +93,7 @@ func (s *scanned) word() bool {
 	prefix := text == "r" || text == "b"
 
 	if prefix && s.at < len(s.text) && (s.text[s.at] == '"' || s.text[s.at] == '\'') {
-		return s.quoted(true)
+		return s.quoted(text)
 	}
 
 	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false})
@@ -123,7 +123,7 @@ func (s *scanned) punct() {
 	}
 }
 
-func (s *scanned) quoted(prefixed bool) bool {
+func (s *scanned) quoted(prefix string) bool {
 	mark := s.text[s.at : s.at+1]
 	if triple := mark + mark + mark; strings.HasPrefix(s.text[s.at:], triple) {
 		mark = triple
@@ -135,8 +135,15 @@ func (s *scanned) quoted(prefixed bool) bool {
 	}
 
 	body := s.text[s.at+len(mark) : s.at+len(mark)+end.length]
+
+	text, opaque := body, prefix != "" || len(mark) > 1
+	if end.escaped && prefix == "" {
+		read, ok := unescaped(body)
+		text, opaque = read, opaque || !ok
+	}
+
 	s.words = append(s.words, lexeme{
-		text: body, line: s.line, quoted: true, opaque: prefixed || len(mark) > 1 || end.escaped,
+		text: text, line: s.line, quoted: true, opaque: opaque,
 		head: s.depth == 0 && s.mark == s.at,
 	})
 	s.at += len(body) + len(mark) + len(mark)
@@ -355,14 +362,23 @@ func (e *expression) primary() value {
 	case word.text == "{":
 		return e.dict()
 	case word.text == "(":
-		e.items(")")
-
-		return value{str: "", list: nil, kind: kindOther}
+		return e.brackets()
 	case startsWord(word.text):
 		return e.named(word.text)
 	default:
 		return e.fail()
 	}
+}
+
+// brackets reads what stands between "(" and ")". One string alone is that string, and anything
+// else is a value that no attribute takes.
+func (e *expression) brackets() value {
+	items := e.items(")")
+	if len(items) == 1 && items[0].kind == kindString && !isSign(e.words[e.at-2], ",") {
+		return items[0]
+	}
+
+	return value{str: "", list: nil, kind: kindOther}
 }
 
 func startsWord(text string) bool { return text != "" && wordByte(text[0]) }

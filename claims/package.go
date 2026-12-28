@@ -55,7 +55,11 @@ func (l *libraries) bundle(root string) (Bundle, error) {
 	}
 
 	out, err := bundle(walk, wanted, dependencySources(l.opts))
+
 	out.Warnings = slices.Concat(l.warnings, out.Warnings)
+	if err == nil {
+		out.Warnings = append(out.Warnings, l.untied(walk)...)
+	}
 
 	left := uncovered(l.missing)
 	for idx := range out.Libraries {

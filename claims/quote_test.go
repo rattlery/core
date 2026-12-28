@@ -14,8 +14,8 @@ func TestWarningsShowTextAsItIsWritten(t *testing.T) {
 		build, want string
 	}{
 		"escaped load": {
-			build: rulesLoad + `load("@\163rc//:x.bzl", "mk")` + "\n" + plainB,
-			want:  `it loads from "@\163rc//:x.bzl", which`,
+			build: rulesLoad + `load("@\042rc//:x.bzl", "mk")` + "\n" + plainB,
+			want:  `it loads from "@'rc//:x.bzl", which`,
 		},
 		"quote in a name": {
 			build: rulesLoad + `rattle_library(name = 'b" is proved "', axioms = ["x"])`,
