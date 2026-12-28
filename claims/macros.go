@@ -55,14 +55,21 @@ func declaresNoLibrary(module string) bool {
 	)
 }
 
+// mainRepo writes a label of "@//" or "@@//", which name this module, from "//".
+func mainRepo(text string) string {
+	for _, main := range []string{"@@//", "@//"} {
+		if rest, ok := strings.CutPrefix(text, main); ok {
+			return "//" + rest
+		}
+	}
+
+	return text
+}
+
 // moduleFile gives the path of the .bzl file that a load in the package pkg names, or "" when
 // that is no file of the archive.
 func moduleFile(loaded, pkg string) string {
-	for _, main := range []string{"@@//", "@//"} {
-		if rest, ok := strings.CutPrefix(loaded, main); ok {
-			loaded = "//" + rest
-		}
-	}
+	loaded = mainRepo(loaded)
 
 	if name, ok := strings.CutPrefix(loaded, ":"); ok {
 		return path.Join(pkg, name)

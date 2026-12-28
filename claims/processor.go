@@ -48,7 +48,7 @@ func (p *processors) taken(got value) bool {
 	return got.kind == kindNamed && p.named(label{pkg: got.list[0], name: got.str})
 }
 
-func none() value { return value{str: "", list: nil, kind: kindOther} }
+func none() value { return value{str: "", list: nil, kind: kindOther, respelt: false} }
 
 func plainly(processor string) bool { return processor == "" || processor == plainProcessor }
 
@@ -201,7 +201,7 @@ func assignment(text, name string) (value, bool) {
 	case !ok:
 		return none(), false
 	case len(words) == 1 && plainString(words[0]):
-		return value{str: words[0].text, list: nil, kind: kindString}, true
+		return value{str: words[0].text, list: nil, kind: kindString, respelt: false}, true
 	default:
 		got, size, read := selector(words)
 
@@ -274,7 +274,7 @@ func selector(words []lexeme) (value, int, bool) {
 
 	read.sign(",")
 
-	return value{str: "", list: entries, kind: kindSelect}, read.at, read.sign(")")
+	return value{str: "", list: entries, kind: kindSelect, respelt: false}, read.at, read.sign(")")
 }
 
 func (r *selecting) entries() ([]string, bool) {
@@ -319,10 +319,10 @@ func (e *expression) processorValue() (value, bool) {
 
 	word := e.peek()
 	if module, ok := e.follow[word]; ok && ends(1) {
+		e.followed[&e.words[e.at]] = true
 		e.at++
-		e.followed[word]++
 
-		return value{str: word, list: []string{module}, kind: kindNamed}, true
+		return value{str: word, list: []string{module}, kind: kindNamed, respelt: false}, true
 	}
 
 	return none(), false
@@ -346,18 +346,23 @@ func (p *parsed) onlyAsProcessor(words []lexeme) {
 		return
 	}
 
-	seen := map[string]int{}
 	lines := map[string]int{}
+	other := map[string]bool{}
 
-	for _, word := range words {
-		if _, used := p.followed[word.text]; used && !word.quoted {
-			seen[word.text]++
+	for word := range p.followed {
+		lines[word.text] = 0
+	}
+
+	for index := range words {
+		word := &words[index]
+		if _, used := lines[word.text]; used && !word.quoted {
 			lines[word.text] = word.line
+			other[word.text] = other[word.text] || !p.followed[word]
 		}
 	}
 
-	for _, name := range slices.Sorted(maps.Keys(p.followed)) {
-		if p.bound[name] != 1 || seen[name] != p.followed[name] {
+	for _, name := range slices.Sorted(maps.Keys(lines)) {
+		if p.bound[name] != 1 || other[name] {
 			p.doubtf(
 				lines[name], "it uses %s for more than processor",
 				quoted(name, quotedWord),

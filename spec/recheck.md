@@ -150,7 +150,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
 
-The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library.
+The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library. A test whose `crate` names the library in so many words, such as `":csv"`, and that sets what could change the proofs, leaves the library unclaimed. When only an alias, brackets, an escape or `@//` lead to the library, such a test is left out of the tests with a warning.
 
 ### BUILD files
 
@@ -165,7 +165,9 @@ A BUILD file may hold:
 
 `crate_env` is only what `env!` and `option_env!` find in the crate: the Rattle rules pass it to the compiler as `--env <crate>/<name>=<value>` and never as the environment of the process. So no name in it can change the compiler, the logic or the machine, and any name is taken. It is part of the archive, so a re-check proves the same code. A test need not set it, since the library is built as a target of its own.
 
-A carriage return that no line feed follows, anywhere in the file, and a `load` with more after it leave every library of the file unclaimed. So does a `name`, `out` or `outs` of a target that is a `glob` or holds a backslash, since an escape such as `\163` spells a letter.
+A carriage return that no line feed follows, anywhere in the file, and a `load` with more after it leave every library of the file unclaimed. So does a `name`, `out` or `outs` of a target that is a `glob`, or that holds a backslash once it is read.
+
+In a string that is neither raw nor triple-quoted, a backslash before a quote, a backslash, a line break or the octal code of a printable ASCII character is read as Bazel reads it. A string with any other escape cannot be read.
 
 `BazelModule` names three modules beside `rattle`. A `load` may take these public rules of theirs, each under its own name:
 

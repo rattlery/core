@@ -23,6 +23,8 @@ type value struct {
 	str  string
 	list []string
 	kind kind
+	// respelt is a string with escapes or brackets in the file.
+	respelt bool
 }
 
 type call struct {
@@ -170,7 +172,7 @@ func (l *lexer) value() (value, error) {
 	if l.is("[") {
 		list, err := l.strings("]")
 
-		return value{str: "", list: list, kind: kindList}, err
+		return value{str: "", list: list, kind: kindList, respelt: false}, err
 	}
 
 	got, err := l.next()
@@ -179,18 +181,18 @@ func (l *lexer) value() (value, error) {
 	case err != nil:
 		return value{}, err
 	case got.quoted:
-		return value{str: got.text, list: nil, kind: kindString}, nil
+		return value{str: got.text, list: nil, kind: kindString, respelt: false}, nil
 	case got.text == pyTrue || got.text == "False":
-		return value{str: got.text, list: nil, kind: kindBool}, nil
+		return value{str: got.text, list: nil, kind: kindBool, respelt: false}, nil
 	case got.text != "" && strings.Trim(got.text, "0123456789") == "":
-		return value{str: got.text, list: nil, kind: kindInt}, nil
+		return value{str: got.text, list: nil, kind: kindInt, respelt: false}, nil
 	default:
 		return value{}, errSyntax
 	}
 }
 
 func (l *lexer) glob() (value, error) {
-	out := value{str: globbed, list: nil, kind: kindList}
+	out := value{str: globbed, list: nil, kind: kindList, respelt: false}
 
 	if !l.is("(") || !l.is("[") {
 		return out, errSyntax

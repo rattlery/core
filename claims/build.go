@@ -15,6 +15,8 @@ type lexeme struct {
 	opaque bool
 	// head starts a statement.
 	head bool
+	// respelt is a string with escapes that are read.
+	respelt bool
 }
 
 type scanned struct {
@@ -61,7 +63,7 @@ func (s *scanned) step() bool {
 			s.at++
 		}
 	case char == '"' || char == '\'':
-		return s.quoted(false)
+		return s.quoted("")
 	case wordByte(char):
 		return s.word()
 	default:
@@ -93,10 +95,10 @@ func (s *scanned) word() bool {
 	prefix := text == "r" || text == "b"
 
 	if prefix && s.at < len(s.text) && (s.text[s.at] == '"' || s.text[s.at] == '\'') {
-		return s.quoted(true)
+		return s.quoted(text)
 	}
 
-	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false})
+	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false, respelt: false})
 
 	return true
 }
@@ -116,14 +118,14 @@ func (s *scanned) punct() {
 	}
 
 	s.at += size
-	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false})
+	s.emit(lexeme{text: text, line: 0, quoted: false, opaque: false, head: false, respelt: false})
 
 	if opens(text) {
 		s.depth++
 	}
 }
 
-func (s *scanned) quoted(prefixed bool) bool {
+func (s *scanned) quoted(prefix string) bool {
 	mark := s.text[s.at : s.at+1]
 	if triple := mark + mark + mark; strings.HasPrefix(s.text[s.at:], triple) {
 		mark = triple
@@ -135,9 +137,16 @@ func (s *scanned) quoted(prefixed bool) bool {
 	}
 
 	body := s.text[s.at+len(mark) : s.at+len(mark)+end.length]
+
+	text, opaque, respelt := body, prefix != "" || len(mark) > 1, false
+	if end.escaped && !opaque {
+		read, ok := unescaped(body)
+		text, opaque, respelt = read, !ok, ok
+	}
+
 	s.words = append(s.words, lexeme{
-		text: body, line: s.line, quoted: true, opaque: prefixed || len(mark) > 1 || end.escaped,
-		head: s.depth == 0 && s.mark == s.at,
+		text: text, line: s.line, quoted: true, opaque: opaque,
+		head: s.depth == 0 && s.mark == s.at, respelt: respelt,
 	})
 	s.at += len(body) + len(mark) + len(mark)
 	s.line += strings.Count(body, "\n")
@@ -161,6 +170,11 @@ func stringEnd(text, mark string) stringBody {
 			return stringBody{length: pos, escaped: escaped, found: true}
 		case text[pos] == '\\':
 			escaped = true
+
+			if strings.HasPrefix(text[pos+1:], "\r\n") {
+				pos++
+			}
+
 			pos++
 		case len(mark) == 1 && (text[pos] == '\n' || text[pos] == '\r'):
 			return stringBody{length: 0, escaped: false, found: false}
@@ -182,9 +196,10 @@ type expression struct {
 	// spent counts what the whole file has joined and copied, which can grow without end.
 	spent *int
 	vars  map[string]value
-	// follow maps a loaded name to its module, and followed counts its uses, in a Rattle rule.
+	// follow maps a loaded name to its module, and followed keeps the words that use one as the
+	// processor of a Rattle rule.
 	follow   map[string]string
-	followed map[string]int
+	followed map[*lexeme]bool
 	words    []lexeme
 	at       int
 	depth    int
@@ -216,7 +231,7 @@ func (e *expression) fail() value {
 	e.failed = true
 	e.at = len(e.words)
 
-	return value{str: "", list: nil, kind: kindOther}
+	return value{str: "", list: nil, kind: kindOther, respelt: false}
 }
 
 const (
@@ -279,7 +294,10 @@ func (e *expression) join(left value, operator string, right value) value {
 	}
 
 	if left.kind == kindString {
-		return value{str: left.str + right.str, list: nil, kind: kindString}
+		return value{
+			str: left.str + right.str, list: nil, kind: kindString,
+			respelt: left.respelt || right.respelt,
+		}
 	}
 
 	if left.kind == kindList {
@@ -290,7 +308,12 @@ func (e *expression) join(left value, operator string, right value) value {
 }
 
 func joinLists(left, right value) value {
-	out := value{str: "", list: slices.Concat(left.list, right.list), kind: kindList}
+	out := value{
+		str:     "",
+		list:    slices.Concat(left.list, right.list),
+		kind:    kindList,
+		respelt: false,
+	}
 	if left.str != "" || right.str != "" {
 		out.str = mixed
 	}
@@ -330,7 +353,7 @@ func (e *expression) sum(left value, operator string, right value) value {
 		return e.fail()
 	}
 
-	return value{str: strconv.FormatInt(out, 10), list: nil, kind: kindInt}
+	return value{str: strconv.FormatInt(out, 10), list: nil, kind: kindInt, respelt: false}
 }
 
 func (e *expression) primary() value {
@@ -348,20 +371,32 @@ func (e *expression) primary() value {
 	case word.quoted:
 		e.opaque = e.opaque || word.opaque
 
-		return value{str: word.text, list: nil, kind: kindString}
+		return value{str: word.text, list: nil, kind: kindString, respelt: word.respelt}
 	case word.text == "[":
 		return e.list()
 	case word.text == "{":
 		return e.dict()
 	case word.text == "(":
-		e.items(")")
-
-		return value{str: "", list: nil, kind: kindOther}
+		return e.brackets()
 	case startsWord(word.text):
 		return e.named(word.text)
 	default:
 		return e.fail()
 	}
+}
+
+// brackets reads what stands between "(" and ")". One string alone is that string, and anything
+// else is a value that no attribute takes.
+func (e *expression) brackets() value {
+	items := e.items(")")
+	if len(items) == 1 && items[0].kind == kindString && !isSign(e.words[e.at-2], ",") {
+		out := items[0]
+		out.respelt = true
+
+		return out
+	}
+
+	return value{str: "", list: nil, kind: kindOther, respelt: false}
 }
 
 func startsWord(text string) bool { return text != "" && wordByte(text[0]) }
@@ -385,11 +420,11 @@ func (e *expression) items(end string) []value {
 }
 
 func (e *expression) list() value {
-	out := value{str: "", list: []string{}, kind: kindList}
+	out := value{str: "", list: []string{}, kind: kindList, respelt: false}
 
 	for _, item := range e.items("]") {
 		if item.kind != kindString {
-			return value{str: "", list: nil, kind: kindOther}
+			return value{str: "", list: nil, kind: kindOther, respelt: false}
 		}
 
 		out.list = append(out.list, item.str)
@@ -402,7 +437,7 @@ func (e *expression) list() value {
 }
 
 func (e *expression) dict() value {
-	out := value{str: "", list: nil, kind: kindDict}
+	out := value{str: "", list: nil, kind: kindDict, respelt: false}
 
 	for !e.failed && !e.is("}") {
 		key := e.read(0)
@@ -435,11 +470,11 @@ func (e *expression) dict() value {
 func (e *expression) named(word string) value {
 	switch {
 	case word == pyTrue || word == pyFalse:
-		return value{str: word, list: nil, kind: kindBool}
+		return value{str: word, list: nil, kind: kindBool, respelt: false}
 	case word == pyNone:
-		return value{str: "", list: nil, kind: kindOther}
+		return value{str: "", list: nil, kind: kindOther, respelt: false}
 	case strings.Trim(word, "0123456789") == "":
-		return value{str: word, list: nil, kind: kindInt}
+		return value{str: word, list: nil, kind: kindInt, respelt: false}
 	case e.peek() == "(":
 		return e.called(word)
 	}
@@ -462,7 +497,7 @@ func (e *expression) called(word string) value {
 	case selectCall, labelCall:
 		e.items(")")
 
-		return value{str: "", list: nil, kind: kindOther}
+		return value{str: "", list: nil, kind: kindOther, respelt: false}
 	default:
 		return e.fail()
 	}
@@ -474,7 +509,7 @@ const (
 )
 
 func (e *expression) glob() value {
-	out := value{str: globbed, list: nil, kind: kindList}
+	out := value{str: globbed, list: nil, kind: kindList, respelt: false}
 
 	for index := 0; !e.failed && !e.is(")"); index++ {
 		key := e.keyword()
@@ -531,7 +566,7 @@ type parsed struct {
 	// bound counts the loads of each name, and follow and followed are those of expression.
 	bound    map[string]int
 	follow   map[string]string
-	followed map[string]int
+	followed map[*lexeme]bool
 	// matchers tells of each native config_setting whether only a --define can meet it.
 	matchers map[string]bool
 	uses     []use
@@ -606,7 +641,7 @@ func parseBuild(dir, text string) parsed {
 		uses:     nil,
 		bound:    map[string]int{},
 		follow:   map[string]string{},
-		followed: map[string]int{},
+		followed: map[*lexeme]bool{},
 		matchers: map[string]bool{},
 		line:     0,
 		hidden:   0,
@@ -782,7 +817,7 @@ func (p *parsed) repeat(shape binaryList, items []string) {
 	outer, shadows := p.vars[shape.name]
 
 	for _, item := range items {
-		p.vars[shape.name] = value{str: item, list: nil, kind: kindString}
+		p.vars[shape.name] = value{str: item, list: nil, kind: kindString, respelt: false}
 		p.call(shape.call[0], shape.call[2:])
 	}
 
@@ -1092,7 +1127,7 @@ func (p *parsed) declare(head lexeme, args map[string]value, expr *expression) {
 	for key, got := range args {
 		if got.kind == kindList && got.str != "" &&
 			!slices.Contains([]string{attrSources, attrSpecs, attrProofs}, key) {
-			args[key] = value{str: "", list: nil, kind: kindOther}
+			args[key] = value{str: "", list: nil, kind: kindOther, respelt: false}
 		}
 	}
 
