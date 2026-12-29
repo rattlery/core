@@ -18,6 +18,7 @@ const AuthorFile = "MODULE.bazel.authored"
 
 const (
 	moduleBazel   = "MODULE.bazel"
+	rattleModule  = "rattle"
 	maxAuthorDeps = 256
 	maxStarlark   = 1 << 20
 	ownerAndRepo  = 2
@@ -73,7 +74,7 @@ func ModuleRepos(names, modules map[string]string) map[string]string {
 // Repositories that a build of a package has beside its dependencies, or that claims trust.
 func reservedRepo(name string) bool {
 	switch name {
-	case "rattle", "recheck", "checker_cc", "bazel_tools", "bazel_skylib", "platforms",
+	case rattleModule, "recheck", "checker_cc", "bazel_tools", "bazel_skylib", "platforms",
 		"rules_cc", "rules_python", "rules_shell":
 		return true
 	default:

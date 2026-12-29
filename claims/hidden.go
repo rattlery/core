@@ -42,7 +42,7 @@ type alias struct {
 func external(module string) bool {
 	return strings.HasPrefix(module, "@") &&
 		!slices.ContainsFunc(
-			[]string{rattlePrefix, "@bazel_tools//", "@//", "@@//"},
+			append(mainRepository(), rattlePrefix, "@bazel_tools//"),
 			func(prefix string) bool { return strings.HasPrefix(module, prefix) },
 		)
 }

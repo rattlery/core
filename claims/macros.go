@@ -55,9 +55,12 @@ func declaresNoLibrary(module string) bool {
 	)
 }
 
+// mainRepository gives the starts of a label that names this module by its own repository.
+func mainRepository() []string { return []string{"@@//", "@//"} }
+
 // mainRepo writes a label of "@//" or "@@//", which name this module, from "//".
 func mainRepo(text string) string {
-	for _, main := range []string{"@@//", "@//"} {
+	for _, main := range mainRepository() {
 		if rest, ok := strings.CutPrefix(text, main); ok {
 			return "//" + rest
 		}

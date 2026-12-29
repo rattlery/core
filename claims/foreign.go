@@ -22,7 +22,7 @@ const literal = `\s*(?:"([^"\\]*)"|r#*"([^"]*)"#*)`
 
 var (
 	externWord  = regexp.MustCompile(`\bextern\b`)
-	noImport    = regexp.MustCompile(`^extern\s+(?:crate|fn)\b|^extern\s*\{\s*\}`)
+	noImport    = regexp.MustCompile(`^extern(?:\s+(?:crate|fn)\b|\s*\{\s*\})`)
 	macroOpen   = regexp.MustCompile(`[\pL\pM\pN_]\s*!\s*(?:[\pL\pM\pN_#]+\s*)?[({\[]`)
 	includeUse  = regexp.MustCompile(`\binclude\b\s*(?:!\s*[^=\s]|as\b)`)
 	includeFile = regexp.MustCompile(`^include\s*!\s*[({\[]` + literal + `\s*,?\s*[)}\]]`)
@@ -274,7 +274,7 @@ func linksForeign(dir, text string) (bool, error) {
 	build := parseBuild(dir, text)
 
 	for _, one := range build.calls {
-		for _, key := range []string{attrForeign, "rust_deps"} {
+		for _, key := range []string{attrForeign, attrRustForeign} {
 			got, set := one.args[key]
 			if set && (got.kind != kindList || len(got.list) > 0) {
 				return true, nil

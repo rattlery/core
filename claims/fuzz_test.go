@@ -168,7 +168,7 @@ func FuzzBuildFiles(f *testing.F) {
 	f.Fuzz(func(t *testing.T, build, module string) {
 		build, module = bounds.Grown(build, grownSource), bounds.Grown(module, grownSource)
 		dir := writeTree(t, map[string]string{
-			libFile: oneFunc, rootBuild: build, "MODULE.bazel": module,
+			libFile: oneFunc, rootBuild: build, workspaceFile: module,
 		})
 
 		var got claims.Bundle
