@@ -745,7 +745,7 @@ func (c *closure) plan(want label) (Plan, error) {
 		Package:    want.pkg,
 		Tests:      pkg.tests,
 		Properties: nil,
-		Unproved:   pkg.unproved,
+		Unproved:   pkg.open,
 		Axioms:     pkg.axioms,
 		dir:        filepath.Join(c.root, filepath.FromSlash(want.pkg)),
 		pkg:        pkg,

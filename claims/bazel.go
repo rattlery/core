@@ -30,7 +30,7 @@ type target struct {
 	root     string
 	tests    []string
 	unproved []string
-	// open leaves out unproved_tests, which only the test build has.
+	// open leaves out unproved_tests, which only the test build has. Only open is published.
 	open     []string
 	axioms   []string
 	features []string
@@ -98,7 +98,7 @@ func Bazel(dir string) (Plan, error) {
 		Package:    "",
 		Tests:      pkg.tests,
 		Properties: props,
-		Unproved:   pkg.unproved,
+		Unproved:   pkg.open,
 		Axioms:     pkg.axioms,
 		dir:        dir,
 		pkg:        pkg,
@@ -142,7 +142,7 @@ func assume(props []Property) []Property {
 }
 
 func (plan *Plan) encode(hash string, props []Property, listed int) ([]byte, error) {
-	return encodePlan(hash, props, plan.pkg.unproved, max(len(plan.pkg.axioms), listed))
+	return encodePlan(hash, props, plan.pkg.open, max(len(plan.pkg.axioms), listed))
 }
 
 func encodePlan(hash string, props []Property, unproved []string, axioms int) ([]byte, error) {

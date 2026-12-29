@@ -235,6 +235,8 @@ A module in `unproved_tests` marks only the properties of `#[test]` functions, i
 
 A library with a non-empty `unproved` is not proved memory safe as a whole, so its memory safety and every `#![total]` or `#![never_panics]` mark are `assumed` too. `unproved_tests` only leaves out modules of the test build and does not do this.
 
+`unproved_modules` holds the names of `unproved` alone, never those of `unproved_tests`. Claims that an older client signed may name both. They stay accepted, since a list may name more than the source does.
+
 A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once.
 
 When two would still share a name, each of them puts its module and `::` before it (`demo::hex::encode.size`), cut to 200 bytes like every name. The other names stay as they are. A name still taken after that gets `.2`, `.3` and so on, in claim order, skipping a name in use, and is cut so that the whole stays within 200 bytes.
