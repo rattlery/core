@@ -16,7 +16,7 @@ func TestValidEntry(t *testing.T) {
 		name, version string
 		want          bool
 	}{
-		{client, "v1.2.3", true},
+		{client, version, true},
 		{client, "v0.10.0", true},
 		{client, "3237c1496bb7566637d2bacf51c67d8c984d4e56", false},
 		{client, "2026-12-20 3237c14", false},
@@ -26,7 +26,8 @@ func TestValidEntry(t *testing.T) {
 		{client, "v1.2.3-rc1", false},
 		{client, "v1.2.3+build", false},
 		{client, "", false},
-		{"rattle-toolchain", "v1.2.3", false},
+		{"rattle-toolchain", version, false},
+		{"editors", version, false},
 	}
 
 	for _, c := range cases {

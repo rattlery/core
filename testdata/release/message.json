@@ -7,6 +7,14 @@
       "checksums": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  rtly_linux_amd64.tar.gz\n",
       "message": "rattlery release\nrtly\nv1.2.3\n59ff94748a4a1710346b957f385648bdadf0ab76a505af254e91edebcf82e418\n",
       "messageHex": "726174746c6572792072656c656173650a72746c790a76312e322e330a353966663934373438613461313731303334366239353766333835363438626461646630616237366135303561663235346539316564656263663832653431380a"
+    },
+    {
+      "name": "editors",
+      "product": "editors",
+      "version": "v1.2.3",
+      "checksums": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  rattlery-1.2.3.vsix\n",
+      "message": "rattlery release\neditors\nv1.2.3\n83534bbdff05bf85544312c7e9b5ff946735c0647fb19c44b30a159985952269\n",
+      "messageHex": "726174746c6572792072656c656173650a656469746f72730a76312e322e330a383335333462626466663035626638353534343331326337653962356666393436373335633036343766623139633434623330613135393938353935323236390a"
     }
   ],
   "refuse": [

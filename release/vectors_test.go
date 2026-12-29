@@ -1,6 +1,7 @@
 package release_test
 
 import (
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -12,10 +13,11 @@ import (
 )
 
 type messageVector struct {
-	Version    string `json:"version"`
-	Checksums  string `json:"checksums"`
-	Message    string `json:"message"`
-	MessageHex string `json:"messageHex"`
+	Product    release.Product `json:"product"`
+	Version    string          `json:"version"`
+	Checksums  string          `json:"checksums"`
+	Message    string          `json:"message"`
+	MessageHex string          `json:"messageHex"`
 }
 
 type refusedVector struct {
@@ -61,7 +63,9 @@ func TestMessageVectors(t *testing.T) {
 	vec := load(t)
 
 	for _, one := range vec.Cases {
-		got, err := release.Message(one.Version, []byte(one.Checksums))
+		product := cmp.Or(one.Product, release.Rtly)
+
+		got, err := product.Message(one.Version, []byte(one.Checksums))
 		if err != nil || string(got) != one.Message || hex.EncodeToString(got) != one.MessageHex {
 			t.Errorf("%s: %q, %v", one.Version, got, err)
 		}
