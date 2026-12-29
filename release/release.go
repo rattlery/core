@@ -1,4 +1,4 @@
-// Package release signs and checks the checksums.txt of an rtly release.
+// Package release signs and checks the checksums.txt of a release.
 package release
 
 import (
@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	product = "rtly"
-	head    = "rattlery release\n"
-	hexLen  = 2 * sha256.Size
+	head   = "rattlery release\n"
+	hexLen = 2 * sha256.Size
 )
 
 var ErrInvalid = errors.New("the release checksums are not valid")
@@ -24,25 +23,44 @@ var ErrInvalid = errors.New("the release checksums are not valid")
 // Sums maps a file name to the lower-case hex SHA-256 that checksums.txt gives it.
 type Sums map[string]string
 
-// Message builds the bytes a release key signs: they bind checksums.txt to one rtly version.
+// Message builds the bytes a release key signs for rtly.
 func Message(version string, checksums []byte) ([]byte, error) {
-	if !ValidEntry(product, version) {
-		return nil, fmt.Errorf("%w: version %q", ErrInvalid, version)
+	return Rtly.Message(version, checksums)
+}
+
+// Sign returns the envelope that goes beside checksums.txt of this rtly version.
+func Sign(signer hybrid.Signer, version string, checksums []byte) ([]byte, error) {
+	return Rtly.Sign(signer, version, checksums)
+}
+
+// Verify is Product.Verify for rtly.
+func Verify(
+	releaseKeys []hybrid.PublicKey,
+	version string,
+	checksums, envelope []byte,
+) (Sums, error) {
+	return Rtly.Verify(releaseKeys, version, checksums, envelope)
+}
+
+// Message builds the bytes a release key signs: they bind checksums.txt to one version of one product.
+func (p Product) Message(version string, checksums []byte) ([]byte, error) {
+	if p.Repo() == "" || !plain(version) {
+		return nil, fmt.Errorf("%w: %q version %q", ErrInvalid, p, version)
 	}
 
 	sum := sha256.Sum256(checksums)
 
-	return []byte(head + product + "\n" + version + "\n" + hex.EncodeToString(sum[:]) + "\n"), nil
+	return []byte(head + string(p) + "\n" + version + "\n" + hex.EncodeToString(sum[:]) + "\n"), nil
 }
 
 // Sign returns the envelope that goes beside checksums.txt of this version.
-func Sign(signer hybrid.Signer, version string, checksums []byte) ([]byte, error) {
+func (p Product) Sign(signer hybrid.Signer, version string, checksums []byte) ([]byte, error) {
 	_, err := ParseSums(checksums)
 	if err != nil {
 		return nil, err
 	}
 
-	message, err := Message(version, checksums)
+	message, err := p.Message(version, checksums)
 	if err != nil {
 		return nil, err
 	}
@@ -57,12 +75,12 @@ func Sign(signer hybrid.Signer, version string, checksums []byte) ([]byte, error
 
 // Verify checks that the envelope signs this checksums.txt as this version, with a release key of the root file
 // (rootfile.Root.Release), and returns the file hashes it lists.
-func Verify(
+func (p Product) Verify(
 	releaseKeys []hybrid.PublicKey,
 	version string,
 	checksums, envelope []byte,
 ) (Sums, error) {
-	message, err := Message(version, checksums)
+	message, err := p.Message(version, checksums)
 	if err != nil {
 		return nil, err
 	}

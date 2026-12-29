@@ -16,11 +16,13 @@ var ErrReplace = errors.New("the replace entry is not valid")
 
 // ValidEntry reports whether a new release entry may carry this name and version: rtly, and a plain vX.Y.Z.
 func ValidEntry(name, version string) bool {
+	return name == string(Rtly) && plain(version)
+}
+
+func plain(version string) bool {
 	number, found := strings.CutPrefix(version, "v")
 
-	plain := found && !strings.ContainsAny(number, "-+") && manifest.ValidVersion(number)
-
-	return name == "rtly" && plain
+	return found && !strings.ContainsAny(number, "-+") && manifest.ValidVersion(number)
 }
 
 // Replace marks an earlier release entry as replaced by a published version.
