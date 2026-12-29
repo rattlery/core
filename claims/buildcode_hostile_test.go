@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rattlery/core/claims"
 )
@@ -80,14 +81,14 @@ func TestBuildCodeSaysWhatIsHidden(t *testing.T) {
 				"load(\"@bazel_skylib//rules:run_binary.bzl\", \"run_binary\")\n" + libRule +
 					"rb = run_binary\n",
 			),
-			want: []string{"unread library BUILD.bazel:4 hands run_binary on"},
+			want: []string{"unread library BUILD.bazel:4 passes the build step to other code"},
 		},
 		"renamed load": {
 			files: onlyBuild(
 				"load(\"@bazel_skylib//rules:run_binary.bzl\", rb = \"run_binary\")\n" + libRule +
 					"rb(name = \"x\", tool = \"t.sh\")\n",
 			),
-			want: []string{"command elsewhere BUILD.bazel:4 rb \"x\""},
+			want: []string{"command elsewhere BUILD.bazel:4 build step \"x\""},
 		},
 	})
 }
@@ -222,4 +223,32 @@ func TestNewInOverGeneratorSources(t *testing.T) {
 			t.Errorf("%s: %v %q %q", name, ok, listed(got.Changed), listed(newer.Commands))
 		}
 	}
+}
+
+func FuzzBuildFile(f *testing.F) {
+	for _, seed := range []string{
+		"x = glob(exclude =)", "glob(exclude =", "genrule(name =, cmd =", "load(", "x = [a for a in [",
+		"def m(:\n  ctx.actions.run(", "x += ", "cc_library(linkopts = [\"-l\"", "rule(implementation =)",
+	} {
+		f.Add(seed)
+	}
+
+	f.Fuzz(func(t *testing.T, text string) {
+		t.Parallel()
+
+		done := make(chan struct{})
+		tree := files(t, map[string]string{rootBuild: text, defsFile: text})
+
+		go func() {
+			defer close(done)
+
+			claims.BuildCode(tree)
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("still reading %q", text)
+		}
+	})
 }

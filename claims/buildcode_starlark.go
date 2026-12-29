@@ -10,15 +10,18 @@ import (
 )
 
 type starFile struct {
-	loads      map[string]string
+	lists      map[string]bool
 	aliases    map[string]string
 	rules      map[string]string
 	forwards   map[string]bool
 	vars       map[string][]string
 	open       map[string]bool
+	loads      map[string]string
+	loops      map[string]bool
+	partial    map[string]bool
 	words      []lexeme
-	match      []int
 	statements []int
+	match      []int
 	digest     [sha256.Size]byte
 	libraries  bool
 }
@@ -135,6 +138,11 @@ func (r *codeReader) scanStar(rel, text string) *starFile {
 		r.miss(rel, line, "has a carriage return without a line feed")
 	}
 
+	// A build that sets these can fill OUT_DIR without a build script.
+	r.scripted = r.scripted || slices.ContainsFunc(scan.words, func(word lexeme) bool {
+		return word.text == "rustc_env" || word.text == "rustc_env_files"
+	})
+
 	return &starFile{
 		words:      scan.words,
 		match:      match,
@@ -144,6 +152,9 @@ func (r *codeReader) scanStar(rel, text string) *starFile {
 		aliases:    map[string]string{},
 		rules:      map[string]string{},
 		forwards:   map[string]bool{},
+		lists:      map[string]bool{},
+		loops:      map[string]bool{},
+		partial:    map[string]bool{},
 		vars:       map[string][]string{},
 		open:       map[string]bool{},
 		libraries:  false,
@@ -230,15 +241,13 @@ func (r *codeReader) statements(rel string, file *starFile) {
 func (r *codeReader) statement(rel string, file *starFile, from, until int) {
 	head := file.words[from]
 
-	switch {
-	case isSign(head, wordLoad) && file.is(from+1, "("):
+	if isSign(head, wordLoad) && file.is(from+1, "(") {
 		r.loadOf(rel, file, from+1)
 
 		return
-	case isIdent(head) && file.is(from+1, "="):
-		r.assignment(file, from, until)
-	default:
 	}
+
+	r.defines(file, from, until)
 
 	step := ""
 	if isSign(head, wordDef) && from+1 < until {
@@ -247,11 +256,62 @@ func (r *codeReader) statement(rel string, file *starFile, from, until int) {
 
 	first := len(r.graph.targets)
 
+	restore := r.bindLoops(file, from, until)
+	defer restore()
+
 	if path.Ext(rel) != bzlExt {
 		r.targets(rel, file, from, until)
 	}
 
 	r.words(rel, file, from, until, step, first)
+}
+
+func (r *codeReader) defines(file *starFile, from, until int) {
+	head := file.words[from]
+	if isIdent(head) && file.is(from+1, "=") {
+		r.assignment(file, from, until)
+
+		return
+	}
+
+	file.unplain(from, until)
+}
+
+// A name that gets its value in any other way is not plainly written.
+func (s *starFile) unplain(from, until int) {
+	for pos := from; pos < until && isIdent(s.words[pos]) && !s.is(pos+1, "("); pos += 2 {
+		s.partial[s.words[pos].text] = true
+
+		if !s.is(pos+1, ",") {
+			break
+		}
+	}
+
+	if isSign(s.words[from], wordDef) && s.is(from+valueAt, "(") {
+		s.parameters(from+valueAt, min(until, s.match[from+valueAt]))
+	}
+
+	for pos := from + valueAt; pos < until; pos++ {
+		if s.is(pos, "=") && s.is(pos-valueAt, ":") {
+			s.partial[s.words[pos-1].text] = true
+		}
+	}
+}
+
+func (s *starFile) parameters(open, end int) {
+	for pos := open + 1; pos < end; pos++ {
+		if isIdent(s.words[pos]) &&
+			(s.is(pos-1, "(") || s.is(pos-1, ",") || s.is(pos-1, "*") || s.is(pos-1, "**")) {
+			s.partial[s.words[pos].text] = true
+		}
+	}
+}
+
+func (s *starFile) bound(name string) bool {
+	_, set := s.vars[name]
+	_, loaded := s.loads[name]
+
+	return set || loaded || s.partial[name]
 }
 
 func (r *codeReader) words(rel string, file *starFile, from, until int, step string, first int) {
@@ -294,14 +354,14 @@ func (r *codeReader) loadOf(rel string, file *starFile, open int) {
 	from, local := localFile(r.base(folderPath(rel)), folderPath(rel), module)
 
 	switch {
-	case !local && !knownModule(module):
+	case !local && knownModule(module):
+	case !local || !r.has(from):
 		r.miss(rel, file.words[open].line, "loads "+shown(module)+", which is not in this package")
-	case local && r.stars[from] == nil:
+	case r.stars[from] == nil:
 		r.allLibrary = true
 		r.miss(rel, file.words[open].line, "loads "+shown(module)+", which was not read")
-	case local:
-		r.noteLoads(file, from, open+valueAt, end)
 	default:
+		r.noteLoads(file, from, open+valueAt, end)
 	}
 }
 
@@ -380,8 +440,123 @@ func knownModule(module string) bool {
 func (r *codeReader) assignment(file *starFile, from, until int) {
 	name := file.words[from].text
 
+	bound := file.bound(name)
 	got, open := r.strings(file, span{from: from + valueAt, end: until})
 	file.vars[name], file.open[name] = got, open
+	file.lists[name] = from+valueAt < until && file.startsList(from+valueAt)
+	file.partial[name] = bound || from+valueAt < until &&
+		r.partly(file, span{from: from + valueAt, end: until})
+}
+
+func (s *starFile) startsList(pos int) bool {
+	word := s.words[pos]
+
+	return isSign(word, "[") || isSign(word, globbed) && s.is(pos+1, "(") ||
+		isIdent(word) && s.lists[word.text]
+}
+
+// A + between lists adds no name that is not written, unlike one between strings.
+func (s *starFile) joinsLists(pos int) bool {
+	if pos == 0 || pos+1 >= len(s.words) || s.words[pos-1].quoted || s.words[pos+1].quoted {
+		return false
+	}
+
+	left := s.words[pos-1]
+
+	return isSign(left, "]") || isSign(left, ")") || isIdent(left) && s.lists[left.text] ||
+		s.startsList(pos+1)
+}
+
+// A loop name is plainly written only when it is new and its whole list is written out.
+func (r *codeReader) bindLoops(file *starFile, from, until int) func() {
+	var undo []func()
+
+	for pos := from; pos < until; pos++ {
+		if isSign(file.words[pos], "for") {
+			undo = append(undo, r.bindLoop(file, pos, pos == from, until)...)
+		}
+	}
+
+	return func() {
+		for _, restore := range slices.Backward(undo) {
+			restore()
+		}
+	}
+}
+
+func (r *codeReader) bindLoop(file *starFile, pos int, statement bool, until int) []func() {
+	end := pos + 1
+
+	names := file.loopNames(&end, until)
+	if len(names) == 0 {
+		return nil
+	}
+
+	var undo []func()
+
+	list := end == pos+valueAt && file.is(end+1, "[")
+	plain := list && !file.bound(names[0]) && r.wholeList(file, end+1, until)
+
+	for _, name := range names {
+		undo = append(undo, file.shadow(name, statement))
+		file.partial[name] = file.partial[name] || !plain
+	}
+
+	if list {
+		got, open := r.strings(file, span{from: end + valueAt, end: file.match[end+1]})
+		file.vars[names[0]], file.open[names[0]], file.loops[names[0]] = got, open, true
+	}
+
+	return undo
+}
+
+// The names between for and in, leaving end where the in stands.
+func (s *starFile) loopNames(end *int, until int) []string {
+	var names []string
+
+	for ; *end < until && !s.is(*end, "in") && !s.is(*end, "for"); *end++ {
+		if isIdent(s.words[*end]) {
+			names = append(names, s.words[*end].text)
+		}
+	}
+
+	if !s.is(*end, "in") {
+		return nil
+	}
+
+	return names
+}
+
+// Whether the list that opens here is all there is to loop over, each part written.
+func (r *codeReader) wholeList(file *starFile, open, until int) bool {
+	end := file.match[open]
+	after := end + 1
+	whole := after >= until || file.is(after, "]") || file.is(after, ")") || file.is(after, "}") ||
+		file.is(after, "for") || file.is(after, "if")
+
+	return end > open && whole && !r.partly(file, span{from: open + 1, end: end})
+}
+
+// Takes a name out of sight for a loop. The loop of a statement leaves it not plainly written.
+func (s *starFile) shadow(name string, statement bool) func() {
+	got, set := s.vars[name]
+	open, loop, partial := s.open[name], s.loops[name], s.partial[name]
+
+	delete(s.vars, name)
+	delete(s.open, name)
+	delete(s.loops, name)
+
+	return func() {
+		delete(s.vars, name)
+		delete(s.open, name)
+		delete(s.loops, name)
+
+		if set {
+			s.vars[name], s.open[name], s.loops[name] = got, open, loop
+		}
+
+		s.partial[name] = partial || statement && s.partial[name]
+	}
 }
 
 const (
@@ -389,6 +564,7 @@ const (
 	maxWork      = 1 << 22
 	maxText      = 1 << 27
 	attrLinkOpts = "linkopts"
+	loopAt       = 3
 	wordCost     = 16
 	shortPattern = 64
 	timeCheck    = 1 << 10
@@ -427,8 +603,17 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 		return nil, true
 	}
 
+	skip := span{from: -1, end: -1}
+
 	for pos := value.from; pos < value.end; pos++ {
-		known, unsure := r.wordStrings(file, pos)
+		if pos == skip.from {
+			pos = skip.end - 1
+
+			continue
+		}
+
+		skip = r.excluded(file, pos, skip)
+		known, unsure := r.suffixed(file, &pos, value.end)
 
 		size := 0
 		for _, text := range known {
@@ -449,13 +634,52 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	return out, open
 }
 
+// What a glob leaves out names nothing that is built.
+func (r *codeReader) excluded(file *starFile, pos int, last span) span {
+	if isSign(file.words[pos], globbed) && file.is(pos+1, "(") {
+		if got, ok := r.arguments(file, pos+1)["exclude"]; ok && got.from < got.end {
+			return got
+		}
+	}
+
+	return last
+}
+
+// A name a comprehension binds, with a written ending: each full name is known.
+func (r *codeReader) suffixed(file *starFile, pos *int, end int) ([]string, bool) {
+	start := *pos
+	word := file.words[start]
+
+	if !isIdent(word) || !file.loops[word.text] || start+valueAt >= end ||
+		!file.is(start+1, "+") || !file.words[start+valueAt].quoted {
+		return r.wordStrings(file, start)
+	}
+
+	*pos = start + valueAt
+	ending := file.words[*pos].text
+	names, unsure := r.variable(file, word.text)
+	out := make([]string, 0, len(names))
+
+	for _, name := range names {
+		if !r.spendText(len(name) + len(ending)) {
+			return out, true
+		}
+
+		out = append(out, name+ending)
+	}
+
+	return out, unsure
+}
+
 func (r *codeReader) wordStrings(file *starFile, pos int) ([]string, bool) {
 	word := file.words[pos]
 
 	switch {
 	case word.quoted:
 		return []string{word.text}, false
-	case isSign(word, "+") || isSign(word, "%") || isSign(word, "."):
+	case isSign(word, "+"):
+		return nil, !file.joinsLists(pos)
+	case isSign(word, "%") || isSign(word, "."):
 		return nil, true
 	case !isIdent(word) || file.is(pos+1, "="):
 		return nil, false
@@ -467,8 +691,7 @@ func (r *codeReader) wordStrings(file *starFile, pos int) ([]string, bool) {
 }
 
 func (r *codeReader) variable(file *starFile, name string) ([]string, bool) {
-	if name == pyTrue || name == pyFalse || name == pyNone ||
-		strings.Trim(name, "0123456789") == "" {
+	if constant(name) {
 		return nil, false
 	}
 
@@ -505,7 +728,7 @@ func (r *codeReader) arguments(file *starFile, open int) map[string]span {
 }
 
 func (s *starFile) keyword(arg span, out map[string]span) {
-	if arg.from+1 < arg.end && isIdent(s.words[arg.from]) && s.is(arg.from+1, "=") {
+	if arg.from+valueAt < arg.end && isIdent(s.words[arg.from]) && s.is(arg.from+1, "=") {
 		out[s.words[arg.from].text] = span{from: arg.from + valueAt, end: arg.end}
 	}
 }
@@ -525,7 +748,11 @@ func (r *codeReader) word(rel string, file *starFile, pos int, step string, firs
 	case runsCommand(file, pos):
 		r.command(rel, file, pos, step, first)
 	case handedOn(file, pos):
-		r.miss(rel, word.line, "hands "+word.text+" on, so what it runs cannot be told")
+		r.miss(
+			rel,
+			word.line,
+			"passes the build step to other code, so we cannot tell what it runs",
+		)
 	default:
 	}
 }
@@ -657,10 +884,10 @@ func (r *codeReader) command(rel string, file *starFile, pos int, step string, f
 
 	if path.Ext(rel) == bzlExt {
 		one.bzl = rel
-		name, kind := step, "macro "
+		name, kind := step, "build helper "
 
 		if rule, ok := file.rules[step]; ok {
-			name, kind = rule, "its own rule "
+			name, kind = rule, "custom build rule "
 		}
 
 		one.hit.Step = printable(name, maxShown)
@@ -677,32 +904,118 @@ func (r *codeReader) command(rel string, file *starFile, pos int, step string, f
 
 	one.target = r.targetAt(first, pos)
 	one.hit.Step = printable(name, maxShown)
-	one.hit.What = file.words[pos].text + " " + shown(name)
+	one.hit.What = "build step"
 
-	if got, ok := args["cmd"]; ok {
-		texts, _ := r.strings(file, got)
-		one.hit.What += " runs " + shown(joined(texts))
+	if name != "" {
+		one.hit.What += " " + shown(name)
 	}
 
+	r.script(file, args, &one)
 	r.keep(&r.commands, &one)
-	r.written(rel, file, args)
+	r.written(&one, file, args)
+}
+
+// The command Bazel runs on Linux: cmd_bash where it is set, else cmd.
+func (r *codeReader) script(file *starFile, args map[string]span, step *found) {
+	got, ok := args["cmd_bash"]
+	if !ok || got.end-got.from == 1 && file.is(got.from, pyNone) {
+		got, ok = args["cmd"]
+	}
+
+	if !ok {
+		return
+	}
+
+	if r.partly(file, got) {
+		one := plainFound(step.hit.File, file.words[got.from].line,
+			step.hit.What+" has a command made partly by code, so we cannot read all of it")
+		one.source, one.target = "", step.target
+		r.keep(&r.unread, &one)
+	}
+
+	texts, _ := r.strings(file, got)
+	if command := cleaned(joined(texts)); command != "" {
+		step.hit.What += " runs: " + command
+	}
+}
+
+// Whether a part of a text is made by code, so what is written is not all of it.
+func (r *codeReader) partly(file *starFile, value span) bool {
+	if !r.spend(value.end - value.from) {
+		return true
+	}
+
+	for pos := value.from; pos < value.end; pos++ {
+		if file.madeAt(pos) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// Anything but written strings, plain names and what joins them counts as made by code.
+func (s *starFile) madeAt(pos int) bool {
+	switch word := s.words[pos]; {
+	case word.quoted || constant(word.text):
+		return false
+	case !isIdent(word):
+		return !s.joins(pos)
+	case s.is(pos+1, "="):
+		return false
+	case s.is(pos+1, "("):
+		return !valueCall(word.text)
+	default:
+		_, known := s.vars[word.text]
+
+		return !known || s.partial[word.text]
+	}
+}
+
+// Whether a sign only puts written parts together. A bracket after a value picks a part of it.
+func (s *starFile) joins(pos int) bool {
+	switch s.words[pos].text {
+	case "+", ")", "]", "{", "}", ",", ":", "=", `\`:
+		return true
+	case "(", "[":
+		if pos == 0 {
+			return true
+		}
+
+		before := s.words[pos-1]
+
+		return isIdent(before) && valueCall(before.text) ||
+			!before.quoted && !isIdent(before) && !closes(before.text)
+	default:
+		return false
+	}
+}
+
+func constant(name string) bool {
+	return name == pyTrue || name == pyFalse || name == pyNone ||
+		strings.Trim(name, "0123456789") == ""
 }
 
 func joined(texts []string) string {
 	const limit = maxShown*utf8.UTFMax + 1
 
-	parts, size := []string{}, 0
+	var out []byte
 
 	for _, text := range texts {
-		if size >= limit {
-			break
-		}
+		for word := range strings.FieldsSeq(text) {
+			if len(out) >= limit {
+				return string(out)
+			}
 
-		parts = append(parts, text[:min(len(text), limit)])
-		size += len(text) + 1
+			if len(out) > 0 {
+				out = append(out, ' ')
+			}
+
+			out = append(out, word[:min(len(word), limit)]...)
+		}
 	}
 
-	return strings.Join(parts, " ")
+	return string(out)
 }
 
 func (r *codeReader) targetAt(first, pos int) int {
@@ -727,7 +1040,7 @@ func (r *codeReader) targetAt(first, pos int) int {
 	return first + max(after-1, 0)
 }
 
-func (r *codeReader) written(rel string, file *starFile, args map[string]span) {
+func (r *codeReader) written(step *found, file *starFile, args map[string]span) {
 	for _, key := range outputKeys() {
 		got, ok := args[key]
 		if !ok {
@@ -738,7 +1051,13 @@ func (r *codeReader) written(rel string, file *starFile, args map[string]span) {
 
 		for _, out := range texts {
 			if ext := path.Ext(out); ext == extRt || ext == extRust || otherLanguage(out) != "" {
-				r.miss(rel, file.words[got.from].line, "writes "+shown(out)+" while building")
+				one := plainFound(
+					step.hit.File,
+					file.words[got.from].line,
+					"writes "+shown(out)+" while building",
+				)
+				one.source, one.target = "", step.target
+				r.keep(&r.unread, &one)
 			}
 		}
 	}
@@ -770,19 +1089,54 @@ func (r *codeReader) flags(rel string, file *starFile, args map[string]span, fir
 		}
 
 		texts, _ := r.strings(file, got)
+		if len(texts) >= maxStrings {
+			r.miss(rel, file.words[got.from].line, "names too many flags to read them all")
+		}
 
-		for _, text := range texts {
-			if name, found := strings.CutPrefix(text, "-l"); found && name != "" {
-				r.linked(
-					rel,
-					file,
-					got,
-					first,
-					"links the library "+shown(strings.TrimPrefix(name, "dylib=")),
-				)
-			}
+		for _, what := range libraryRows(texts) {
+			r.linked(rel, file, got, first, what)
 		}
 	}
+}
+
+// The libraries the flags ask for, each once.
+func linkedNames(texts []string) []string {
+	var names []string
+
+	seen := map[string]bool{}
+
+	for _, text := range texts {
+		name, found := strings.CutPrefix(text, "-l")
+		if name = strings.TrimPrefix(name, "dylib="); found && name != "" && !seen[name] {
+			seen[name] = true
+			names = append(names, shown(name))
+		}
+	}
+
+	return names
+}
+
+// As many rows as it takes to name every library.
+func libraryRows(texts []string) []string {
+	var rows []string
+
+	for names := linkedNames(texts); len(names) > 0; {
+		count, size := 1, len(names[0])
+		for count < len(names) && size+len(names[count]) <= maxFilePath {
+			size += len(names[count])
+			count++
+		}
+
+		what := "links the library "
+		if count > 1 {
+			what = "links the libraries "
+		}
+
+		rows = append(rows, what+strings.Join(names[:count], ", "))
+		names = names[count:]
+	}
+
+	return rows
 }
 
 func (r *codeReader) linked(rel string, file *starFile, value span, first int, what string) {
