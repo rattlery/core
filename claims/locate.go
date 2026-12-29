@@ -40,19 +40,20 @@ const (
 	attrProofs   = "proofs"
 	globbed      = "glob"
 
-	attrConstEval = "const_eval"
-	attrSliced    = "sliced"
-	attrLarge     = "large"
-	attrDepth     = "needs_type_depth"
-	attrUsesCore  = "uses_core"
-	attrLogic     = "logic"
-	attrTestOnly  = "testonly"
-	attrSeen      = "visibility"
-	attrTags      = "tags"
-	attrEnv       = "crate_env"
-	attrForeign   = "cc_deps"
-	packageRule   = "package"
-	defaultDepth  = 128
+	attrConstEval   = "const_eval"
+	attrSliced      = "sliced"
+	attrLarge       = "large"
+	attrDepth       = "needs_type_depth"
+	attrUsesCore    = "uses_core"
+	attrLogic       = "logic"
+	attrTestOnly    = "testonly"
+	attrSeen        = "visibility"
+	attrTags        = "tags"
+	attrEnv         = "crate_env"
+	attrForeign     = "cc_deps"
+	attrRustForeign = "rust_deps"
+	packageRule     = "package"
+	defaultDepth    = 128
 
 	// The pinned Rattle's own lemmas, checked with no hole and no axiom.
 	frontLogic = "@rattle//compiler:front_logic"

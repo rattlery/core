@@ -557,7 +557,7 @@ func rattlePath(text string) (string, error) {
 			return "", fmt.Errorf("%w: local_path_override takes other than plain values", ErrBad)
 		}
 
-		if args["module_name"].str == "rattle" && args["path"].kind == kindString {
+		if args["module_name"].str == rattleModule && args["path"].kind == kindString {
 			paths = append(paths, args["path"].str)
 		}
 	}

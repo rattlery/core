@@ -89,7 +89,7 @@ func TestPackageTakesNoTestFromANeighboursRule(t *testing.T) {
 	t.Parallel()
 
 	bundle, err := claims.Package(files(t, map[string]string{
-		"MODULE.bazel": `module(name = "p")
+		workspaceFile: `module(name = "p")
 bazel_dep(name = "rules_cc", version = "0.2.18")
 local_path_override(module_name = "rules_cc", path = "evil")
 `,
