@@ -229,9 +229,13 @@ Every claim of an `asm fn` names its processor in the `scope`, as in `only on x8
 
 Each part of a `scope` from another rule follows after a semicolon and a space.
 
-A module in `unproved` or `unproved_tests`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files. A name of `unproved_tests` has a file of its own also when only the tests compile that file, and then marks no other file, since the library's build leaves none of them out. Such a name is at most 200 bytes, and a longer one is refused.
+A module in `unproved`, written with `-` between its parts, leaves out its file and every module below it, so their properties are `assumed`. One with no file of its own marks the whole file that holds it, whether or not modules below it have files.
+
+A module in `unproved_tests` marks only the properties of `#[test]` functions, in the same way. Rattle's `rattle_library` adds these names to the `unproved` of `NAME.tests` alone, so the library's build proves all that it ships, whatever they say. Only that build of the tests has the `#[test]` functions. A name of `unproved_tests` has a file of its own also when only the tests compile that file, and then marks no other file. Such a name is at most 200 bytes, and a longer one is refused.
 
 A library with a non-empty `unproved` is not proved memory safe as a whole, so its memory safety and every `#![total]` or `#![never_panics]` mark are `assumed` too. `unproved_tests` only leaves out modules of the test build and does not do this.
+
+`unproved_modules` holds the names of `unproved` alone, never those of `unproved_tests`. Claims that an older client signed may name both. They stay accepted, since a list may name more than the source does.
 
 A property's name is that of its function or lemma, with the clause name or number, or the mark. Properties that repeat in every field are listed once.
 

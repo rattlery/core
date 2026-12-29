@@ -375,13 +375,8 @@ func TestAnUnprovedModuleLeavesTheWholeCrateAssumed(t *testing.T) {
 		for _, props := range [][]claims.Property{one.Properties, all.Properties} {
 			for _, prop := range props {
 				state := want
-
-				switch {
-				case strings.HasPrefix(prop.Name, "bad"):
-					state = stateAssumed
-				case strings.HasPrefix(prop.Name, "blocks_for"):
+				if strings.HasPrefix(prop.Name, "blocks_for") {
 					state = stateProved
-				default:
 				}
 
 				if prop.Status != state {
@@ -392,37 +387,116 @@ func TestAnUnprovedModuleLeavesTheWholeCrateAssumed(t *testing.T) {
 	}
 }
 
-func TestATestOnlyModuleInUnprovedTestsMarksNothing(t *testing.T) {
+func TestUnprovedTestsLeavesOutNothingThatShips(t *testing.T) {
 	t.Parallel()
 
 	const (
 		listed = `unproved_tests = ["tests"]`
 		behind = "#[cfg(test)]\nmod tests;\n"
 		beside = "src/tests.rt"
+		other  = "src/other.rt"
+		folder = "src/a/lib.rt"
+		file   = "mod tests;\n"
+		deeper = `unproved_tests = ["a-tests"]`
+		within = "mod tests {\nfn helper() ensures { true } { }\n}\n"
+		nested = "mod a {\n" + within + "}\n"
 	)
 
 	for what, one := range map[string]struct {
 		attr, declares, file, want string
 	}{
-		"a file":             {listed, behind, beside, stateProved},
-		"a folder":           {listed, behind, "src/tests/lib.rt", stateProved},
-		"inside that file":   {`unproved_tests = ["tests-helpers"]`, behind, beside, stateProved},
-		"no file of its own": {listed, "mod tests {}\n", "src/other.rt", stateAssumed},
-		"a name of no file":  {`unproved_tests = ["gone"]`, behind, beside, stateAssumed},
-		"in unproved":        {`unproved = ["tests"]`, behind, beside, stateAssumed},
-		"in both lists":      {`unproved = ["tests"], ` + listed, behind, beside, stateAssumed},
-		"in the library too": {listed, "mod tests;\n", beside, stateProved},
+		"a file":               {listed, behind, beside, stateProved},
+		"a folder":             {listed, behind, "src/tests/lib.rt", stateProved},
+		"inside that file":     {`unproved_tests = ["tests-helpers"]`, behind, beside, stateProved},
+		"inline, only tests":   {listed, "#[cfg(test)]\n" + within, other, stateProved},
+		"inline, ships":        {listed, within, other, stateProved},
+		"a file that ships":    {listed, file, beside, stateProved},
+		"one module down":      {deeper, nested, other, stateProved},
+		"no test module":       {`unproved_tests = ["other"]`, "mod other;\n", other, stateProved},
+		"a name of no file":    {`unproved_tests = ["gone"]`, behind, beside, stateProved},
+		"under cfg_attr":       {listed, "#[cfg_attr(not(test), allow(unused))]\n" + within, other, stateProved},
+		"written by a macro":   {listed, "keep! {\n" + within + "}\n", other, stateProved},
+		"two of the same name": {listed, within + "mod a;\n", folder, stateProved},
+		"in unproved":          {`unproved = ["tests"]`, behind, beside, stateAssumed},
+		"in both lists":        {`unproved = ["tests"], ` + listed, behind, beside, stateAssumed},
+		"inline, in unproved":  {`unproved = ["tests"]`, within, other, stateAssumed},
+		"down, in unproved":    {`unproved = ["a-tests"]`, nested, other, stateAssumed},
 	} {
+		child := strings.ReplaceAll(source, "blocks_for", "other")
+		if one.file == folder {
+			child = within
+		}
+
 		plan, err := claims.Bazel(files(t, map[string]string{
 			rootBuild: rulesLoad + "rattle_library(name = \"sha1\", " + one.attr + ")\n",
 			libFile:   "#![never_panics]\n" + one.declares + source,
-			one.file:  strings.ReplaceAll(source, "blocks_for", "other"),
+			one.file:  child,
 		}))
 		if err != nil {
 			t.Fatal(what, err)
 		}
 
 		rootClaims(t, what, plan.Properties, one.want)
+
+		for _, prop := range plan.Properties {
+			if prop.Name == "helper" && prop.Status != one.want {
+				t.Errorf("%s: %q is %q", what, prop.Name, prop.Status)
+			}
+		}
+	}
+}
+
+func TestATestFunctionLeftOutByUnprovedTestsIsAssumed(t *testing.T) {
+	t.Parallel()
+
+	const (
+		check  = "#[test]\nfn checks() ensures { true } { }\n"
+		inline = "mod tests {\n" + check + "}\n"
+		listed = `unproved_tests = ["tests"]`
+		other  = "src/other.rt"
+		deeper = "a module down"
+	)
+
+	for what, one := range map[string]struct {
+		attr, declares, file, within, want string
+	}{
+		"inline":         {listed, inline, other, "", stateAssumed},
+		"in a file":      {listed, "mod tests;\n", "src/tests.rt", check, stateAssumed},
+		deeper:           {`unproved_tests = ["a-tests"]`, "pub mod a;\n", "src/a/tests.rt", check, stateAssumed},
+		"not listed":     {`unproved_tests = ["other"]`, inline + "mod other;\n", other, "", stateProved},
+		"no list at all": {`proved = True`, inline, other, "", stateProved},
+	} {
+		tree := map[string]string{
+			rootBuild: rulesLoad + "rattle_library(name = \"sha1\", " + one.attr + ")\n",
+			libFile:   "#![never_panics]\n" + one.declares + source,
+			one.file:  one.within,
+		}
+		if what == deeper {
+			tree["src/a.rt"] = "mod tests;\n"
+		}
+
+		plan, err := claims.Bazel(files(t, tree))
+		if err != nil {
+			t.Fatal(what, err)
+		}
+
+		rootClaims(t, what, plan.Properties, stateProved)
+
+		seen := 0
+
+		for _, prop := range plan.Properties {
+			if prop.Name == "checks" {
+				seen++
+
+				if prop.Status != one.want {
+					t.Errorf("%s: %q is %q", what, prop.Name, prop.Status)
+				}
+			}
+		}
+
+		if seen != 1 {
+			t.Errorf("%s: %d claims of the test", what, seen)
+		}
 	}
 }
 
@@ -437,10 +511,6 @@ func rootClaims(t *testing.T, what string, props []claims.Property, want string)
 			seen++
 
 			if prop.Status != want {
-				t.Errorf("%s: %q is %q", what, prop.Name, prop.Status)
-			}
-		case what == "in the library too" && strings.HasPrefix(prop.Name, "other"):
-			if prop.Status != stateAssumed {
 				t.Errorf("%s: %q is %q", what, prop.Name, prop.Status)
 			}
 		default:

@@ -65,7 +65,7 @@ func TestMethodsOfTwoTypesStayApart(t *testing.T) {
 
 	tree[libFile] = twoTypes + "mod open;\n"
 	tree["src/open.rt"] = openModule
-	tree[rootBuild] = rulesLoad + `rattle_library(name = "demo", unproved_tests = ["open"])`
+	tree[rootBuild] = rulesLoad + `rattle_library(name = "demo", unproved = ["open"])`
 	want = []string{memorySafe, "write total", "write", "g"}
 
 	if got := packaged(t, tree); !slices.Equal(got, want) {

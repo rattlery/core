@@ -14,6 +14,8 @@ type Bundle struct {
 	Libraries  []Plan
 	Properties []Property
 	Unproved   []string
+	// TestOnly names the unproved_tests modules that older claims list in unproved_modules.
+	TestOnly []string
 	// Warnings say which libraries are not claimed, and why.
 	Warnings []string
 	// Unchecked names what was not looked into: a dependency as "name version", or a source that
@@ -208,7 +210,7 @@ func (l *libraries) apart(wanted []label, folders map[string]Plan) []label {
 func bundle(walk *closure, wanted []label, sources map[string]string) (Bundle, error) {
 	out := Bundle{
 		Libraries: nil, Properties: nil, Unproved: []string{}, Warnings: nil, Unchecked: nil,
-		root: walk.root,
+		TestOnly: nil, root: walk.root,
 	}
 
 	for _, want := range wanted {
@@ -257,6 +259,7 @@ func bundle(walk *closure, wanted []label, sources map[string]string) (Bundle, e
 		}
 
 		out.Unproved = append(out.Unproved, leftUnproved(plan, len(wanted))...)
+		out.TestOnly = append(out.TestOnly, testOnly(plan, len(wanted))...)
 	}
 
 	out.Unchecked = uncheckedBy(out.Libraries)
@@ -342,6 +345,26 @@ func standing(walk *closure, want label, plan *Plan, props []Property) error {
 	return nil
 }
 
+func listedModule(plan *Plan, module string, libraries int) string {
+	if libraries > 1 {
+		return plan.Library + "::" + module
+	}
+
+	return module
+}
+
+func testOnly(plan *Plan, libraries int) []string {
+	var out []string
+
+	for _, module := range plan.pkg.unproved[len(plan.pkg.open):] {
+		if !slices.Contains(plan.pkg.open, module) {
+			out = append(out, listedModule(plan, module, libraries))
+		}
+	}
+
+	return out
+}
+
 func leftUnproved(plan *Plan, libraries int) []string {
 	if !plan.pkg.proved {
 		return []string{plan.Library + "::*"}
@@ -350,11 +373,7 @@ func leftUnproved(plan *Plan, libraries int) []string {
 	out := make([]string, 0, len(plan.Unproved))
 
 	for _, module := range plan.Unproved {
-		if libraries > 1 {
-			module = plan.Library + "::" + module
-		}
-
-		out = append(out, module)
+		out = append(out, listedModule(plan, module, libraries))
 	}
 
 	return out
