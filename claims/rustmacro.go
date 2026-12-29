@@ -54,6 +54,9 @@ const (
 	wordInclude = "include"
 	wordMod     = "mod"
 	extRust     = ".rs"
+	extRt       = ".rt"
+	lemmasDir   = "lemmas"
+	srcDir      = "src"
 	assembles   = "assembles"
 	passesBang  = "bang"
 	// cratePaths are the roots that lead to what the crate declares, or imports from anywhere.

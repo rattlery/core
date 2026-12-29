@@ -343,3 +343,7 @@ To re-check such a package, plan it with `Package` in place of steps 1 and 2, wr
 - a name that two declarations share
 
 Keys are compared exactly, after JSON escapes are decoded. An empty `declarations` array is valid. The result keeps the order of the report.
+
+## Moved paths
+
+`claims.Moved` tells a client and the hub which `covers` paths only moved between two versions, from the `covers` of all claims of each and the functions the new version declares, which `claims.Functions` reads from its source. Without that list nothing has moved. A path moves to another when both have the same crate, only module names (lower case) were added or only taken away, and everything from the first other segment on, the last name included, is the same: `hex::encode` and `hex::all::encode`, either way round, but not `hex::new` and `hex::Fnv::new`. The new path must not be in the old version, and the old path must be gone from the claims and the declared functions of the new one. A path that more than one other fits, on either side, is not moved. No move is found for a name with more than 1024 pairs to compare, and none at all above 65536 pairs in total. It says nothing about statements and statuses, which are compared as before.

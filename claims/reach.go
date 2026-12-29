@@ -413,7 +413,7 @@ func plainModules(dir, root string) error {
 func onlyFile(src, stem string) string {
 	found := ""
 
-	for _, end := range []string{".rt", extRust, "/mod.rt", "/mod.rs"} {
+	for _, end := range []string{extRt, extRust, "/mod.rt", "/mod.rs"} {
 		_, err := os.Stat(filepath.Join(src, filepath.FromSlash(stem+end)))
 		if err != nil {
 			continue

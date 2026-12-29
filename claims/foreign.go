@@ -321,7 +321,7 @@ func (p *parsed) mayNameTarget(src string) bool {
 	}
 
 	ext := path.Ext(src)
-	if ext == ".rt" || ext == extRust || strings.Contains(src, "*") {
+	if ext == extRt || ext == extRust || strings.Contains(src, "*") {
 		return false
 	}
 
