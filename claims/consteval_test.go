@@ -44,8 +44,8 @@ func TestPackageTakesConstEvalOfATestOnlyAsABool(t *testing.T) {
 	}
 
 	out := build(library +
-		`[rattle_test(name = n, crate = ":csv", const_eval = True) for n in ["t"]]` + "\n")
-	if len(out.got) != 0 || !strings.Contains(out.warnings, `"BUILD.bazel" line `) {
+		`[rattle_test(name = n, crate = ":csv", const_eval = n) for n in ["t"]]` + "\n")
+	if len(out.got) != 0 || !strings.Contains(out.warnings, "sets const_eval") {
 		t.Errorf("comprehension: %v %s", out.got, out.warnings)
 	}
 }

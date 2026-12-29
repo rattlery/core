@@ -721,15 +721,15 @@ func (p *parsed) notCall(words []lexeme) {
 			return
 		}
 
-		why = "it has a comprehension that is more than rattle_binary calls over a list of " +
-			"strings (write the targets out)"
+		why = "it has a comprehension that is more than rattle_binary or rattle_test calls " +
+			"over a list of strings (write the targets out)"
 	}
 
 	p.forget(words)
 	p.doubtf(words[0].line, "%s", why)
 }
 
-// binaryList is the shape of [rattle_binary(...) for name in list].
+// binaryList is the shape of [rule(...) for name in list], for rattle_binary or rattle_test.
 type binaryList struct {
 	name string
 	call []lexeme
@@ -743,7 +743,8 @@ func binaries(words []lexeme) (binaryList, bool) {
 	end := closing(words, open)
 	list, last := end+toList, len(words)-1
 
-	shape := list < last && isSign(words[1], binaryRule) && isSign(words[open], "(") &&
+	shape := list < last && (isSign(words[1], binaryRule) || isSign(words[1], testRule)) &&
+		isSign(words[open], "(") &&
 		isSign(words[end+1], "for") && isSign(words[list-1], "in") && isSign(words[last], "]")
 	if !shape {
 		return binaryList{name: "", call: nil, list: nil}, false
@@ -755,8 +756,8 @@ func binaries(words []lexeme) (binaryList, bool) {
 		!name.quoted && startsWord(name.text) && !reserved(name.text)
 }
 
-// comprehension reads rattle_binary calls made over a list of strings as those calls written out.
-// A binary is never claimed or depended on, so this shows every target that Bazel would get.
+// comprehension reads rattle_binary or rattle_test calls over a list of strings as written out.
+// Neither declares a library or is depended on, so this shows every target that Bazel would get.
 func (p *parsed) comprehension(words []lexeme) bool {
 	shape, ok := binaries(words)
 	if !ok {

@@ -305,8 +305,8 @@ func TestPackageRefusesADependencyBuiltForAWideProcessor(t *testing.T) {
 	}})
 }
 
-// loadedBinaries is a library and n binaries of a comprehension, all built for a loaded name.
-func loadedBinaries(before, after string, n int) string {
+// loadedTargets is a library and n targets of a comprehension, all built for a loaded name.
+func loadedTargets(rule, before, after string, n int) string {
 	names := make([]string, n)
 	for i := range names {
 		names[i] = strconv.Quote("bin" + strconv.Itoa(i))
@@ -314,7 +314,7 @@ func loadedBinaries(before, after string, n int) string {
 
 	return rulesLoad + `load("//:p.bzl", "P")` + "\n" + before +
 		`rattle_library(name = "csv", processor = P)` + "\n" + after +
-		`[rattle_binary(name = n, crate = ":csv", processor = P) for n in [` +
+		"[" + rule + `(name = n, crate = ":csv", processor = P) for n in [` +
 		strings.Join(names, ", ") + "]]\n"
 }
 
@@ -345,10 +345,12 @@ func TestPackageRefusesAReboundNameBesideAComprehension(t *testing.T) {
 		"in a nested list":            {"", "x = [[P]]\n"},
 		"rebound by a nested list":    {"P = [[P]]\n", ""},
 	} {
-		for n := 1; n <= 4; n++ {
-			out := claimed(t, processorTree(loadedBinaries(around[0], around[1], n)))
-			if len(out.got) != 0 {
-				t.Errorf("%s, %d items: %v %s", what, n, out.got, out.warnings)
+		for _, rule := range []string{"rattle_binary", "rattle_test"} {
+			for n := 1; n <= 4; n++ {
+				out := claimed(t, processorTree(loadedTargets(rule, around[0], around[1], n)))
+				if len(out.got) != 0 {
+					t.Errorf("%s, %d of %s: %v %s", what, n, rule, out.got, out.warnings)
+				}
 			}
 		}
 	}
@@ -357,22 +359,25 @@ func TestPackageRefusesAReboundNameBesideAComprehension(t *testing.T) {
 func TestPackageReadsALoadedProcessorOfAComprehensionAsWrittenOut(t *testing.T) {
 	t.Parallel()
 
-	for count := 1; count <= 3; count++ {
-		written := append(make([]string, 0, count+2),
-			rulesLoad+`load("//:p.bzl", "P")`,
-			`rattle_library(name = "csv", processor = P)`,
-		)
-		for i := range count {
-			written = append(written, `rattle_binary(name = "bin`+strconv.Itoa(i)+
-				`", crate = ":csv", processor = P)`)
-		}
+	for _, rule := range []string{"rattle_binary", "rattle_test"} {
+		for count := 1; count <= 3; count++ {
+			written := append(make([]string, 0, count+2),
+				rulesLoad+`load("//:p.bzl", "P")`,
+				`rattle_library(name = "csv", processor = P)`,
+			)
+			for i := range count {
+				written = append(written, rule+`(name = "bin`+strconv.Itoa(i)+
+					`", crate = ":csv", processor = P)`)
+			}
 
-		want := claimed(t, processorTree(strings.Join(written, "\n")+"\n"))
-		got := claimed(t, processorTree(loadedBinaries("", "", count)))
+			want := claimed(t, processorTree(strings.Join(written, "\n")+"\n"))
+			got := claimed(t, processorTree(loadedTargets(rule, "", "", count)))
 
-		if len(want.got) != 1 || !slices.Equal(got.got, want.got) || got.warnings != want.warnings {
-			t.Errorf("%d items: %v %s, written out %v %s",
-				count, got.got, got.warnings, want.got, want.warnings)
+			if len(want.got) != 1 || !slices.Equal(got.got, want.got) ||
+				got.warnings != want.warnings {
+				t.Errorf("%d of %s: %v %s, written out %v %s",
+					count, rule, got.got, got.warnings, want.got, want.warnings)
+			}
 		}
 	}
 }
