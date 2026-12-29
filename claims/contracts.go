@@ -179,7 +179,9 @@ func (c *collection) add(prop *Property, module string, from *function) {
 func fromCode(dir string, pkg *target, into *collection) {
 	sources, unread := reachable(dir, pkg.root, pkg.features)
 	held := listFiles(filepath.Join(dir, "src"), ".rt", ".rs")
-	open := leftOut(sources, pkg.unproved, len(pkg.open), held)
+	open := leftOut(sources, pkg.open, len(pkg.open), held)
+	// Rattle adds unproved_tests only to NAME.tests, so it reaches no more than the #[test] functions.
+	inTests := leftOut(sources, pkg.unproved, len(pkg.open), held)
 
 	var left spared
 
@@ -219,9 +221,24 @@ func fromCode(dir string, pkg *target, into *collection) {
 			crateMarks(one.marks, root, &left, into)
 		}
 
-		for _, item := range one.functions {
-			functionProperties(item, from, into)
+		fileProperties(rel, one, from, inTests, into)
+	}
+}
+
+func fileProperties(
+	rel string,
+	one *source,
+	from origin,
+	inTests map[string]bool,
+	into *collection,
+) {
+	for _, item := range one.functions {
+		at := from
+		if item.test && inTests[rel] {
+			at.status = statusAssumed
 		}
+
+		functionProperties(item, at, into)
 	}
 }
 
