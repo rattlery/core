@@ -125,14 +125,30 @@ func TestRunPodmanTimeoutFlag(t *testing.T) {
 		slices.Contains(args, "--http-proxy=false") {
 		t.Errorf("docker run was %q", args)
 	}
+}
 
-	slow := newBench(t, answer{Match: setupMatch, Say: "", Code: 0, Wait: time.Minute})
-	slow.config.Limit = 5 * time.Second
-	slow.run(envrun.ReasonTooLong)
+func TestRunStopsAtTheLimit(t *testing.T) {
+	t.Parallel()
 
-	if !slices.Contains(slow.verbs(), "rm") {
-		t.Errorf("got %v", slow.verbs())
+	// A busy machine can use up a short limit before the setup, so the limit grows until it does not.
+	for limit := 2 * time.Second; limit < patience; limit *= 2 {
+		slow := newBench(t, answer{Match: setupMatch, Say: "", Code: 0, Wait: hang})
+		slow.config.Limit = limit
+		slow.run(envrun.ReasonTooLong)
+
+		verbs := slow.verbs()
+		if !slices.Contains(verbs, "setup") {
+			continue
+		}
+
+		if !slices.Contains(verbs, "rm") {
+			t.Errorf("got %v", verbs)
+		}
+
+		return
 	}
+
+	t.Fatal("no limit reached the setup")
 }
 
 func TestRunCleansUpAfterFailure(t *testing.T) {

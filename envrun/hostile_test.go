@@ -16,7 +16,13 @@ import (
 	"github.com/rattlery/core/envrun"
 )
 
-const childConfig = "ENVRUN_TEST_CONFIG"
+const (
+	childConfig = "ENVRUN_TEST_CONFIG"
+	pollEvery   = 50 * time.Millisecond
+	// hang outlasts any run of a test, and patience is reached only when something is broken.
+	hang     = time.Hour
+	patience = 5 * time.Minute
+)
 
 func watchEnd(rig *bench) bool {
 	return slices.ContainsFunc(rig.noted(watchFile), func(made call) bool {
@@ -27,8 +33,8 @@ func watchEnd(rig *bench) bool {
 func until(t *testing.T, what string, done func() bool) {
 	t.Helper()
 
-	for start := time.Now(); !done(); time.Sleep(50 * time.Millisecond) {
-		if time.Since(start) > 30*time.Second {
+	for start := time.Now(); !done(); time.Sleep(pollEvery) {
+		if time.Since(start) > patience {
 			t.Fatal("never saw " + what)
 		}
 	}
@@ -52,9 +58,7 @@ func TestRunKilledEndsContainer(t *testing.T) {
 
 	t.Parallel()
 
-	const setupTime = 5 * time.Second
-
-	rig := newBench(t, answer{Match: setupMatch, Say: "", Code: 0, Wait: setupTime})
+	rig := newBench(t, answer{Match: setupMatch, Say: "", Code: 0, Wait: hang})
 	cfg := rig.config
 	cfg.Out = nil
 
@@ -94,8 +98,9 @@ func TestRunKilledEndsContainer(t *testing.T) {
 		t.Errorf("watch was %q", script)
 	}
 
-	// The engine that was left asleep still uses the test's folder.
-	time.Sleep(setupTime)
+	// The engine left waiting runs this test binary, so it ends before the test does.
+	put(t, filepath.Join(rig.dir, freeFile), "")
+	until(t, "the engine to end", func() bool { return len(rig.noted(freedFile)) > 0 })
 }
 
 func TestRunRemovesWhatDeadRunsLeft(t *testing.T) {

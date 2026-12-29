@@ -23,6 +23,9 @@ const (
 	fakeMark = "fake-engine"
 	planFile = "plan.json"
 	logFile  = "calls.log"
+	// An engine that waits goes on once freeFile exists, and notes that in freedFile.
+	freeFile  = "free"
+	freedFile = "freed.log"
 )
 
 type answer struct {
@@ -59,7 +62,28 @@ func TestMain(m *testing.M) {
 		os.Exit(fake(os.Args[2], os.Args[3:]))
 	}
 
+	// A race build otherwise sleeps a second at the end of every engine call.
+	err := os.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
+	if err != nil {
+		panic(err)
+	}
+
 	m.Run()
+}
+
+// linger waits as a slow engine does, until the time is up or the test frees it.
+func linger(dir string, wait time.Duration) error {
+	for start := time.Now(); time.Since(start) < wait; time.Sleep(pollEvery) {
+		_, err := os.Stat(filepath.Join(dir, freeFile)) //nolint:gosec // the test's folder
+		if err == nil {
+			return note(
+				filepath.Join(dir, freedFile),
+				call{Files: nil, Taken: nil, Args: []string{freeFile}},
+			)
+		}
+	}
+
+	return nil
 }
 
 func fake(dir string, args []string) int {
@@ -87,9 +111,11 @@ func fake(dir string, args []string) int {
 
 	for _, one := range plan {
 		if strings.Contains(joined, one.Match) {
-			time.Sleep(one.Wait)
+			err = linger(dir, one.Wait)
+			if err == nil {
+				_, err = os.Stdout.WriteString(one.Say)
+			}
 
-			_, err = os.Stdout.WriteString(one.Say)
 			if err != nil {
 				return 99
 			}
@@ -261,6 +287,11 @@ func (b *bench) noted(name string) []call {
 
 	for line := range strings.Lines(string(raw)) {
 		var one call
+
+		// An engine is still writing this one.
+		if !strings.HasSuffix(line, "\n") {
+			break
+		}
 
 		err = json.Unmarshal([]byte(line), &one)
 		if err != nil {
