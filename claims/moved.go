@@ -1,8 +1,10 @@
 package claims
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -13,18 +15,29 @@ const (
 	maxMovedPairs = 1 << 16
 )
 
+var (
+	includes  = regexp.MustCompile(`\binclude\s*!|\binclude\s+as\b`)
+	publicUse = regexp.MustCompile(`\bpub\s+use\s+([^;]*);`)
+	// useLeaf finds the name that each path of a use ends in, which is the one after "as".
+	useLeaf = regexp.MustCompile(`(\w+)\s*(?:,|\}|$)`)
+)
+
 // Moved maps each covers path that is gone to the one path its function moved to, where module
 // names were only added to it or only taken from it. A path that more than one other fits is left
 // out. declared has the functions of the new version, as Functions gives them: a path among them has
-// not moved, and without the list nothing has.
+// not moved, one that is new in it counts as a target, and without the list nothing has moved.
 func Moved(before, after, declared []string) map[string]string {
 	out := map[string]string{}
 	if len(declared) == 0 {
 		return out
 	}
 
-	was, is := pathSet(before), pathSet(after)
-	gone, fresh := only(was, is, pathSet(declared)), only(is, was, nil)
+	was, claimed, there := pathSet(before), pathSet(after), pathSet(declared)
+	gone := only(was, claimed, there)
+
+	// A function without a claim may be where an old one went.
+	maps.Copy(there, claimed)
+	fresh := only(there, was, nil)
 	total := 0
 
 	for key, olds := range gone {
@@ -39,7 +52,10 @@ func Moved(before, after, declared []string) map[string]string {
 		return out
 	}
 
-	return pairUp(gone, fresh)
+	out = pairUp(gone, fresh)
+	maps.DeleteFunc(out, func(_, now string) bool { return !claimed[now] })
+
+	return out
 }
 
 func pairUp(gone, fresh map[pathEnds][]movable) map[string]string {
@@ -79,8 +95,9 @@ func split(paths []movable) [][]string {
 	return out
 }
 
-// Functions lists what covers would call each function and lemma in the package folder, also those
-// that a build leaves out. It is nil where a source cannot be read to its end.
+// Functions lists what covers would call each function, lemma and named re-export in the package
+// folder, also those that a build leaves out. It is nil where a source cannot be read to its end, or
+// may hold functions in a macro or an include!.
 func Functions(dir, crate string) []string {
 	var out []string
 
@@ -128,12 +145,33 @@ func declaredIn(folder, rel, raw string) ([]string, bool) {
 		return names, true
 	}
 
-	read := readRust(withoutPreamble(rel, raw))
+	text := withoutPreamble(rel, raw)
+	code := rustBare(text)
+
+	read := readRust(text)
 	for _, one := range read.functions {
 		names = append(names, one.name)
 	}
 
-	return names, read.why == ""
+	return append(
+			names,
+			reexported(code)...), read.why == "" && !read.wraps &&
+			!includes.MatchString(code)
+}
+
+// reexported gives the names that the pub uses of a file spell. A glob spells none.
+func reexported(code string) []string {
+	var names []string
+
+	for _, use := range publicUse.FindAllStringSubmatch(code, -1) {
+		for _, leaf := range useLeaf.FindAllStringSubmatch(use[1], -1) {
+			if leaf[1] != "self" {
+				names = append(names, leaf[1])
+			}
+		}
+	}
+
+	return names
 }
 
 func pathSet(paths []string) map[string]bool {

@@ -179,10 +179,12 @@ type reader struct {
 	closes  []int
 	last    [8]rustToken
 	// path is where the last path of names starts, however long it is.
-	path    int
-	count   int
-	pos     int
-	line    int
+	path  int
+	count int
+	pos   int
+	line  int
+	// wraps says that a macro holds what may be a function.
+	wraps   bool
 	outer   outermost
 	marking marking
 }
@@ -212,6 +214,7 @@ func readRust(text string) *reader {
 		closes:    nil,
 		why:       "",
 		line:      0,
+		wraps:     false,
 	}
 
 	for read.pos < len(text) {

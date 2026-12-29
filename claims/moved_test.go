@@ -68,15 +68,77 @@ func TestMoved(t *testing.T) {
 func TestMovedNeedsTheDeclaredFunctions(t *testing.T) {
 	t.Parallel()
 
-	before, after := []string{"hex::encode"}, []string{"hex::twin::encode"}
+	const old, twin = "hex::encode", "hex::twin::encode"
+
+	before, after := []string{old}, []string{twin}
 
 	for name, declared := range map[string][]string{
 		"no list":                       nil,
-		"old path still has a function": {"hex::encode", "hex::twin::encode"},
+		"old path still has a function": {old, twin},
 	} {
 		if got := claims.Moved(before, after, declared); len(got) != 0 {
 			t.Errorf("%s: %v", name, got)
 		}
+	}
+}
+
+func TestMovedCountsATargetWithoutAClaim(t *testing.T) {
+	t.Parallel()
+
+	const old, plain, twin = "hex::encode", "hex::a::encode", "hex::twin::encode"
+
+	declared := []string{plain, twin}
+
+	for name, after := range map[string][]string{
+		"another takes the claim":  {twin},
+		"the only target has none": {"hex::other"},
+	} {
+		list := declared
+		if name == "the only target has none" {
+			list = []string{plain}
+		}
+
+		if got := claims.Moved([]string{old}, after, list); len(got) != 0 {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
+func TestFunctionsThatCannotAllBeSeen(t *testing.T) {
+	t.Parallel()
+
+	read := func(text string) []string {
+		dir := t.TempDir()
+
+		err := os.MkdirAll(filepath.Join(dir, "src"), 0o750)
+		if err == nil {
+			err = os.WriteFile(filepath.Join(dir, "src", "lib.rs"), []byte(text), 0o600)
+		}
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return claims.Functions(dir, "hex")
+	}
+
+	for _, text := range []string{
+		"fn f() {}\nmacro_rules! m { () => { pub fn encode() {} }; }\nm!();\n",
+		"fn f() {}\ncfg_if! { if #[cfg(a)] { pub fn encode() {} } }\n",
+		"fn f() {}\ninclude!(\"other.rs\");\n",
+		"fn f() {}\nuse core::include as bring;\n",
+	} {
+		if got := read(text); got != nil {
+			t.Errorf("%q gave %v", text, got)
+		}
+	}
+
+	got := read("mod all;\nfn f() { assert!(true); }\n// include!(x) macro_rules! fn\n" +
+		"pub use all::encode;\npub use all::{decode as read, self, other::digit};\npub use all::*;\n")
+	want := []string{"hex::digit", "hex::encode", "hex::f", "hex::read"}
+
+	if !slices.Equal(got, want) {
+		t.Errorf("%v, want %v", got, want)
 	}
 }
 
