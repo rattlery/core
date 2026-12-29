@@ -11,11 +11,12 @@ import (
 
 var (
 	// spares are what takes a function out of the crate's mark, and replaces does so for both marks.
-	spares   = regexp.MustCompile(`\b(?:partial|total_if|panics_only_if)\b|` + specClause)
-	replaces = regexp.MustCompile(`\bpanics_only_if\b|` + specClause)
-	writes   = regexp.MustCompile(`\bmod\b`)
-	requires = regexp.MustCompile(`\b(?:requires\s*\*?\s*\w*|ghost\s+\w+\s*:)\s*\{`)
-	changed  = regexp.MustCompile(
+	spares       = regexp.MustCompile(`\b(?:partial|total_if|panics_only_if)\b|` + specClause)
+	replaces     = regexp.MustCompile(`\bpanics_only_if\b|` + specClause)
+	writes       = regexp.MustCompile(`\bmod\b`)
+	functionWord = regexp.MustCompile(`\bfn\b`)
+	requires     = regexp.MustCompile(`\b(?:requires\s*\*?\s*\w*|ghost\s+\w+\s*:)\s*\{`)
+	changed      = regexp.MustCompile(
 		`(?s)\bcfg_attr\b.*(?:\b(?:partial|total_if|panics_only_if)\b|` + specClause + `)`,
 	)
 	renamed = regexp.MustCompile(`(?:r#)?(\w+)\s+as\s+(?:r#)?(\w+)`)
@@ -54,6 +55,9 @@ const (
 	wordInclude = "include"
 	wordMod     = "mod"
 	extRust     = ".rs"
+	extRt       = ".rt"
+	lemmasDir   = "lemmas"
+	srcDir      = "src"
 	assembles   = "assembles"
 	passesBang  = "bang"
 	// cratePaths are the roots that lead to what the crate declares, or imports from anywhere.
@@ -175,6 +179,7 @@ func (r *reader) macro(text string) {
 
 	group := r.out[r.pos:end]
 	r.writes(group)
+	r.wraps = r.wraps || functionWord.Match(group)
 
 	addCalls(into, called, group, r.pos)
 

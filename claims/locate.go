@@ -1402,7 +1402,7 @@ func index(calls []call) folder {
 }
 
 func noSubpackages(dir string) error {
-	for _, folder := range []string{"src", attrSpecs, "lemmas", attrProofs} {
+	for _, folder := range []string{srcDir, attrSpecs, lemmasDir, attrProofs} {
 		err := filepath.WalkDir(
 			filepath.Join(dir, folder),
 			func(_ string, entry fs.DirEntry, err error) error {

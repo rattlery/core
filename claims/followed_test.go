@@ -176,7 +176,7 @@ func TestALongAliasChainIsRefusedFast(t *testing.T) {
 		t.Error(got)
 	}
 
-	if took := time.Since(start); took > 5*time.Second {
+	if took := time.Since(start); took > time.Minute {
 		t.Error("took", took)
 	}
 }

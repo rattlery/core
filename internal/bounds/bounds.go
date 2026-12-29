@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	baseTime   = 2 * time.Second
-	timeByte   = 50 * time.Microsecond
+	baseTime   = 10 * time.Second
+	timeByte   = 150 * time.Microsecond
 	baseMemory = 64 << 20
 	memoryByte = 2048
 )

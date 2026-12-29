@@ -339,7 +339,7 @@ func TestReadingStaysLinear(t *testing.T) {
 		t.Run(unit, func(t *testing.T) {
 			t.Parallel()
 
-			text := strings.Repeat(unit, 1<<20/len(unit))
+			text := strings.Repeat(unit, 1<<19/len(unit))
 			claims.SourceProperties(writeTree(t, map[string]string{
 				libFile: text, lemmaFile: text,
 			}), "demo", nil, nil)

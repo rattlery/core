@@ -41,7 +41,7 @@ func StandardLibraries() []string {
 }
 
 // StandardFolders names what a standard library's build reads besides its BUILD file.
-func StandardFolders() []string { return []string{"src", "specs", "lemmas", "proofs"} }
+func StandardFolders() []string { return []string{srcDir, "specs", lemmasDir, "proofs"} }
 
 // Standard plans Rattle's own standard library in the Rattle source tree at root. Its rules let
 // a library do what an ordinary package must not, so never plan a package's own code with it.
