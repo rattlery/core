@@ -3,11 +3,8 @@ package claims_test
 import (
 	"fmt"
 	"maps"
-	"runtime"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/rattlery/core/claims"
 )
@@ -15,7 +12,9 @@ import (
 const (
 	libraryMacro = "def mylib(name):\n    rattle_library(name = name, srcs = [\"src/lib.rt\"])\n"
 	loadLibrary  = "load(\":defs.bzl\", \"mylib\")\nmylib(name = \"l\")\n"
-	longRefs     = 400_000
+	longRefs     = 20_000
+	textLeft     = 2 << 20
+	steps        = 4000
 )
 
 func TestBuildCodeSaysWhenItRanOut(t *testing.T) {
@@ -108,48 +107,52 @@ func TestBuildCodeFollowsLoadsBackwards(t *testing.T) {
 	}
 }
 
+func counted(t *testing.T, all map[string]string, textLeft int) (claims.Code, claims.Spent) {
+	t.Helper()
+
+	tree := map[string]string{rootBuild: libRule, libFile: oneFunc}
+	maps.Copy(tree, all)
+
+	return claims.BuildCounted(files(t, tree), textLeft)
+}
+
 func TestBuildCodeEndsSoon(t *testing.T) {
 	t.Parallel()
 
 	long := "s = \"" + strings.Repeat(" x", longRefs) + "\"\n"
 	for name, files := range map[string]map[string]string{
-		"references": onlyBuild(libRule + long + strings.Repeat("filegroup(deps = s)\n", 500)),
+		"references": onlyBuild(libRule + long + strings.Repeat("filegroup(deps = s)\n", 100)),
 		"hashes": withDefs(
 			"load(\":defs.bzl\", \"m\")\n"+libRule+long+"m(name = \"q\", deps = s)\n",
-			"def m(**kw):\n"+strings.Repeat("    native.genrule(name = \"g\")\n", 300),
+			"def m(**kw):\n"+strings.Repeat("    native.genrule(name = \"g\")\n", 100),
 		),
-		"one statement": onlyBuild("x = [" + strings.Repeat("genrule(),", 40_000) + "]\n"),
 	} {
-		start := time.Now()
-
-		code(t, files)
-
-		if took := time.Since(start); took > 20*time.Second {
-			t.Errorf("%s: %s", name, took)
+		got, spent := counted(t, files, textLeft)
+		if !got.Partial || spent.Text > 4*textLeft {
+			t.Errorf("%s: partial %v, %d bytes of text", name, got.Partial, spent.Text)
 		}
 	}
 }
 
-//nolint:paralleltest // it counts what the whole process allocates
-func TestBuildCodeKeepsLittle(t *testing.T) {
-	tree := map[string]string{}
-	for idx := range 2 {
-		tree["src/f"+strconv.Itoa(idx)+".rt"] = strings.Repeat("extern;\n", 500_000)
+func TestBuildCodeSearchesItsSteps(t *testing.T) {
+	t.Parallel()
+
+	_, spent := counted(t, onlyBuild("x = ["+strings.Repeat("genrule(),", steps)+"]\n"), textLeft)
+	if spent.Probes == 0 || spent.Probes > 20*steps {
+		t.Errorf("%d probes for %d steps", spent.Probes, steps)
 	}
+}
 
-	var before, after runtime.MemStats
+func TestBuildCodeKeepsLittle(t *testing.T) {
+	t.Parallel()
 
-	runtime.ReadMemStats(&before)
-
-	got := code(t, tree)
-
-	runtime.ReadMemStats(&after)
-
-	allocated := (after.TotalAlloc - before.TotalAlloc) >> 20
-	t.Log(allocated, "MB")
-
-	if allocated > 250 || got.MoreForeign == 0 {
-		t.Errorf("%d MB, %d more", allocated, got.MoreForeign)
+	got, spent := counted(
+		t,
+		map[string]string{"src/f.rt": strings.Repeat("extern;\n", 5000)},
+		textLeft,
+	)
+	if spent.Kept > 2000 || got.MoreForeign == 0 {
+		t.Errorf("%d kept, %d more", spent.Kept, got.MoreForeign)
 	}
 }
 

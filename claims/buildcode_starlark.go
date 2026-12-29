@@ -714,6 +714,8 @@ func (r *codeReader) targetAt(first, pos int) int {
 		r.graph.targets[first:],
 		pos,
 		func(target buildTarget, at int) int {
+			r.probes++
+
 			if target.from <= at {
 				return -1
 			}

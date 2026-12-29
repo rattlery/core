@@ -78,6 +78,7 @@ type codeReader struct {
 	readBytes  int64
 	work       int
 	textBytes  int
+	probes     int
 	hashed     int64
 	resolved   bool
 	late       bool
@@ -91,8 +92,10 @@ type found struct {
 	target int
 }
 
-func BuildCode(root string) Code {
-	reader := &codeReader{
+func BuildCode(root string) Code { return newCodeReader(root).run() }
+
+func newCodeReader(root string) *codeReader {
+	return &codeReader{
 		deadline:   time.Now().Add(readingTime),
 		files:      map[string]int64{},
 		stars:      map[string]*starFile{},
@@ -111,19 +114,22 @@ func BuildCode(root string) Code {
 		readBytes:  0,
 		work:       0,
 		textBytes:  0,
+		probes:     0,
 		hashed:     0,
 		resolved:   false,
 		late:       false,
 		allLibrary: false,
 	}
+}
 
-	reader.walk()
-	reader.starlark()
-	reader.resolve()
-	reader.resolved = true
-	reader.sources()
+func (r *codeReader) run() Code {
+	r.walk()
+	r.starlark()
+	r.resolve()
+	r.resolved = true
+	r.sources()
 
-	return reader.result()
+	return r.result()
 }
 
 func (r *codeReader) miss(file string, line int, what string) {
