@@ -35,6 +35,8 @@ type answer struct {
 
 type call struct {
 	Files map[string]string `json:"files"`
+	// Taken holds what a bare --env name takes from the client's environment.
+	Taken map[string]string `json:"taken"`
 	Args  []string          `json:"args"`
 }
 
@@ -72,7 +74,7 @@ func fake(dir string, args []string) int {
 		return watched(dir, args)
 	}
 
-	made := call{Files: nil, Args: args}
+	made := call{Files: nil, Taken: taken(args), Args: args}
 	if args[0] == "cp" {
 		made.Files = unpack(os.Stdin)
 	}
@@ -102,16 +104,28 @@ func fake(dir string, args []string) int {
 // watched notes the watcher, and notes again when its pipe closes.
 func watched(dir string, args []string) int {
 	name := filepath.Join(dir, watchFile)
-	if note(name, call{Files: nil, Args: args}) != nil {
+	if note(name, call{Files: nil, Taken: nil, Args: args}) != nil {
 		return 99
 	}
 
 	_, err := io.Copy(io.Discard, os.Stdin)
-	if err != nil || note(name, call{Files: nil, Args: []string{watchEnded}}) != nil {
+	if err != nil || note(name, call{Files: nil, Taken: nil, Args: []string{watchEnded}}) != nil {
 		return 99
 	}
 
 	return 0
+}
+
+func taken(args []string) map[string]string {
+	out := map[string]string{}
+
+	for place := 1; place < len(args); place++ {
+		if name := args[place]; args[place-1] == "--env" && !strings.Contains(name, "=") {
+			out[name] = os.Getenv(name)
+		}
+	}
+
+	return out
 }
 
 func note(name string, made call) error {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -23,6 +24,8 @@ const (
 type engine struct {
 	out    io.Writer
 	prefix []string
+	// env is added to the client's own environment.
+	env []string
 }
 
 // tail keeps the end of an output, and passes all of it on.
@@ -64,6 +67,10 @@ func (e engine) command(ctx context.Context, args []string) *exec.Cmd {
 	argv := slices.Concat(e.prefix, args)
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // the caller's engine
 	cmd.WaitDelay = waitDelay
+
+	if len(e.env) > 0 {
+		cmd.Env = append(os.Environ(), e.env...)
+	}
 
 	return cmd
 }

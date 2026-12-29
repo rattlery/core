@@ -315,17 +315,20 @@ func (r *runner) startContainer(ctx context.Context) failure {
 
 func (r *runner) setUp(ctx context.Context) failure {
 	for _, step := range r.cfg.File.Steps {
+		// A value in the argv would show a proxy's login in the process list.
+		client := r.engine
 		args := []string{"exec", "--workdir", workDir}
 
 		for _, name := range sortedKeys(r.cfg.Proxy) {
 			if _, own := r.cfg.File.Env[name]; !own {
-				args = append(args, "--env", name+"="+r.cfg.Proxy[name])
+				args = append(args, "--env", name)
+				client.env = append(client.env, name+"="+r.cfg.Proxy[name])
 			}
 		}
 
 		args = append(append(args, r.name), step.Argv...)
 
-		err := r.engine.run(ctx, args...)
+		err := client.run(ctx, args...)
 		if err != nil {
 			return inside(ctx, ReasonSetupFailed, strings.TrimSpace(step.Key+" "+step.Name), err)
 		}

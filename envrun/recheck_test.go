@@ -24,6 +24,10 @@ func TestRunPassesProxyToSetupOnly(t *testing.T) {
 		for _, made := range rig.calls() {
 			line := strings.Join(made.Args, " ")
 			if strings.Contains(line, proxy) {
+				t.Errorf("%s: the login stands in %q", engine, line)
+			}
+
+			if made.Taken["HTTPS_PROXY"] == proxy {
 				given = append(given, line)
 			}
 		}

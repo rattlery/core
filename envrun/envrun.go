@@ -87,7 +87,7 @@ func Run(ctx context.Context, cfg Config) Result {
 	}
 
 	run := &runner{
-		cfg: cfg, engine: engine{prefix: cfg.Engine, out: cfg.Out}, start: start,
+		cfg: cfg, engine: engine{prefix: cfg.Engine, out: cfg.Out, env: nil}, start: start,
 		name: "", image: "", digest: "", outcomes: nil, podman: false,
 		unbuilt: map[int]bool{},
 	}
