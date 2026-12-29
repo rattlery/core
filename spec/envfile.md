@@ -30,7 +30,7 @@
 
 The container and the network are removed at the end of every run. A shell in the container waits on a pipe the runner holds, so a runner that dies ends the container. The names carry the host and process of their run, and the next run removes what a dead one left. Nothing of the host is mounted, and the container gets no privileges. Proxy variables are set empty in the container, unless the file sets them. The caller may give proxy settings, which the setup commands alone get. The checker gives none.
 
-Every line the engine or the container prints starts with `| `, without control or direction characters and with `##[` broken. `disk_full` comes only from the engine's own pull, create, start and copy, never from what a setup command or test prints. A pull that fails is `image_unavailable` only when the registry says the image is not there or not public, else `our_fault`.
+Every line the engine or the container prints starts with `|` and a space, without control or direction characters and with `##[` broken. `disk_full` comes only from the engine's own pull, create, start and copy, never from what a setup command or test prints. A pull that fails is `image_unavailable` only when the registry says the image is not there or not public, else `our_fault`.
 
 Links are followed only while they stay in the package or in Bazel's output: the output tree, its install and repository caches, and the workspace the tree was built for. A link that leaves gives `unsupported`. A link to nothing is left out. A test without a runfiles folder fails, and the others run. What several links lead to is copied once, and the others become links to it.
 
