@@ -1,0 +1,142 @@
+[
+  {
+    "name": "plain",
+    "input": "{\"image\":\"alpine\"}",
+    "image": "docker.io/library/alpine:latest"
+  },
+  {
+    "name": "two parts",
+    "input": "{\"image\":\"jtrefry/db:1\"}",
+    "image": "docker.io/jtrefry/db:1"
+  },
+  {
+    "name": "registry",
+    "input": "{\"image\":\"ghcr.io/a/b\"}",
+    "image": "ghcr.io/a/b:latest"
+  },
+  {
+    "name": "port",
+    "input": "{\"image\":\"localhost:5000/b\"}",
+    "image": "localhost:5000/b:latest"
+  },
+  {
+    "name": "digest",
+    "input": "{\"image\":\"postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+    "image": "docker.io/library/postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "name": "comments",
+    "input": "/* a */ { // b\n \"image\": \"alpine\", /* c */ }",
+    "image": "docker.io/library/alpine:latest"
+  },
+  {
+    "name": "comment marks in a string",
+    "input": "{\"image\":\"alpine\",\"postCreateCommand\":\"echo //x /*y*/ ,}\"}",
+    "image": "docker.io/library/alpine:latest"
+  },
+  {
+    "name": "flag as image",
+    "input": "{\"image\":\"--privileged\"}",
+    "reason": "image_unavailable"
+  },
+  {
+    "name": "transport as image",
+    "input": "{\"image\":\"docker-archive:/etc/passwd\"}",
+    "reason": "image_unavailable"
+  },
+  {
+    "name": "upper case",
+    "input": "{\"image\":\"Postgres\"}",
+    "reason": "image_unavailable"
+  },
+  {
+    "name": "variable in image",
+    "input": "{\"image\":\"${localEnv:IMAGE}\"}",
+    "reason": "unsupported"
+  },
+  {
+    "name": "variable in env",
+    "input": "{\"image\":\"alpine\",\"containerEnv\":{\"A\":\"${localEnv:HOME}\"}}",
+    "reason": "unsupported"
+  },
+  {
+    "name": "variable in command",
+    "input": "{\"image\":\"alpine\",\"postCreateCommand\":\"echo ${HOME}\"}",
+    "image": "docker.io/library/alpine:latest"
+  },
+  {
+    "name": "no image",
+    "input": "{}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "image not a string",
+    "input": "{\"image\":1}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "not an object",
+    "input": "[]",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "null",
+    "input": "null",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "two objects",
+    "input": "{\"image\":\"alpine\"}{}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "open comment",
+    "input": "{\"image\":\"alpine\"} /*",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "lone slash",
+    "input": "{\"image\":\"alpine\"} /",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "comma alone",
+    "input": "{,}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "two commas",
+    "input": "{\"image\":\"alpine\",,}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "comment joins nothing",
+    "input": "{\"image\":\"alpine\",\"overrideCommand\":fal/**/se}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "env value not a string",
+    "input": "{\"image\":\"alpine\",\"containerEnv\":{\"A\":1}}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "env name with a mark",
+    "input": "{\"image\":\"alpine\",\"containerEnv\":{\"A=B\":\"\"}}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "empty list",
+    "input": "{\"image\":\"alpine\",\"postCreateCommand\":[]}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "number as command",
+    "input": "{\"image\":\"alpine\",\"postCreateCommand\":1}",
+    "reason": "file_unreadable"
+  },
+  {
+    "name": "object in object",
+    "input": "{\"image\":\"alpine\",\"postCreateCommand\":{\"a\":{\"b\":\"c\"}}}",
+    "reason": "file_unreadable"
+  }
+]

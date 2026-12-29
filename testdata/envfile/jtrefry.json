@@ -1,0 +1,12 @@
+// The file of both jtrefry packages.
+{
+  "image": "postgres:17",
+  "containerEnv": {
+    "POSTGRES_USER": "tiny",
+    "POSTGRES_PASSWORD": "tiny",
+    "POSTGRES_DB": "tiny",
+    "POSTGRES_INITDB_ARGS": "--auth-host=scram-sha-256",
+  },
+  "overrideCommand": false,
+  "postStartCommand": "until pg_isready -h 127.0.0.1 -U tiny -d tiny; do sleep 1; done",
+}

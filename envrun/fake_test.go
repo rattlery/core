@@ -1,0 +1,278 @@
+package envrun_test
+
+import (
+	"archive/tar"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rattlery/core/envfile"
+	"github.com/rattlery/core/envrun"
+)
+
+// The test binary is the engine too: it answers from a plan and notes every call.
+const (
+	fakeMark = "fake-engine"
+	planFile = "plan.json"
+	logFile  = "calls.log"
+)
+
+type answer struct {
+	// Match is a part of the joined arguments.
+	Match string        `json:"match"`
+	Say   string        `json:"say"`
+	Code  int           `json:"code"`
+	Wait  time.Duration `json:"wait"`
+}
+
+type call struct {
+	Files map[string]string `json:"files"`
+	Args  []string          `json:"args"`
+}
+
+const (
+	versionMatch = "--version"
+	setupMatch   = "make ready"
+	cutVerb      = "network disconnect"
+	netVerb      = "network create"
+	pullVerb     = "pull"
+	execVerb     = "exec"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == fakeMark {
+		os.Exit(fake(os.Args[2], os.Args[3:]))
+	}
+
+	m.Run()
+}
+
+func fake(dir string, args []string) int {
+	var plan []answer
+
+	raw, err := os.ReadFile(filepath.Join(dir, planFile)) //nolint:gosec // the test's folder
+	if err != nil || json.Unmarshal(raw, &plan) != nil {
+		return 99
+	}
+
+	made := call{Files: nil, Args: args}
+	if args[0] == "cp" {
+		made.Files = unpack(os.Stdin)
+	}
+
+	if note(filepath.Join(dir, logFile), made) != nil {
+		return 99
+	}
+
+	joined := strings.Join(args, " ")
+
+	for _, one := range plan {
+		if strings.Contains(joined, one.Match) {
+			time.Sleep(one.Wait)
+
+			_, err = os.Stdout.WriteString(one.Say)
+			if err != nil {
+				return 99
+			}
+
+			return one.Code
+		}
+	}
+
+	return 0
+}
+
+func note(name string, made call) error {
+	line, err := json.Marshal(made)
+	if err != nil {
+		return fmt.Errorf("note: %w", err)
+	}
+
+	flags := os.O_APPEND | os.O_CREATE | os.O_WRONLY
+
+	notes, err := os.OpenFile(name, flags, 0o600) //nolint:gosec // the test's folder
+	if err != nil {
+		return fmt.Errorf("note: %w", err)
+	}
+
+	_, err = notes.Write(append(line, '\n'))
+
+	return errors.Join(err, notes.Close())
+}
+
+func unpack(from io.Reader) map[string]string {
+	files := map[string]string{}
+
+	for stream := tar.NewReader(from); ; {
+		head, err := stream.Next()
+		if errors.Is(err, io.EOF) {
+			return files
+		}
+
+		if err != nil {
+			files["broken"] = err.Error()
+
+			return files
+		}
+
+		body, err := io.ReadAll(stream)
+		if err != nil {
+			files["broken"] = err.Error()
+		}
+
+		files[head.Name] = string(body)
+	}
+}
+
+type bench struct {
+	t      *testing.T
+	dir    string
+	config envrun.Config
+}
+
+// newBench has a podman that knows a 100 byte image, after the answers given here.
+func newBench(t *testing.T, plan ...answer) *bench {
+	t.Helper()
+
+	dir := t.TempDir()
+
+	plan = append(plan,
+		answer{Match: versionMatch, Say: "podman version 5.4.2", Code: 0, Wait: 0},
+		answer{
+			Match: "image inspect",
+			Say:   "amd64\n100\ndocker.io/library/alpine@sha256:abc ", Code: 0, Wait: 0,
+		},
+		answer{Match: "{{.State.Running}}", Say: "true\n", Code: 0, Wait: 0},
+	)
+
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	put(t, filepath.Join(dir, planFile), string(raw))
+	put(t, filepath.Join(dir, "package", "BUILD.bazel"), "build")
+	put(t, filepath.Join(dir, "runfiles", "_main", "pkg", "one.sh"), "one")
+
+	file, _, reason := envfile.Parse([]byte(`{"image":"alpine","containerEnv":{"B":"2","A":"1"},
+		"postCreateCommand":"make ready"}`))
+	if reason != "" {
+		t.Fatal(reason)
+	}
+
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return &bench{t: t, dir: dir, config: envrun.Config{
+		Engine: []string{
+			self,
+			fakeMark,
+			dir,
+		},
+		File:       file,
+		PackageDir: filepath.Join(dir, "package"),
+		Tests: []envrun.Test{{
+			Label: "//pkg:one", Runfiles: filepath.Join(dir, "runfiles"), Exe: "pkg/one.sh",
+		}},
+		Limit:    0,
+		MaxImage: 0,
+		Out:      io.Discard,
+	}}
+}
+
+func put(t *testing.T, name, content string) {
+	t.Helper()
+
+	err := os.MkdirAll(filepath.Dir(name), 0o750)
+	if err == nil {
+		err = os.WriteFile(name, []byte(content), 0o600)
+	}
+
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (b *bench) calls() []call {
+	b.t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join(b.dir, logFile))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		b.t.Fatal(err)
+	}
+
+	var out []call
+
+	for line := range strings.Lines(string(raw)) {
+		var one call
+
+		err = json.Unmarshal([]byte(line), &one)
+		if err != nil {
+			b.t.Fatal(err)
+		}
+
+		out = append(out, one)
+	}
+
+	return out
+}
+
+// verbs names each call by its first word, and tells steps, the shell check and tests apart.
+func (b *bench) verbs() []string {
+	calls := b.calls()
+	out := make([]string, 0, len(calls))
+
+	for _, one := range calls {
+		out = append(out, verb(one))
+	}
+
+	return out
+}
+
+func verb(made call) string {
+	joined := strings.Join(made.Args, " ")
+
+	switch first := made.Args[0]; {
+	case first == "network":
+		return "network " + made.Args[1]
+	case first == execVerb && strings.Contains(joined, setupMatch):
+		return "setup"
+	case first == execVerb && strings.Contains(joined, "command -v"):
+		return "shell"
+	case first == execVerb:
+		return "test"
+	case first != "cp":
+		return first
+	case made.Files["workspaces/package/BUILD.bazel"] != "":
+		return "cp package"
+	default:
+		return "cp tests"
+	}
+}
+
+// run runs the bench and fails the test unless it ends for this reason.
+func (b *bench) run(reason envrun.Reason) envrun.Result {
+	b.t.Helper()
+
+	got := envrun.Run(context.Background(), b.config)
+
+	status := envrun.StatusUnevaluated
+	if reason == "" {
+		status = envrun.StatusPassed
+	}
+
+	if got.Status != status || got.Reason != reason {
+		b.t.Fatalf("got %s %q: %s", got.Status, got.Reason, got.Detail)
+	}
+
+	return got
+}

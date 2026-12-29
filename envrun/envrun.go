@@ -74,9 +74,29 @@ type Result struct {
 // Run reads PackageDir and the runfiles in this process and hands them to the engine on stdin.
 //
 //nolint:gocritic // Config is passed by value: the signature is a fixed contract.
-func Run(_ context.Context, cfg Config) Result {
+func Run(ctx context.Context, cfg Config) Result {
+	start := time.Now()
+
+	if cfg.Limit > 0 {
+		var cancel context.CancelFunc
+
+		ctx, cancel = context.WithTimeoutCause(ctx, cfg.Limit, errLimit)
+		defer cancel()
+	}
+
+	run := &runner{
+		cfg: cfg, engine: engine{prefix: cfg.Engine, out: cfg.Out}, start: start,
+		name: "", image: "", digest: "", outcomes: nil, podman: false,
+	}
+	stopped := run.run(ctx)
+
+	status := StatusPassed
+	if stopped.reason != "" {
+		status = StatusUnevaluated
+	}
+
 	return Result{
-		Status: StatusUnevaluated, Reason: ReasonOurFault, Detail: "not built yet",
-		Image: cfg.File.Image, Digest: "", Tests: nil, Took: 0,
+		Status: status, Reason: stopped.reason, Detail: stopped.detail, Image: cfg.File.Image,
+		Digest: run.digest, Tests: run.outcomes, Took: time.Since(start),
 	}
 }
