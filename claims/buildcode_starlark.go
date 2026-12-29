@@ -6,23 +6,20 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
-// starFile is a BUILD or .bzl file as words.
 type starFile struct {
-	// loads maps each loaded word to the .bzl file of the package it comes from.
-	loads map[string]string
-	// rules maps the implementation of a rule to the name of the rule.
-	rules map[string]string
-	// vars are the strings that each top level name can hold, and open those not all seen.
+	loads      map[string]string
+	aliases    map[string]string
+	rules      map[string]string
 	vars       map[string][]string
 	open       map[string]bool
 	words      []lexeme
 	match      []int
 	statements []int
 	digest     [sha256.Size]byte
-	// libraries tells a .bzl file that can declare a rattle_library.
-	libraries bool
+	libraries  bool
 }
 
 const (
@@ -33,9 +30,8 @@ const (
 	wordLoad    = "load"
 	bzlExt      = ".bzl"
 	noStep      = -1
-	// valueAt and callAt count from a name, over "=" to the value and over "= rule" to its "(".
-	valueAt = 2
-	callAt  = 3
+	valueAt     = 2
+	callAt      = 3
 )
 
 func isIdent(word lexeme) bool { return !word.quoted && startsWord(word.text) }
@@ -44,7 +40,6 @@ func (s *starFile) is(at int, sign string) bool {
 	return at >= 0 && at < len(s.words) && isSign(s.words[at], sign)
 }
 
-// paired gives where each bracket closes, and whether all do.
 func paired(words []lexeme) ([]int, bool) {
 	match := make([]int, len(words))
 
@@ -90,12 +85,10 @@ func digestOf(words []lexeme) [sha256.Size]byte {
 	return [sha256.Size]byte(sum.Sum(nil))
 }
 
-// parseStar reads one file, or says why it is not whole.
 func (r *codeReader) parseStar(rel string) *starFile {
 	r.starBytes += r.files[rel]
 	if r.starBytes > maxAllStar {
-		r.allLibrary = true
-		r.miss(rel, 0, "too much build code to read")
+		r.ranOut(rel, "too much build code to read, so this and more was not read")
 
 		return nil
 	}
@@ -141,13 +134,19 @@ func (r *codeReader) scanStar(rel, text string) *starFile {
 	}
 
 	return &starFile{
-		words: scan.words, match: match, statements: nil, digest: digestOf(scan.words),
-		loads: map[string]string{}, rules: map[string]string{}, vars: map[string][]string{},
-		open: map[string]bool{}, libraries: false,
+		words:      scan.words,
+		match:      match,
+		statements: nil,
+		digest:     digestOf(scan.words),
+		loads:      map[string]string{},
+		aliases:    map[string]string{},
+		rules:      map[string]string{},
+		vars:       map[string][]string{},
+		open:       map[string]bool{},
+		libraries:  false,
 	}
 }
 
-// ruleNames notes each rule by its implementation, which is written above it.
 func (r *codeReader) ruleNames(file *starFile) {
 	for _, from := range file.statements {
 		if file.is(from+1, "=") && file.is(from+valueAt, "rule") && file.is(from+callAt, "(") {
@@ -159,11 +158,9 @@ func (r *codeReader) ruleNames(file *starFile) {
 	}
 }
 
-// starlark reads every build file of the package and lists the commands and links they hold.
 func (r *codeReader) starlark() {
 	builds := r.parseAll()
 
-	// The .bzl files first, so that a BUILD file knows what it calls.
 	for _, rel := range r.names {
 		if file := r.stars[rel]; file != nil && path.Ext(rel) == bzlExt {
 			r.statements(rel, file)
@@ -178,7 +175,6 @@ func (r *codeReader) starlark() {
 	}
 }
 
-// parseAll reads the .bzl and BUILD files, and gives the BUILD files.
 func (r *codeReader) parseAll() []string {
 	var builds []string
 
@@ -252,24 +248,34 @@ func (r *codeReader) statement(rel string, file *starFile, from, until int) {
 		r.targets(rel, file, from, until)
 	}
 
+	r.words(rel, file, from, until, step, first)
+}
+
+func (r *codeReader) words(rel string, file *starFile, from, until int, step string, first int) {
 	for pos := from; pos < until; pos++ {
+		if pos%timeCheck == 0 && r.outOfTime(rel) {
+			return
+		}
+
 		r.word(rel, file, pos, step, first)
 	}
 }
 
-// targets notes each call of a statement of a BUILD file.
 func (r *codeReader) targets(rel string, file *starFile, from, until int) {
 	digest := digestOf(file.words[from:until])
 
 	for pos := from; pos < until; pos++ {
 		if isIdent(file.words[pos]) && file.is(pos+1, "(") {
+			if r.outOfTime(rel) {
+				return
+			}
+
 			r.target(rel, file, pos, digest)
 			pos = file.match[pos+1]
 		}
 	}
 }
 
-// loadOf notes where each word of a load comes from.
 func (r *codeReader) loadOf(rel string, file *starFile, open int) {
 	end := file.match[open]
 	if open+1 >= end || !file.words[open+1].quoted {
@@ -278,6 +284,8 @@ func (r *codeReader) loadOf(rel string, file *starFile, open int) {
 
 		return
 	}
+
+	noteAliases(file, open+valueAt, end)
 
 	module := file.words[open+1].text
 	from, local := localFile(r.base(folderPath(rel)), folderPath(rel), module)
@@ -294,7 +302,14 @@ func (r *codeReader) loadOf(rel string, file *starFile, open int) {
 	}
 }
 
-// noteLoads notes the words that a load of the file from brings in.
+func noteAliases(file *starFile, start, end int) {
+	for pos := start; pos < end; pos++ {
+		if file.words[pos].quoted && file.is(pos-1, "=") {
+			file.aliases[file.words[pos-valueAt].text] = file.words[pos].text
+		}
+	}
+}
+
 func (r *codeReader) noteLoads(file *starFile, from string, start, end int) {
 	for pos := start; pos < end; pos++ {
 		word := file.words[pos]
@@ -312,7 +327,6 @@ func (r *codeReader) noteLoads(file *starFile, from string, start, end int) {
 	}
 }
 
-// ownLabel writes a label that names the main repository as "//".
 func ownLabel(label string) string {
 	for _, own := range mainRepository() {
 		if rest, ok := strings.CutPrefix(label, own); ok {
@@ -323,12 +337,10 @@ func ownLabel(label string) string {
 	return label
 }
 
-// labelPath is the file that the part of a label after "//" names, below the folder base.
 func labelPath(base, rest string) string {
 	return path.Join(base, strings.TrimPrefix(strings.ReplaceAll(rest, ":", "/"), "/"))
 }
 
-// localFile gives the file of the package that a load names.
 func localFile(base, folder, module string) (string, bool) {
 	module = ownLabel(module)
 	if strings.HasPrefix(module, "@") {
@@ -343,7 +355,6 @@ func localFile(base, folder, module string) (string, bool) {
 	return labelPath(base, rest), true
 }
 
-// base is the folder that labels with // start at: the nearest module above, else the package.
 func (r *codeReader) base(folder string) string {
 	for ; folder != "" && folder != "."; folder = path.Dir(folder) {
 		if _, there := r.files[path.Join(folder, moduleBazel)]; there {
@@ -354,7 +365,6 @@ func (r *codeReader) base(folder string) string {
 	return ""
 }
 
-// knownModule tells rules of Rattle and of Bazel's own ecosystem, which are not the package's.
 func knownModule(module string) bool {
 	repo, _, _ := strings.Cut(strings.TrimLeft(module, "@"), "//")
 
@@ -371,28 +381,40 @@ func (r *codeReader) assignment(file *starFile, from, until int) {
 	file.vars[name], file.open[name] = got, open
 }
 
-// maxStrings and maxWork bound what a hostile file can make the reader copy.
 const (
-	maxStrings = 2000
-	maxWork    = 1 << 22
+	maxStrings   = 2000
+	maxWork      = 1 << 22
+	maxText      = 1 << 27
+	attrLinkOpts = "linkopts"
+	wordCost     = 16
+	shortPattern = 64
+	timeCheck    = 1 << 10
 )
 
 func (r *codeReader) spend(cost int) bool {
 	r.work += cost
-	if r.work <= maxWork {
-		return true
+	if r.work > maxWork {
+		return r.tangled()
 	}
 
-	if !r.allLibrary {
-		r.miss(".", 0, "the build files are too tangled to follow")
+	return !r.outOfTime(".")
+}
+
+func (r *codeReader) spendText(size int) bool {
+	r.textBytes += size
+	if r.textBytes > maxText {
+		return r.tangled()
 	}
 
-	r.allLibrary = true
+	return !r.outOfTime(".")
+}
+
+func (r *codeReader) tangled() bool {
+	r.ranOut(".", "the build files are too tangled to follow, so not all of them was read")
 
 	return false
 }
 
-// strings gives the texts that a value can hold, and whether it may hold more than those.
 func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	var out []string
 
@@ -404,6 +426,16 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 
 	for pos := value.from; pos < value.end; pos++ {
 		known, unsure := r.wordStrings(file, pos)
+
+		size := 0
+		for _, text := range known {
+			size += len(text)
+		}
+
+		if !r.spendText(size) {
+			return out, true
+		}
+
 		out, open = append(out, known...), open || unsure
 
 		if len(out) > maxStrings {
@@ -414,7 +446,6 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	return out, open
 }
 
-// wordStrings gives what the word at pos adds to a value.
 func (r *codeReader) wordStrings(file *starFile, pos int) ([]string, bool) {
 	word := file.words[pos]
 
@@ -432,7 +463,6 @@ func (r *codeReader) wordStrings(file *starFile, pos int) ([]string, bool) {
 	}
 }
 
-// variable gives what a name that stands in a value can hold.
 func (r *codeReader) variable(file *starFile, name string) ([]string, bool) {
 	if name == pyTrue || name == pyFalse || name == pyNone ||
 		strings.Trim(name, "0123456789") == "" {
@@ -451,7 +481,6 @@ func valueCall(name string) bool {
 	return name == globbed || name == selectCall || name == labelCall
 }
 
-// arguments gives the values of the keyword arguments of the call whose "(" stands at open.
 func (r *codeReader) arguments(file *starFile, open int) map[string]span {
 	out := map[string]span{}
 	end := file.match[open]
@@ -472,16 +501,19 @@ func (r *codeReader) arguments(file *starFile, open int) map[string]span {
 	return out
 }
 
-// keyword notes the argument when it names its value.
 func (s *starFile) keyword(arg span, out map[string]span) {
 	if arg.from+1 < arg.end && isIdent(s.words[arg.from]) && s.is(arg.from+1, "=") {
 		out[s.words[arg.from].text] = span{from: arg.from + valueAt, end: arg.end}
 	}
 }
 
-// word looks at one word for what runs a command, or hides whether one runs.
 func (r *codeReader) word(rel string, file *starFile, pos int, step string, first int) {
 	word := file.words[pos]
+	if hidden := hiddenBy(rel, file, pos); hidden != "" {
+		r.miss(rel, word.line, hidden)
+
+		return
+	}
 
 	switch {
 	case isSign(word, "("):
@@ -495,8 +527,60 @@ func (r *codeReader) word(rel string, file *starFile, pos int, step string, firs
 	}
 }
 
-func runsCommand(file *starFile, pos int) bool {
+func hiddenBy(rel string, file *starFile, pos int) string {
+	word := file.words[pos]
+
+	switch {
+	case word.quoted && linkKey(file, pos):
+		return "puts " + word.text + " in a dictionary, so what is linked cannot be told"
+	case isSign(word, "**") && path.Ext(rel) != bzlExt && (file.is(pos-1, "(") || file.is(pos-1, ",")):
+		return "takes arguments from a dictionary, so what they hold cannot be told"
+	case looksUp(file, pos):
+		return "looks a name up, so what it runs cannot be told"
+	default:
+		return ""
+	}
+}
+
+func linkKey(file *starFile, pos int) bool {
 	switch file.words[pos].text {
+	case attrForeign, attrRustForeign, attrLinkOpts:
+		return file.is(pos+1, ":") && !file.is(pos+valueAt, "attr")
+	default:
+		return false
+	}
+}
+
+func looksUp(file *starFile, pos int) bool {
+	if word := file.words[pos]; !isIdent(word) || word.text != "getattr" || !file.is(pos+1, "(") {
+		return false
+	}
+
+	if file.is(pos+valueAt, "ctx") && file.is(pos+valueAt+1, ",") {
+		return true
+	}
+
+	end := file.match[pos+1]
+	for at := pos + valueAt; at < min(end, pos+lookAhead); at++ {
+		if word := file.words[at]; word.quoted && slices.Contains(commandNames(), word.text) {
+			return true
+		}
+	}
+
+	return false
+}
+
+const lookAhead = 12
+
+func commandNames() []string { return []string{wordActions, "run", "run_shell", wordGenrule} }
+
+func runsCommand(file *starFile, pos int) bool {
+	name := file.words[pos].text
+	if original, ok := file.aliases[name]; ok {
+		name = original
+	}
+
+	switch name {
 	case wordGenrule, "run_shell":
 		return true
 	case "run":
@@ -520,7 +604,6 @@ func tagsOf(texts []string) []string {
 	return out
 }
 
-// tags gives the tags that the step with these arguments sets.
 func (r *codeReader) tags(file *starFile, args map[string]span) []string {
 	var tags []string
 
@@ -557,7 +640,7 @@ func (r *codeReader) command(rel string, file *starFile, pos int, step string, f
 
 		one.hit.Step = printable(name, maxShown)
 		one.hit.What = kind + shown(name) + " runs a command"
-		r.commands = append(r.commands, one)
+		r.keep(&r.commands, &one)
 
 		return
 	}
@@ -573,31 +656,50 @@ func (r *codeReader) command(rel string, file *starFile, pos int, step string, f
 
 	if got, ok := args["cmd"]; ok {
 		texts, _ := r.strings(file, got)
-		one.hit.What += " runs " + shown(strings.Join(texts, " "))
+		one.hit.What += " runs " + shown(joined(texts))
 	}
 
-	r.commands = append(r.commands, one)
+	r.keep(&r.commands, &one)
 	r.written(rel, file, args)
 }
 
-// targetAt gives the target, of those from first on, that the word at pos belongs to.
+func joined(texts []string) string {
+	const limit = maxShown*utf8.UTFMax + 1
+
+	parts, size := []string{}, 0
+
+	for _, text := range texts {
+		if size >= limit {
+			break
+		}
+
+		parts = append(parts, text[:min(len(text), limit)])
+		size += len(text) + 1
+	}
+
+	return strings.Join(parts, " ")
+}
+
 func (r *codeReader) targetAt(first, pos int) int {
 	if first >= len(r.graph.targets) {
 		return noStep
 	}
 
-	out := first
+	after, _ := slices.BinarySearchFunc(
+		r.graph.targets[first:],
+		pos,
+		func(target buildTarget, at int) int {
+			if target.from <= at {
+				return -1
+			}
 
-	for idx := first; idx < len(r.graph.targets); idx++ {
-		if target := &r.graph.targets[idx]; target.from <= pos && pos <= target.to {
-			out = idx
-		}
-	}
+			return 1
+		},
+	)
 
-	return out
+	return first + max(after-1, 0)
 }
 
-// written says which sources a step writes, which nobody can read before it runs.
 func (r *codeReader) written(rel string, file *starFile, args map[string]span) {
 	for _, key := range outputKeys() {
 		got, ok := args[key]
@@ -615,7 +717,6 @@ func (r *codeReader) written(rel string, file *starFile, args map[string]span) {
 	}
 }
 
-// links lists the libraries and linker flags that the call whose "(" stands at open names.
 func (r *codeReader) links(rel string, file *starFile, open, first int) {
 	args := r.arguments(file, open)
 
@@ -626,7 +727,6 @@ func (r *codeReader) links(rel string, file *starFile, open, first int) {
 		}
 
 		texts, unknown := r.strings(file, got)
-		// A macro hands on what its caller gives, which the BUILD file of the caller shows.
 		if len(texts) > 0 || unknown && path.Ext(rel) != bzlExt {
 			r.linked(rel, file, got, first, key+" links code that is not Rattle")
 		}
@@ -635,7 +735,6 @@ func (r *codeReader) links(rel string, file *starFile, open, first int) {
 	r.flags(rel, file, args, first)
 }
 
-// flags lists the libraries that linker flags among the arguments name.
 func (r *codeReader) flags(rel string, file *starFile, args map[string]span, first int) {
 	for _, key := range []string{"linkopts", "link_flags", "linker_flags", "user_link_flags", "rustc_flags"} {
 		got, ok := args[key]
@@ -668,7 +767,7 @@ func (r *codeReader) linked(rel string, file *starFile, value span, first int, w
 		one.target = r.targetAt(first, value.from)
 	}
 
-	r.foreign = append(r.foreign, one)
+	r.keep(&r.foreign, &one)
 }
 
 func hashOf(parts ...[sha256.Size]byte) string {

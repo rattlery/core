@@ -7,25 +7,22 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
 )
 
-// BuildRules changes with every change to what BuildCode finds, so that two readings compare.
 const BuildRules = 1
 
-// Where a hit stands: a library needs it, or it is only in the download.
 const (
 	InLibrary = "library"
 	Elsewhere = "elsewhere"
 )
 
 const (
-	// MaxHits is how many hits of a kind BuildCode gives.
 	MaxHits = 200
 
 	maxShown     = 80
@@ -41,20 +38,15 @@ const (
 )
 
 type Hit struct {
-	File string `json:"file"`
-	What string `json:"what"`
-	// Where is InLibrary or Elsewhere.
-	Where string `json:"where"`
-	// Step names the target, rule or macro of a command, the same in the next version.
-	Step string `json:"step,omitempty"`
-	// Hash changes when the step or a file it names does.
-	Hash string   `json:"hash,omitempty"`
-	Tags []string `json:"tags,omitempty"`
-	Line int      `json:"line"`
+	File  string   `json:"file"`
+	What  string   `json:"what"`
+	Where string   `json:"where"`
+	Step  string   `json:"step,omitempty"`
+	Hash  string   `json:"hash,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
+	Line  int      `json:"line"`
 }
 
-// Code is what a package runs when it is built, what in it is not Rattle and what was not read.
-//
 //nolint:tagliatelle // the hub's contract is snake_case
 type Code struct {
 	Commands     []Hit `json:"commands"`
@@ -64,40 +56,40 @@ type Code struct {
 	MoreCommands int   `json:"more_commands,omitempty"`
 	MoreForeign  int   `json:"more_foreign,omitempty"`
 	MoreUnread   int   `json:"more_unread,omitempty"`
+	Partial      bool  `json:"partial,omitempty"`
 }
 
 type codeReader struct {
-	deadline time.Time
-	// files are the regular files by their path from the root, with their sizes.
-	files map[string]int64
-	stars map[string]*starFile
-	// digests are of the files that steps name.
-	digests map[string][32]byte
-	graph   buildGraph
-
-	commands []found
-	foreign  []found
-	unread   []found
-
+	deadline   time.Time
+	needs      map[string]bool
+	files      map[string]int64
+	stars      map[string]*starFile
+	digests    map[string][32]byte
+	users      map[string][]string
 	root       string
+	graph      buildGraph
 	names      []string
+	gaveUp     []found
+	commands   kept
+	unread     kept
+	foreign    kept
 	starBytes  int64
 	readBytes  int64
 	work       int
+	textBytes  int
+	hashed     int64
+	resolved   bool
 	late       bool
 	allLibrary bool
 }
 
-// found is a hit before it is known whether a library needs it.
 type found struct {
-	// source, target and bzl say what decides that: a source file, a target or a .bzl file.
 	source string
 	bzl    string
 	hit    Hit
 	target int
 }
 
-// BuildCode reads the unpacked archive at root as text. It runs nothing and follows no link.
 func BuildCode(root string) Code {
 	reader := &codeReader{
 		deadline:   time.Now().Add(readingTime),
@@ -105,14 +97,20 @@ func BuildCode(root string) Code {
 		stars:      map[string]*starFile{},
 		digests:    map[string][32]byte{},
 		graph:      newGraph(),
-		commands:   nil,
-		foreign:    nil,
-		unread:     nil,
+		commands:   kept{all: nil, sources: [2]int{}, more: 0},
+		foreign:    kept{all: nil, sources: [2]int{}, more: 0},
+		unread:     kept{all: nil, sources: [2]int{}, more: 0},
+		gaveUp:     nil,
+		users:      nil,
+		needs:      map[string]bool{},
 		root:       root,
 		names:      nil,
 		starBytes:  0,
 		readBytes:  0,
 		work:       0,
+		textBytes:  0,
+		hashed:     0,
+		resolved:   false,
 		late:       false,
 		allLibrary: false,
 	}
@@ -120,19 +118,19 @@ func BuildCode(root string) Code {
 	reader.walk()
 	reader.starlark()
 	reader.resolve()
+	reader.resolved = true
 	reader.sources()
 
 	return reader.result()
 }
 
-// miss notes what was not read. Only in a source file can a test be all that uses it.
 func (r *codeReader) miss(file string, line int, what string) {
 	one := plainFound(file, line, what)
 	if ext := path.Ext(file); ext != extRt && ext != extRust {
 		one.source = ""
 	}
 
-	r.unread = append(r.unread, one)
+	r.keep(&r.unread, &one)
 }
 
 func plainFound(file string, line int, what string) found {
@@ -144,8 +142,8 @@ func plainFound(file string, line int, what string) found {
 
 func (r *codeReader) outOfTime(file string) bool {
 	if !r.late && time.Now().After(r.deadline) {
-		r.late, r.allLibrary = true, true
-		r.miss(file, 0, "reading took too long, so this and what follows was not read")
+		r.late = true
+		r.ranOut(file, "reading took too long, so this and what follows was not read")
 	}
 
 	return r.late
@@ -165,8 +163,7 @@ func (r *codeReader) walk() {
 
 		switch {
 		case entries > maxEntries || r.outOfTime(rel):
-			r.allLibrary = true
-			r.miss(rel, 0, "too many files, so this and what follows was not read")
+			r.ranOut(rel, "too many files, so this and what follows was not read")
 
 			return fs.SkipAll
 		default:
@@ -207,7 +204,6 @@ func (r *codeReader) visit(rel string, entry fs.DirEntry, walkErr error) error {
 	return nil
 }
 
-// open reads a whole file of at most limit bytes, or says why not.
 func (r *codeReader) open(rel string, limit int64) (string, bool) {
 	if r.files[rel] > limit {
 		r.miss(rel, 0, "too large to read")
@@ -250,7 +246,6 @@ func (r *codeReader) head(rel string) []byte {
 
 const machO = "a compiled macOS file"
 
-// compiled names the kind of a compiled file by its first bytes, whatever it is called.
 func compiled(head []byte) string {
 	for _, one := range []struct{ magic, kind string }{
 		{"\x7fELF", "a compiled Linux file"},
@@ -268,7 +263,6 @@ func compiled(head []byte) string {
 		}
 	}
 
-	// "MZ" alone could open a text.
 	if strings.HasPrefix(string(head), "MZ") && slices.Contains(head, 0) {
 		return "a compiled Windows file"
 	}
@@ -291,7 +285,6 @@ func otherLanguage(rel string) string {
 	}[ext]
 }
 
-// sources reads the files that are not build files.
 func (r *codeReader) sources() {
 	for _, rel := range r.names {
 		if r.outOfTime(rel) {
@@ -315,7 +308,8 @@ func (r *codeReader) sources() {
 }
 
 func (r *codeReader) other(rel string, line int, what string) {
-	r.foreign = append(r.foreign, plainFound(rel, line, what))
+	one := plainFound(rel, line, what)
+	r.keep(&r.foreign, &one)
 }
 
 func (r *codeReader) rust(rel string) {
@@ -326,7 +320,7 @@ func (r *codeReader) rust(rel string) {
 
 	r.readBytes += r.files[rel]
 	if r.readBytes > maxAllSource {
-		r.miss(rel, 0, "too much source to read")
+		r.ranOut(rel, "too much source to read, so this and more was not read")
 
 		return
 	}
@@ -345,7 +339,6 @@ func (r *codeReader) rust(rel string) {
 }
 
 func (r *codeReader) rustText(rel, text string) {
-	// Lexing is slow, and without one of these words there is nothing to find.
 	if !strings.Contains(text, wordExtern) && !strings.Contains(text, "include") &&
 		!strings.Contains(text, "path") {
 		return
@@ -360,57 +353,74 @@ func (r *codeReader) rustText(rel, text string) {
 	bare := string(code)
 	lines := newLineFinder(bare)
 
-	for _, at := range externs(bare) {
-		r.other(rel, lines.of(at), "an extern block, which calls code from outside this source")
-	}
-
+	r.externs(rel, bare, lines)
 	r.brought(rel, text, bare, lines)
 }
 
-// externs gives where foreign code is declared, as declaresForeign tells it.
-func externs(code string) []int {
-	var out []int
-
-	if !strings.Contains(code, wordExtern) {
-		return nil
-	}
-
-	for _, loc := range externWord.FindAllStringIndex(code, -1) {
-		if !noImport.MatchString(code[loc[0]:]) {
-			out = append(out, loc[0])
-		}
-	}
-
-	if len(out) > 0 || !declaresForeign(code) {
-		return out
-	}
-
-	return []int{externWord.FindStringIndex(code)[0]}
-}
-
-// brought says what include! and #[path] bring in that is not read as source.
-func (r *codeReader) brought(rel, text, code string, lines *lineFinder) {
-	for _, loc := range includeUse.FindAllStringIndex(code, -1) {
-		r.follow(rel, lines.of(loc[0]), includeFile.FindStringSubmatch(text[loc[0]:]))
-	}
-
-	for next := 0; strings.Contains(code, "path"); {
-		loc := attrOpen.FindStringIndex(code[next:])
-		if loc == nil {
+func eachMatch(pattern *regexp.Regexp, text string, visit func(start, end int) bool) {
+	for next := 0; next < len(text); {
+		loc := pattern.FindStringIndex(text[next:])
+		if len(loc) == 0 || !visit(next+loc[0], next+loc[1]) {
 			return
 		}
 
-		start, body := next+loc[0], next+loc[1]
-		next = groupEnd([]byte(code[:min(len(code), start+maxAttribute)]), body-1)
-		next = max(next, body)
+		next += max(loc[1], 1)
+	}
+}
+
+func (r *codeReader) externs(rel, code string, lines *lineFinder) {
+	if !strings.Contains(code, wordExtern) {
+		return
+	}
+
+	found := false
+
+	eachMatch(externWord, code, func(start, _ int) bool {
+		if !noImport.MatchString(code[start:]) {
+			found = true
+
+			r.other(rel, lines.of(start), externWhat)
+		}
+
+		return !r.outOfTime(rel)
+	})
+
+	if !found && declaresForeign(code) {
+		r.other(rel, lines.of(externWord.FindStringIndex(code)[0]), externWhat)
+	}
+}
+
+const externWhat = "an extern block, which calls code from outside this source"
+
+func (r *codeReader) brought(rel, text, code string, lines *lineFinder) {
+	eachMatch(includeUse, code, func(start, _ int) bool {
+		r.follow(rel, lines.of(start), includeFile.FindStringSubmatch(text[start:]))
+
+		return !r.outOfTime(rel)
+	})
+
+	if !strings.Contains(code, "path") {
+		return
+	}
+
+	next := 0
+
+	eachMatch(attrOpen, code, func(start, body int) bool {
+		if start < next {
+			return true
+		}
+
+		cut := code[start:min(len(code), start+maxAttribute)]
+		next = max(start+groupEnd([]byte(cut), body-1-start), body)
 
 		for _, key := range pathKeys(code[body:next]) {
 			r.follow(rel, lines.of(start), pathValue.FindStringSubmatch(text[body+key[1]:]))
 		}
-	}
+
+		return !r.outOfTime(rel)
+	})
 }
 
-// maxAttribute is far above the length of an attribute that sets a path.
 const maxAttribute = 1 << 12
 
 func (r *codeReader) follow(rel string, line int, match []string) {
@@ -436,7 +446,6 @@ type lineFinder struct {
 
 func newLineFinder(text string) *lineFinder { return &lineFinder{text: text, at: 0, line: 1} }
 
-// of counts on from the last offset, so that offsets in order cost one pass.
 func (l *lineFinder) of(offset int) int {
 	if offset < l.at {
 		l.at, l.line = 0, 1
@@ -448,7 +457,6 @@ func (l *lineFinder) of(offset int) int {
 	return l.line
 }
 
-// printable drops what could hide or turn text around it, and cuts it.
 func printable(text string, limit int) string {
 	out := make([]rune, 0, min(len(text), limit))
 
@@ -469,7 +477,6 @@ func printable(text string, limit int) string {
 	return string(out)
 }
 
-// shown is text of a package as a hit quotes it.
 func shown(text string) string {
 	return "\"" + printable(strings.ReplaceAll(text, "\"", "'"), maxShown) + "\""
 }
@@ -477,44 +484,77 @@ func shown(text string) string {
 func (r *codeReader) result() Code {
 	out := Code{
 		Commands: nil, Foreign: nil, Unread: nil, Rules: BuildRules,
-		MoreCommands: 0, MoreForeign: 0, MoreUnread: 0,
+		MoreCommands: 0, MoreForeign: 0, MoreUnread: 0, Partial: false,
 	}
-	out.Commands = r.settle(r.commands, &out.MoreCommands)
-	out.Foreign = r.settle(r.foreign, &out.MoreForeign)
-	out.Unread = r.settle(r.unread, &out.MoreUnread)
+	out.Commands = r.settle(nil, &r.commands, &out.MoreCommands)
+	out.Foreign = r.settle(nil, &r.foreign, &out.MoreForeign)
+	out.Unread = r.settle(r.gaveUp, &r.unread, &out.MoreUnread)
+	out.Partial = len(r.gaveUp) > 0
 
 	return out
 }
 
-// settle says where each hit stands, puts the library ones first and cuts the list.
-func (r *codeReader) settle(all []found, more *int) []Hit {
-	out := make([]Hit, 0, len(all))
-	seen := map[string]bool{}
+type settled struct {
+	from *found
+	hit  Hit
+}
 
-	for idx := range all {
-		where := r.where(&all[idx])
-		hit := all[idx].hit
-		hit.Where = where
+func (r *codeReader) settle(first []found, list *kept, more *int) []Hit {
+	all := make([]settled, 0, len(list.all))
+	seen := map[hitKey]bool{}
+
+	for idx := range list.all {
+		one := &list.all[idx]
+		hit := one.hit
+		hit.Where = r.where(one)
 		hit.File = printable(hit.File, maxFilePath)
-		slices.Sort(hit.Tags)
-		hit.Tags = slices.Compact(hit.Tags)
 
-		key := strings.Join([]string{hit.File, hit.What, hit.Step, strconv.Itoa(hit.Line)}, "\x00")
+		key := hitKey{file: hit.File, what: hit.What, step: hit.Step, line: hit.Line}
 		if !seen[key] {
 			seen[key] = true
 
-			out = append(out, hit)
+			all = append(all, settled{from: one, hit: hit})
 		}
 	}
 
-	slices.SortStableFunc(out, func(a, b Hit) int {
+	slices.SortStableFunc(all, func(a, b settled) int {
 		return cmp.Or(
-			-cmp.Compare(a.Where, b.Where), cmp.Compare(a.File, b.File),
-			cmp.Compare(a.Line, b.Line), cmp.Compare(a.What, b.What),
+			-cmp.Compare(a.hit.Where, b.hit.Where), cmp.Compare(a.hit.File, b.hit.File),
+			cmp.Compare(a.hit.Line, b.hit.Line), cmp.Compare(a.hit.What, b.hit.What),
 		)
 	})
 
-	*more = max(0, len(out)-MaxHits)
+	cut := min(len(all), MaxHits-min(len(first), MaxHits))
+	out := make([]Hit, 0, len(first)+cut)
 
-	return out[:len(out)-*more]
+	for idx := range first {
+		hit := first[idx].hit
+		hit.Where, hit.File = InLibrary, printable(hit.File, maxFilePath)
+		out = append(out, hit)
+	}
+
+	for idx := range all[:cut] {
+		out = append(out, r.finished(&all[idx]))
+	}
+
+	*more = list.more + len(all) - cut
+
+	return out
+}
+
+type hitKey struct {
+	file, what, step string
+	line             int
+}
+
+func (r *codeReader) finished(one *settled) Hit {
+	hit := one.hit
+	slices.Sort(hit.Tags)
+	hit.Tags = slices.Compact(hit.Tags)
+
+	if hit.Step != "" || one.from.bzl != "" || one.from.target >= 0 {
+		hit.Hash = r.hash(one.from)
+	}
+
+	return hit
 }

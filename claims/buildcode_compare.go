@@ -1,28 +1,21 @@
 package claims
 
-// BuildChange is what a newer version does when it is built that an older one did not. A step
-// that is only gone is not listed.
 type BuildChange struct {
-	// Added are commands of steps that the older version did not run for a library.
-	Added []Hit
-	// Changed are commands of steps that it did run, in another way or with other files.
+	Added   []Hit
 	Changed []Hit
-	// Foreign is code that is not Rattle, when the older version had none for a library.
 	Foreign []Hit
-	// Unread is what cannot be read in a file that the older reading had no trouble with.
-	Unread []Hit
+	Unread  []Hit
 }
 
-// NewIn compares two readings. It gives no answer for readings of different rules.
 func NewIn(older, newer *Code) (BuildChange, bool) {
 	out := BuildChange{Added: nil, Changed: nil, Foreign: nil, Unread: nil}
-	if older.Rules != newer.Rules {
+	if older.Rules != newer.Rules || !older.whole() || !newer.whole() {
 		return out, false
 	}
 
 	newCommands(older.Commands, newer.Commands, &out)
 
-	if older.MoreForeign == 0 && len(libraryHits(older.Foreign)) == 0 {
+	if len(libraryHits(older.Foreign)) == 0 {
 		out.Foreign = libraryHits(newer.Foreign)
 	}
 
@@ -38,6 +31,10 @@ func NewIn(older, newer *Code) (BuildChange, bool) {
 	}
 
 	return out, true
+}
+
+func (c *Code) whole() bool {
+	return !c.Partial && c.MoreCommands == 0 && c.MoreForeign == 0 && c.MoreUnread == 0
 }
 
 func libraryHits(hits []Hit) []Hit {

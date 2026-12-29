@@ -28,7 +28,6 @@ const (
 	stripLoad = "load(\":defs.bzl\", \"strip\")\n"
 )
 
-// code reads the files as one package, beside a library and its source when they have none.
 func code(t *testing.T, all map[string]string) claims.Code {
 	t.Helper()
 
@@ -52,8 +51,7 @@ func listed(hits []claims.Hit) []string {
 
 type expected struct {
 	files map[string]string
-	// want starts each hit in turn: commands, then other code, then what was not read.
-	want []string
+	want  []string
 }
 
 func kinds(got *claims.Code) []string {
@@ -478,8 +476,7 @@ func TestBuildCodeNewIn(t *testing.T) {
 
 	for name, row := range map[string]struct {
 		old, fresh map[string]string
-		// want counts what is added, changed, other code and unread.
-		want [4]int
+		want       [4]int
 	}{
 		"24 other command":  {old: old, fresh: generated("sh gen.sh x"), want: [4]int{0, 1, 0, 0}},
 		"25 edited script":  {old: old, fresh: with(generated("sh gen.sh"), "gen.sh", "echo two\n"), want: [4]int{0, 1}},

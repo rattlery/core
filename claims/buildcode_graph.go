@@ -10,27 +10,23 @@ import (
 	"strings"
 )
 
-// buildTarget is one call of a BUILD file.
 type buildTarget struct {
 	pkg, name, rule, bzl string
-	// refs are the texts of its arguments, which name the targets and files it rests on.
-	refs     []string
-	from, to int
-	digest   [sha256.Size]byte
-	test     bool
-	open     bool
+	refs                 []string
+	from, to             int
+	digest               [sha256.Size]byte
+	test                 bool
+	open                 bool
 }
 
 type buildGraph struct {
 	packages map[string]bool
 	byLabel  map[string]int
-	// used are the files that some target names, needed those a library needs.
-	used    map[string]bool
-	needed  map[string]bool
-	reached []bool
-	// invoked maps a .bzl file to the targets that call what it defines.
-	invoked map[string][]int
-	targets []buildTarget
+	used     map[string]bool
+	needed   map[string]bool
+	reached  []bool
+	invoked  map[string][]int
+	targets  []buildTarget
 }
 
 func newGraph() buildGraph {
@@ -44,7 +40,6 @@ func (g *buildGraph) named(file string) bool { return g.used[file] }
 
 func labelOf(pkg, name string) string { return pkg + ":" + name }
 
-// target notes the call at of a BUILD file.
 func (r *codeReader) target(rel string, file *starFile, pos int, digest [sha256.Size]byte) {
 	rule := file.words[pos].text
 	if rule == wordLoad || valueCall(rule) || rule == packageRule {
@@ -98,7 +93,6 @@ func (r *codeReader) readTarget(
 	}
 }
 
-// register keeps the target under its name, its outputs and the .bzl file it calls.
 func (r *codeReader) register(file *starFile, out *buildTarget, args map[string]span) {
 	idx := len(r.graph.targets)
 	r.graph.targets = append(r.graph.targets, *out)
@@ -123,7 +117,6 @@ func (r *codeReader) register(file *starFile, out *buildTarget, args map[string]
 
 func outputKeys() []string { return []string{"outs", "out"} }
 
-// builtBy says where a list of what is built comes from a function, which nothing here runs.
 func (r *codeReader) builtBy(rel string, file *starFile, key string, value span) {
 	lists := []string{
 		attrSources,
@@ -131,7 +124,7 @@ func (r *codeReader) builtBy(rel string, file *starFile, key string, value span)
 		attrForeign,
 		attrRustForeign,
 		"hdrs",
-		"linkopts",
+		attrLinkOpts,
 		"tools",
 	}
 	if !slices.Contains(lists, key) {
@@ -148,14 +141,11 @@ func (r *codeReader) builtBy(rel string, file *starFile, key string, value span)
 }
 
 type walkGraph struct {
-	// patterns are the globs of each package that were matched.
 	patterns map[string]bool
 	todo     []int
-	// library says that what is followed now is needed by a library.
-	library bool
+	library  bool
 }
 
-// resolve follows the labels from the libraries, then from everything else to what it uses.
 func (r *codeReader) resolve() {
 	r.graph.reached = make([]bool, len(r.graph.targets))
 	walk := &walkGraph{patterns: map[string]bool{}, todo: nil, library: true}
@@ -170,18 +160,20 @@ func (r *codeReader) resolve() {
 	walk.library = false
 
 	for idx := range r.graph.targets {
+		if r.outOfTime(".") {
+			return
+		}
+
 		if !r.graph.reached[idx] {
 			r.visitTarget(walk, idx)
 		}
 	}
 }
 
-// roots marks what a user can depend on.
 func (r *codeReader) roots(walk *walkGraph) {
 	libraries := slices.ContainsFunc(r.graph.targets, func(one buildTarget) bool {
 		return one.rule == libraryRule && !one.test
 	})
-	// Without a library that is written out, anything but a test may be one.
 	r.allLibrary = r.allLibrary || !libraries
 
 	for idx := range r.graph.targets {
@@ -195,11 +187,18 @@ func (r *codeReader) roots(walk *walkGraph) {
 
 func (r *codeReader) visitTarget(walk *walkGraph, idx int) {
 	one := &r.graph.targets[idx]
-	// A label that cannot be followed may name anything.
 	r.allLibrary = r.allLibrary || walk.library && one.open
 
 	for _, ref := range one.refs {
-		for _, word := range strings.FieldsFunc(ref, labelBreak) {
+		if !r.spendText(len(ref)) {
+			return
+		}
+
+		for word := range strings.FieldsFuncSeq(ref, labelBreak) {
+			if !r.spendText(len(word) + wordCost) {
+				return
+			}
+
 			r.reference(walk, one.pkg, word)
 		}
 	}
@@ -207,7 +206,6 @@ func (r *codeReader) visitTarget(walk *walkGraph, idx int) {
 
 func labelBreak(char rune) bool { return strings.ContainsRune(" \t\r\n()'\"$;&|<>=,{}", char) }
 
-// split splits a label that a target of the package pkg writes into package and name.
 func (r *codeReader) split(pkg, word string) splitName {
 	rest, ok := strings.CutPrefix(word, "//")
 	if !ok {
@@ -257,7 +255,6 @@ func (r *codeReader) reference(walk *walkGraph, pkg, word string) {
 	}
 }
 
-// follows queues a target that a library needs.
 func (r *codeReader) follows(walk *walkGraph, idx int) {
 	if walk.library && !r.graph.reached[idx] {
 		r.graph.reached[idx] = true
@@ -265,7 +262,6 @@ func (r *codeReader) follows(walk *walkGraph, idx int) {
 	}
 }
 
-// mustExist tells whether a word is written as a label of this package, so that one must be found.
 func mustExist(word, name string) bool {
 	written := strings.HasPrefix(word, "//") || strings.HasPrefix(word, ":")
 
@@ -277,10 +273,9 @@ func (r *codeReader) use(file string, library bool) {
 	r.graph.needed[file] = r.graph.needed[file] || library
 }
 
-// matching marks the files that a glob of the package takes.
 func (r *codeReader) matching(walk *walkGraph, pkg, pattern string) {
 	key := pkg + "\x00" + pattern
-	if walk.patterns[key] || !r.spend(len(r.names)) {
+	if walk.patterns[key] || !r.spend(len(r.names)*(1+len(pattern)/shortPattern)) {
 		return
 	}
 
@@ -306,29 +301,20 @@ func (r *codeReader) matching(walk *walkGraph, pkg, pattern string) {
 	}
 }
 
-// where tells whether a library needs what was found, and gives a command its hash.
 func (r *codeReader) where(one *found) string {
-	library := r.allLibrary || r.needs(one)
-
-	if one.hit.Step != "" || one.bzl != "" || one.target >= 0 {
-		one.hit.Hash = r.hash(one)
-	}
-
-	if library {
+	if r.allLibrary || r.neededBy(one) {
 		return InLibrary
 	}
 
 	return Elsewhere
 }
 
-func (r *codeReader) needs(one *found) bool {
+func (r *codeReader) neededBy(one *found) bool {
 	switch {
 	case one.bzl != "":
-		calls := r.graph.invoked[one.bzl]
-
-		return len(calls) == 0 || slices.ContainsFunc(calls, r.isReached)
+		return r.bzlNeeded(one.bzl)
 	case one.target >= 0:
-		return r.isReached(one.target)
+		return r.graph.reached[one.target]
 	case one.source == "":
 		return true
 	default:
@@ -336,9 +322,71 @@ func (r *codeReader) needs(one *found) bool {
 	}
 }
 
-func (r *codeReader) isReached(idx int) bool { return r.graph.reached[idx] }
+func (r *codeReader) bzlNeeded(bzl string) bool {
+	if got, ok := r.needs[bzl]; ok {
+		return got
+	}
 
-// stepFiles gathers what the hash of a step covers.
+	called, out := false, false
+
+	for _, user := range r.usersOf(bzl) {
+		for _, idx := range r.graph.invoked[user] {
+			if !r.spend(1) {
+				return true
+			}
+
+			called, out = true, out || r.graph.reached[idx]
+		}
+	}
+
+	r.needs[bzl] = out || !called
+
+	return r.needs[bzl]
+}
+
+func (r *codeReader) usersOf(bzl string) []string {
+	if r.users == nil {
+		r.users = map[string][]string{}
+
+		for _, rel := range r.names {
+			if file := r.stars[rel]; file != nil && path.Ext(rel) == bzlExt {
+				for _, from := range file.loaded() {
+					r.users[from] = append(r.users[from], rel)
+				}
+			}
+		}
+	}
+
+	out := []string{bzl}
+	seen := map[string]bool{bzl: true}
+
+	for next := 0; next < len(out); next++ {
+		for _, user := range r.users[out[next]] {
+			if !r.spend(1) {
+				return out
+			}
+
+			if !seen[user] {
+				seen[user] = true
+				out = append(out, user)
+			}
+		}
+	}
+
+	return out
+}
+
+func (s *starFile) loaded() []string {
+	names := make([]string, 0, len(s.loads))
+	for _, from := range s.loads {
+		names = append(names, from)
+	}
+
+	slices.Sort(names)
+
+	return slices.Compact(names)
+}
+
 type stepFiles struct {
 	seen   map[string]bool
 	queued map[int]bool
@@ -353,39 +401,54 @@ func (s *stepFiles) add(idx int) {
 	}
 }
 
-// hash covers the step, the .bzl files it comes from and the files it names.
 func (r *codeReader) hash(one *found) string {
 	step := &stepFiles{seen: map[string]bool{}, queued: map[int]bool{}, todo: nil, parts: nil}
 
 	if one.bzl != "" {
-		r.loaded(one.bzl, step)
+		for _, user := range r.usersOf(one.bzl) {
+			r.loaded(user, step)
 
-		for _, idx := range r.graph.invoked[one.bzl] {
-			step.add(idx)
+			for _, idx := range r.graph.invoked[user] {
+				if !r.spend(1) {
+					break
+				}
+
+				step.add(idx)
+			}
 		}
 	} else if one.target >= 0 {
 		step.add(one.target)
 	}
 
 	for next := 0; next < len(step.todo) && r.spend(1); next++ {
-		target := &r.graph.targets[step.todo[next]]
-		step.parts = append(step.parts, target.digest)
-
-		if target.bzl != "" {
-			r.loaded(target.bzl, step)
-		}
-
-		for _, ref := range target.refs {
-			for _, word := range strings.FieldsFunc(ref, labelBreak) {
-				r.covered(step, target.pkg, word)
-			}
-		}
+		r.stepTarget(step, &r.graph.targets[step.todo[next]])
 	}
 
 	return hashOf(step.parts...)
 }
 
-// covered adds what one word of a target names to the step.
+func (r *codeReader) stepTarget(step *stepFiles, target *buildTarget) {
+	step.parts = append(step.parts, target.digest)
+
+	if target.bzl != "" {
+		r.loaded(target.bzl, step)
+	}
+
+	for _, ref := range target.refs {
+		if !r.spendText(len(ref)) {
+			return
+		}
+
+		for word := range strings.FieldsFuncSeq(ref, labelBreak) {
+			if !r.spendText(len(word) + wordCost) {
+				return
+			}
+
+			r.covered(step, target.pkg, word)
+		}
+	}
+}
+
 func (r *codeReader) covered(step *stepFiles, pkg, word string) {
 	word = ownLabel(word)
 	if idx, ok := r.graph.byLabel[r.split(pkg, word).label()]; ok {
@@ -399,13 +462,16 @@ func (r *codeReader) covered(step *stepFiles, pkg, word string) {
 		file = labelPath(r.base(pkg), rest)
 	}
 
+	if ext := path.Ext(file); ext == extRt || ext == extRust {
+		return
+	}
+
 	if _, there := r.files[file]; there && !step.seen[file] && r.spend(1) {
 		step.seen[file] = true
 		step.parts = append(step.parts, r.fileDigest(file))
 	}
 }
 
-// loaded adds a .bzl file and all it loads from the package.
 func (r *codeReader) loaded(rel string, step *stepFiles) {
 	file := r.stars[rel]
 	if file == nil || step.seen[rel] || !r.spend(1) {
@@ -415,25 +481,24 @@ func (r *codeReader) loaded(rel string, step *stepFiles) {
 	step.seen[rel] = true
 	step.parts = append(step.parts, file.digest)
 
-	names := make([]string, 0, len(file.loads))
-	for _, from := range file.loads {
-		names = append(names, from)
-	}
-
-	slices.Sort(names)
-
-	for _, from := range slices.Compact(names) {
+	for _, from := range file.loaded() {
 		r.loaded(from, step)
 	}
 }
 
-// fileDigest is the digest of the bytes of a file, read once.
 func (r *codeReader) fileDigest(rel string) [sha256.Size]byte {
 	if got, ok := r.digests[rel]; ok {
 		return got
 	}
 
 	sum := sha256.New()
+
+	r.hashed += min(r.files[rel], maxSource)
+	if r.hashed > maxAllSource {
+		r.ranOut(rel, "too much to compare, so this and more was not read")
+
+		return [sha256.Size]byte(sum.Sum(nil))
+	}
 
 	file, err := os.Open(filepath.Join(r.root, filepath.FromSlash(rel)))
 	if err == nil {
