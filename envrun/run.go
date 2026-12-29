@@ -53,6 +53,7 @@ type runner struct {
 	digest      string
 	engine      engine
 	outcomes    []Outcome
+	unbuilt     map[int]bool
 	cfg         Config
 	podman      bool
 }
@@ -137,20 +138,7 @@ func (r *runner) pull(ctx context.Context) failure {
 
 	err := r.engine.run(ctx, "pull", "--platform", platform, r.image)
 	if err != nil {
-		text := strings.ToLower(err.Error())
-		if strings.Contains(text, "no matching manifest") ||
-			strings.Contains(text, "no image found in") {
-			return why(ctx, ReasonNotAMD64, "pull", err)
-		}
-
-		// Anything else, such as a rate limit, may work on another try.
-		for _, sign := range []string{"not found", "manifest unknown", "denied", "unauthorized"} {
-			if strings.Contains(text, sign) {
-				return why(ctx, ReasonImageUnavailable, "pull", err)
-			}
-		}
-
-		return why(ctx, ReasonOurFault, "pull", err)
+		return why(ctx, pullReason(err.Error()), "pull", err)
 	}
 
 	got, err := r.engine.output(ctx, "image", "inspect", "--format",
@@ -175,6 +163,24 @@ func (r *runner) pull(ctx context.Context) failure {
 		return failed(ReasonImageTooBig, fmt.Sprintf("the image has %d bytes", size))
 	default:
 		return passed()
+	}
+}
+
+func pullReason(said string) Reason {
+	text := strings.ToLower(said)
+	has := func(sign string) bool { return strings.Contains(text, sign) }
+
+	switch {
+	case has("no matching manifest"), has("no image found in"):
+		return ReasonNotAMD64
+	// A missing credential helper or a closed socket says nothing about the image.
+	case has("executable file not found"), has("permission denied"):
+		return ReasonOurFault
+	case has("not found"), has("manifest unknown"), has("denied"), has("unauthorized"):
+		return ReasonImageUnavailable
+	// Anything else, such as a rate limit, may work on another try.
+	default:
+		return ReasonOurFault
 	}
 }
 
@@ -210,7 +216,7 @@ func (r *runner) inContainer(ctx context.Context) failure {
 	clean := context.WithoutCancel(ctx)
 	unwatch := func() {}
 
-	defer func() { unwatch() }()
+	defer func() { unwatch() }() //nolint:gocritic // unwatch is set further down
 
 	defer r.remove(clean, "network", "rm", r.name)
 
@@ -309,7 +315,15 @@ func (r *runner) startContainer(ctx context.Context) failure {
 
 func (r *runner) setUp(ctx context.Context) failure {
 	for _, step := range r.cfg.File.Steps {
-		args := append([]string{"exec", "--workdir", workDir, r.name}, step.Argv...)
+		args := []string{"exec", "--workdir", workDir}
+
+		for _, name := range sortedKeys(r.cfg.Proxy) {
+			if _, own := r.cfg.File.Env[name]; !own {
+				args = append(args, "--env", name+"="+r.cfg.Proxy[name])
+			}
+		}
+
+		args = append(append(args, r.name), step.Argv...)
 
 		err := r.engine.run(ctx, args...)
 		if err != nil {
@@ -363,6 +377,13 @@ func (r *runner) runTests(ctx context.Context) failure {
 	broken := 0
 
 	for place, test := range r.cfg.Tests {
+		if r.unbuilt[place] {
+			r.outcomes = append(r.outcomes, Outcome{Label: test.Label, Passed: false})
+			broken++
+
+			continue
+		}
+
 		err := r.engine.run(ctx, "exec", r.name, "bash", "-c", testScript, "bash",
 			testsDir+"/"+strconv.Itoa(place), test.Exe)
 		if ctx.Err() != nil {

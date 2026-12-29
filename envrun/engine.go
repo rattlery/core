@@ -32,20 +32,6 @@ type tail struct {
 	cut  bool
 }
 
-// text starts at a whole line, or marks the rest of one.
-func (t *tail) text() string {
-	text := string(t.data)
-	if !t.cut {
-		return text
-	}
-
-	if _, rest, found := strings.Cut(text, "\n"); found && rest != "" {
-		return rest
-	}
-
-	return mark + strings.ToValidUTF8(text, "")
-}
-
 func (t *tail) Write(part []byte) (int, error) {
 	t.data = append(t.data, part...)
 	if over := len(t.data) - tailBytes; over > 0 {
@@ -58,6 +44,20 @@ func (t *tail) Write(part []byte) (int, error) {
 	}
 
 	return len(part), nil
+}
+
+// text starts at a whole line, or marks the rest of one.
+func (t *tail) text() string {
+	text := string(t.data)
+	if !t.cut {
+		return text
+	}
+
+	if _, rest, found := strings.Cut(text, "\n"); found && rest != "" {
+		return rest
+	}
+
+	return mark + strings.ToValidUTF8(text, "")
 }
 
 func (e engine) command(ctx context.Context, args []string) *exec.Cmd {
@@ -88,6 +88,7 @@ func (e engine) feed(ctx context.Context, input io.Reader, args ...string) error
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, clean, clean
 
 	err := cmd.Run()
+
 	clean.end()
 
 	return report(err, said.text())
@@ -103,7 +104,9 @@ func (e engine) output(ctx context.Context, args ...string) (string, error) {
 	cmd.Stdout, cmd.Stderr = &out, clean
 
 	err := cmd.Run()
+
 	clean.end()
+
 	err = report(err, said.text())
 
 	return out.String(), err

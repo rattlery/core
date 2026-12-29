@@ -46,6 +46,8 @@ type Test struct {
 
 type Config struct {
 	Out io.Writer
+	// Proxy is what the setup commands alone get, such as HTTPS_PROXY. Nil passes nothing.
+	Proxy map[string]string
 	// PackageDir holds the files of the package's archive and nothing else.
 	PackageDir string
 	// Engine is the argv prefix of docker or podman.
@@ -87,6 +89,7 @@ func Run(ctx context.Context, cfg Config) Result {
 	run := &runner{
 		cfg: cfg, engine: engine{prefix: cfg.Engine, out: cfg.Out}, start: start,
 		name: "", image: "", digest: "", outcomes: nil, podman: false,
+		unbuilt: map[int]bool{},
 	}
 	stopped := run.run(ctx)
 

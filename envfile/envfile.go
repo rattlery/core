@@ -136,23 +136,16 @@ func read(members map[string]json.RawMessage) (File, Reason) {
 	file := File{Image: "", Env: nil, KeepCommand: false, Steps: nil}
 	override := true
 
-	var env map[string]*string
-
-	if !value(members, keyImage, &file.Image) || !value(members, keyEnv, &env) ||
+	if !value(members, keyImage, &file.Image) ||
 		!value(members, keyOverride, &override) || file.Image == "" {
 		return file, ReasonUnreadable
 	}
 
 	file.KeepCommand = !override
 
-	var whole bool
+	var reason Reason
 
-	file.Env, whole = stringsOf(env)
-	if !whole {
-		return file, ReasonUnreadable
-	}
-
-	reason := checkEnv(file.Env)
+	file.Env, reason = envOf(members)
 	if reason != "" {
 		return file, reason
 	}
@@ -178,6 +171,21 @@ func read(members map[string]json.RawMessage) (File, Reason) {
 	file.Image = full
 
 	return file, ""
+}
+
+func envOf(members map[string]json.RawMessage) (map[string]string, Reason) {
+	var env map[string]*string
+
+	if !value(members, keyEnv, &env) {
+		return nil, ReasonUnreadable
+	}
+
+	out, whole := stringsOf(env)
+	if !whole {
+		return out, ReasonUnreadable
+	}
+
+	return out, checkEnv(out)
 }
 
 // stringsOf refuses a null among the values.

@@ -30,7 +30,9 @@ func ownName() string {
 
 func hostPrefix() string {
 	host, _ := os.Hostname() //nolint:errcheck // an unnamed host is one name too
-	sum := sha256.Sum256([]byte(host))
+	// Containers and WSL distros can share a host name and an engine but not their process ids.
+	space, _ := os.Readlink("/proc/self/ns/pid") //nolint:errcheck // only Linux has it
+	sum := sha256.Sum256([]byte(host + space))
 
 	return namePrefix + hex.EncodeToString(sum[:hostBytes]) + "-"
 }

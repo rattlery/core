@@ -212,6 +212,7 @@ func newBench(t *testing.T, plan ...answer) *bench {
 		Limit:    0,
 		MaxImage: 0,
 		Out:      io.Discard,
+		Proxy:    nil,
 	}}
 }
 
@@ -237,7 +238,7 @@ func (b *bench) calls() []call {
 func (b *bench) noted(name string) []call {
 	b.t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join(b.dir, name))
+	raw, err := os.ReadFile(filepath.Join(b.dir, name)) //nolint:gosec // the test's own
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		b.t.Fatal(err)
 	}
@@ -271,25 +272,30 @@ func (b *bench) verbs() []string {
 }
 
 func verb(made call) string {
-	joined := strings.Join(made.Args, " ")
-
 	switch first := made.Args[0]; {
 	case first == "network":
 		return "network " + made.Args[1]
-	case first == execVerb && strings.Contains(joined, setupMatch):
-		return "setup"
-	case first == execVerb && strings.Contains(joined, "command -v"):
-		return "shell"
-	case first == execVerb && strings.Contains(joined, routes):
-		return "routes"
 	case first == execVerb:
-		return "test"
+		return execKind(strings.Join(made.Args, " "))
 	case first != "cp":
 		return first
 	case made.Files["workspaces/package/BUILD.bazel"] != "":
 		return "cp package"
 	default:
 		return "cp tests"
+	}
+}
+
+func execKind(line string) string {
+	switch {
+	case strings.Contains(line, setupMatch):
+		return "setup"
+	case strings.Contains(line, "command -v"):
+		return "shell"
+	case strings.Contains(line, routes):
+		return "routes"
+	default:
+		return "test"
 	}
 }
 

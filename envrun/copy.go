@@ -27,10 +27,10 @@ var errOutside = errors.New("a link leaves the package and Bazel's output")
 
 // copier writes a folder of the host as a tar stream, following only links that stay in roots.
 type copier struct {
-	out   *tar.Writer
-	roots []string
+	out *tar.Writer
 	// sent is where each resolved path already stands in this folder.
-	sent map[string]string
+	sent  map[string]string
+	roots []string
 }
 
 func within(roots []string, name string) bool {
@@ -128,14 +128,14 @@ func unresolved(host, name string, err error) error {
 }
 
 func (c *copier) link(first, name string) error {
-	to, err := filepath.Rel(filepath.FromSlash(path.Dir(name)), filepath.FromSlash(first))
+	target, err := filepath.Rel(filepath.FromSlash(path.Dir(name)), filepath.FromSlash(first))
 	if err != nil {
 		return fmt.Errorf("copy %s: %w", name, err)
 	}
 
 	var head tar.Header
 
-	head.Typeflag, head.Name, head.Linkname = tar.TypeSymlink, name, filepath.ToSlash(to)
+	head.Typeflag, head.Name, head.Linkname = tar.TypeSymlink, name, filepath.ToSlash(target)
 
 	err = c.out.WriteHeader(&head)
 	if err != nil {
@@ -284,6 +284,13 @@ func (r *runner) copyTests(ctx context.Context) failure {
 
 	for place, test := range r.cfg.Tests {
 		runfiles, err := resolve(test.Runfiles)
+		// A test that did not build has none. It fails alone, in runTests.
+		if errors.Is(err, fs.ErrNotExist) {
+			r.unbuilt[place] = true
+
+			continue
+		}
+
 		if err != nil {
 			return failed(ReasonOurFault, err.Error())
 		}
@@ -292,6 +299,10 @@ func (r *runner) copyTests(ctx context.Context) failure {
 			host: runfiles, name: testsDir[1:] + "/" + strconv.Itoa(place),
 			roots: append(outputRoots(runfiles), dir),
 		})
+	}
+
+	if len(sources) == 0 {
+		return passed()
 	}
 
 	return r.send(ctx, sources)

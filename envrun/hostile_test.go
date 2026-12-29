@@ -34,11 +34,13 @@ func until(t *testing.T, what string, done func() bool) {
 	}
 }
 
+const dockerVersion = "Docker version 26.1.5"
+
 func TestRunKilledEndsContainer(t *testing.T) {
 	if raw := os.Getenv(childConfig); raw != "" {
 		var cfg envrun.Config
 
-		err := json.Unmarshal([]byte(raw), &cfg)
+		err := json.Unmarshal([]byte(raw), &cfg) //nolint:musttag // read back by this test
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,7 +58,7 @@ func TestRunKilledEndsContainer(t *testing.T) {
 	cfg := rig.config
 	cfg.Out = nil
 
-	raw, err := json.Marshal(cfg)
+	raw, err := json.Marshal(cfg) //nolint:musttag // read back by this test
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +68,9 @@ func TestRunKilledEndsContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	child := exec.Command(self, "-test.run=^TestRunKilledEndsContainer$") //nolint:gosec // itself
+	child := exec.CommandContext( //nolint:gosec // itself
+		context.Background(), self, "-test.run=^TestRunKilledEndsContainer$")
+
 	child.Env = append(os.Environ(), childConfig+"="+string(raw))
 
 	err = child.Start()
@@ -103,7 +107,8 @@ func TestRunRemovesWhatDeadRunsLeft(t *testing.T) {
 	own := first.calls()[runAt].Args[3]
 	parts := strings.Split(own, "-")
 
-	gone := exec.Command(os.Args[0], "-test.run=^$") //nolint:gosec // itself
+	gone := exec.CommandContext( //nolint:gosec // itself
+		context.Background(), os.Args[0], "-test.run=^$")
 
 	err := gone.Run()
 	if err != nil {
@@ -226,14 +231,14 @@ func TestRunSendsLinkedContentOnce(t *testing.T) {
 
 	put(t, filepath.Join(level(levels), "blob"), "x")
 
-	for n := range levels {
-		err := os.MkdirAll(level(n), 0o750)
+	for depth := range levels {
+		err := os.MkdirAll(level(depth), 0o750)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		link(t, level(n+1), filepath.Join(level(n), "a"))
-		link(t, level(n+1), filepath.Join(level(n), "b"))
+		link(t, level(depth+1), filepath.Join(level(depth), "a"))
+		link(t, level(depth+1), filepath.Join(level(depth), "b"))
 	}
 
 	rig.run("")
@@ -288,7 +293,7 @@ func TestRunRunsNoTestWhereNetworkStays(t *testing.T) {
 func TestRunDockerEmptiesProxies(t *testing.T) {
 	t.Parallel()
 
-	rig := newBench(t, answer{Match: versionMatch, Say: "Docker version 26.1.5", Code: 0, Wait: 0})
+	rig := newBench(t, answer{Match: versionMatch, Say: dockerVersion, Code: 0, Wait: 0})
 	rig.config.File.Env = map[string]string{"NO_PROXY": "db"}
 	rig.run("")
 
