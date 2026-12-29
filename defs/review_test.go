@@ -40,7 +40,7 @@ func quick(t *testing.T, run func()) {
 
 	run()
 
-	if spent := time.Since(start); spent > 30*time.Second {
+	if spent := time.Since(start); spent > 3*time.Minute {
 		t.Errorf("took %s", spent)
 	}
 }

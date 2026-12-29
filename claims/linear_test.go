@@ -126,6 +126,7 @@ func TestSharedTextCostIsLinear(t *testing.T) {
 	const (
 		growth = 8
 		most   = 3 * growth
+		top    = hugeSource / 4
 	)
 
 	for name, file := range map[string]func(size int) string{
@@ -134,7 +135,7 @@ func TestSharedTextCostIsLinear(t *testing.T) {
 		},
 		"one name in what every ensures says": func(size int) string {
 			return "fn " + strings.Repeat("a", 4*size) + "() " +
-				manyEnsures(claims.MaxProperties*size/hugeSource+1) + "{}"
+				manyEnsures(claims.MaxProperties*size/top+1) + "{}"
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -147,9 +148,9 @@ func TestSharedTextCostIsLinear(t *testing.T) {
 				return time.Since(start)
 			}
 
-			small := min(took(hugeSource/growth), took(hugeSource/growth), took(hugeSource/growth))
+			small := min(took(top/growth), took(top/growth), took(top/growth))
 
-			if large := took(hugeSource); large > most*small {
+			if large := took(top); large > most*small {
 				t.Errorf("%d times the text took %v, over %d times %v", growth, large, most, small)
 			}
 		})

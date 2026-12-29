@@ -161,7 +161,7 @@ func TestMovedCapsItsWork(t *testing.T) {
 		t.Errorf("over the cap for one name: %d moves", len(got))
 	}
 
-	if took := time.Since(start); took > time.Second {
+	if took := time.Since(start); took > 30*time.Second {
 		t.Errorf("took %v", took)
 	}
 

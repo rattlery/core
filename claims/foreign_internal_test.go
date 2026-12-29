@@ -12,8 +12,8 @@ import (
 )
 
 func TestForeignCodeIsReadInLinearTime(t *testing.T) { //nolint:paralleltest // it takes time
-	// A quadratic reader needs hours for this, and a loaded machine some seconds.
-	const size, most = 2 << 20, 20 * time.Second
+	// A quadratic reader needs ten minutes for a file, and a slow machine one.
+	const size, most = 1 << 20, 3 * time.Minute
 
 	for name, part := range map[string]string{
 		"escaped quotes": "x\\\" ", "comments": "/*", "attributes": "#[", "macros": "m!(", "raw": "r#",

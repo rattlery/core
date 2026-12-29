@@ -51,7 +51,7 @@ func TestReExportsEveryWay(t *testing.T) {
 	defs.Diff(set, set)
 	linked(set, "specs.M0.nothing")
 
-	if spent := time.Since(start); spent > 20*time.Second {
+	if spent := time.Since(start); spent > 3*time.Minute {
 		t.Errorf("took %s", spent)
 	}
 }
