@@ -29,12 +29,28 @@ type engine struct {
 type tail struct {
 	to   io.Writer
 	data []byte
+	cut  bool
+}
+
+// text starts at a whole line, or marks the rest of one.
+func (t *tail) text() string {
+	text := string(t.data)
+	if !t.cut {
+		return text
+	}
+
+	if _, rest, found := strings.Cut(text, "\n"); found && rest != "" {
+		return rest
+	}
+
+	return mark + strings.ToValidUTF8(text, "")
 }
 
 func (t *tail) Write(part []byte) (int, error) {
 	t.data = append(t.data, part...)
 	if over := len(t.data) - tailBytes; over > 0 {
 		t.data = t.data[over:]
+		t.cut = true
 	}
 
 	if t.to != nil {
@@ -52,12 +68,12 @@ func (e engine) command(ctx context.Context, args []string) *exec.Cmd {
 	return cmd
 }
 
-func report(err error, said []byte) error {
+func report(err error, said string) error {
 	if err == nil {
 		return nil
 	}
 
-	return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(said)))
+	return fmt.Errorf("%w: %s", err, strings.TrimSpace(said))
 }
 
 // run passes the output on to the caller.
@@ -66,22 +82,29 @@ func (e engine) run(ctx context.Context, args ...string) error {
 }
 
 func (e engine) feed(ctx context.Context, input io.Reader, args ...string) error {
-	said := &tail{to: e.out, data: nil}
+	said := &tail{to: e.out, data: nil, cut: false}
+	clean := newCleaner(said)
 	cmd := e.command(ctx, args)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, said, said
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = input, clean, clean
 
-	return report(cmd.Run(), said.data)
+	err := cmd.Run()
+	clean.end()
+
+	return report(err, said.text())
 }
 
 // output gives what the engine answers, and keeps it from the caller.
 func (e engine) output(ctx context.Context, args ...string) (string, error) {
 	var out bytes.Buffer
 
-	said := &tail{to: nil, data: nil}
+	said := &tail{to: nil, data: nil, cut: false}
+	clean := newCleaner(said)
 	cmd := e.command(ctx, args)
-	cmd.Stdout, cmd.Stderr = &out, said
+	cmd.Stdout, cmd.Stderr = &out, clean
 
-	err := report(cmd.Run(), said.data)
+	err := cmd.Run()
+	clean.end()
+	err = report(err, said.text())
 
 	return out.String(), err
 }

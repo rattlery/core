@@ -13,6 +13,13 @@ import (
 	"github.com/rattlery/core/envrun"
 )
 
+// The places of these calls in a passed run.
+const (
+	runAt   = 6
+	testsAt = 14
+	testAt  = 15
+)
+
 func TestRunCutsNetworkAfterSetupBeforeTests(t *testing.T) {
 	t.Parallel()
 
@@ -20,8 +27,8 @@ func TestRunCutsNetworkAfterSetupBeforeTests(t *testing.T) {
 	got := rig.run("")
 
 	order := []string{
-		versionMatch, pullVerb, "image", netVerb, "run", "cp package", "setup", "inspect",
-		"shell", cutVerb, "cp tests", "test", "rm", "network rm",
+		versionMatch, "ps", "network ls", pullVerb, "image", netVerb, "run", "cp package", "setup",
+		"inspect", "shell", cutVerb, "inspect", "routes", "cp tests", "test", "rm", "network rm",
 	}
 	if !slices.Equal(rig.verbs(), order) {
 		t.Errorf("got %v", rig.verbs())
@@ -33,18 +40,18 @@ func TestRunCutsNetworkAfterSetupBeforeTests(t *testing.T) {
 	}
 
 	calls := rig.calls()
-	run := strings.Join(calls[4].Args, " ")
+	run := strings.Join(calls[runAt].Args, " ")
 
 	if !strings.Contains(run, " --env A=1 --env B=2 --entrypoint /bin/sh ") ||
 		strings.Contains(run, "--privileged") || strings.Contains(run, "--volume") {
 		t.Errorf("run was %q", run)
 	}
 
-	if calls[10].Files["rtly/tests/0/_main/pkg/one.sh"] != "one" {
-		t.Errorf("tests copied %v", calls[10].Files)
+	if calls[testsAt].Files["rtly/tests/0/_main/pkg/one.sh"] != "one" {
+		t.Errorf("tests copied %v", calls[testsAt].Files)
 	}
 
-	test := calls[11].Args
+	test := calls[testAt].Args
 	if !slices.Equal(test[len(test)-2:], []string{"/rtly/tests/0", "pkg/one.sh"}) {
 		t.Errorf("test was %q", test)
 	}
@@ -95,16 +102,16 @@ func TestRunPodmanTimeoutFlag(t *testing.T) {
 	limited.config.Limit = time.Hour
 	limited.run("")
 
-	seconds, ok := timeout(limited.calls()[4].Args)
+	seconds, ok := timeout(limited.calls()[runAt].Args)
 	if !ok || seconds > 3600 || seconds < 3000 {
-		t.Errorf("run was %q", limited.calls()[4].Args)
+		t.Errorf("run was %q", limited.calls()[runAt].Args)
 	}
 
 	free := newBench(t)
 	free.run("")
 
-	if _, ok := timeout(free.calls()[4].Args); ok {
-		t.Errorf("run without a limit was %q", free.calls()[4].Args)
+	if _, ok := timeout(free.calls()[runAt].Args); ok {
+		t.Errorf("run without a limit was %q", free.calls()[runAt].Args)
 	}
 
 	docker := newBench(
@@ -114,7 +121,7 @@ func TestRunPodmanTimeoutFlag(t *testing.T) {
 	docker.config.Limit = time.Hour
 	docker.run("")
 
-	if args := docker.calls()[4].Args; slices.Contains(args, "--timeout") ||
+	if args := docker.calls()[runAt].Args; slices.Contains(args, "--timeout") ||
 		slices.Contains(args, "--http-proxy=false") {
 		t.Errorf("docker run was %q", args)
 	}
@@ -176,7 +183,7 @@ func TestRunReasons(t *testing.T) {
 		}},
 		{envrun.ReasonNotAMD64, answer{Match: "image inspect", Say: "arm64\n1\n", Code: 0, Wait: 0}},
 		{envrun.ReasonDiskFull, answer{
-			Match: setupMatch, Say: "No space left on device", Code: 1, Wait: 0,
+			Match: pullVerb, Say: "No space left on device", Code: 1, Wait: 0,
 		}},
 		{envrun.ReasonSetupFailed, answer{Match: "{{.State.Running}}", Say: "false", Code: 0, Wait: 0}},
 	} {

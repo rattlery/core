@@ -2,7 +2,6 @@ package envrun
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"math"
@@ -27,6 +26,11 @@ const (
 		`command -v "$t" >/dev/null || exit 1; done`
 	testScript = `cd "$1/_main" && export TEST_SRCDIR="$1" TEST_WORKSPACE=_main && ` +
 		`t=$(mktemp -d) && export TEST_TMPDIR="$t" TMPDIR="$t" && exec "./$2"`
+	// It succeeds only where no route leads anywhere but to the container itself.
+	routeCheck = `[ -e /proc/net/route ] || exit 1; ` +
+		`while read -r dev _; do [ "$dev" = Iface ] || [ "$dev" = lo ] || exit 1; done ` +
+		`</proc/net/route; [ ! -e /proc/net/ipv6_route ] || ` +
+		`while read -r _ _ _ _ _ _ _ _ _ dev; do [ "$dev" = lo ] || exit 1; done </proc/net/ipv6_route`
 	// idle is what the devcontainer standard runs where it overrides the image's command.
 	idle = `trap 'exit 0' TERM; while sleep 1 & wait $!; do :; done`
 )
@@ -59,6 +63,8 @@ func (r *runner) run(ctx context.Context) failure {
 		return failed(ReasonNoBuild, "no test targets")
 	case len(r.cfg.Engine) == 0 || r.cfg.File.Image == "":
 		return failed(ReasonOurFault, "no engine or no image was given")
+	case r.cfg.PackageDir == "":
+		return failed(ReasonOurFault, "no package folder was given")
 	default:
 	}
 
@@ -74,6 +80,7 @@ func (r *runner) run(ctx context.Context) failure {
 	}
 
 	r.podman = strings.Contains(strings.ToLower(version), "podman")
+	r.sweep(ctx)
 
 	stopped := r.pull(ctx)
 	if stopped.reason != "" {
@@ -85,6 +92,15 @@ func (r *runner) run(ctx context.Context) failure {
 
 // why turns a failed engine call into a reason, where the clock or the disk does not explain it.
 func why(ctx context.Context, reason Reason, what string, err error) failure {
+	if diskFull(err.Error()) {
+		reason = ReasonDiskFull
+	}
+
+	return inside(ctx, reason, what, err)
+}
+
+// inside is why for what ran in the container, whose output must not choose the reason.
+func inside(ctx context.Context, reason Reason, what string, err error) failure {
 	detail := what + ": " + err.Error()
 
 	switch {
@@ -92,8 +108,6 @@ func why(ctx context.Context, reason Reason, what string, err error) failure {
 		return failed(ReasonTooLong, detail)
 	case ctx.Err() != nil:
 		return failed(ReasonOurFault, "stopped")
-	case diskFull(err.Error()):
-		return failed(ReasonDiskFull, detail)
 	default:
 		return failed(reason, detail)
 	}
@@ -129,7 +143,14 @@ func (r *runner) pull(ctx context.Context) failure {
 			return why(ctx, ReasonNotAMD64, "pull", err)
 		}
 
-		return why(ctx, ReasonImageUnavailable, "pull", err)
+		// Anything else, such as a rate limit, may work on another try.
+		for _, sign := range []string{"not found", "manifest unknown", "denied", "unauthorized"} {
+			if strings.Contains(text, sign) {
+				return why(ctx, ReasonImageUnavailable, "pull", err)
+			}
+		}
+
+		return why(ctx, ReasonOurFault, "pull", err)
 	}
 
 	got, err := r.engine.output(ctx, "image", "inspect", "--format",
@@ -184,9 +205,12 @@ func digestOf(image string, repoDigests []string) string {
 }
 
 func (r *runner) inContainer(ctx context.Context) failure {
-	r.name = "rtly-env-" + strings.ToLower(rand.Text()[:nameLength])
+	r.name = ownName()
 
 	clean := context.WithoutCancel(ctx)
+	unwatch := func() {}
+
+	defer func() { unwatch() }()
 
 	defer r.remove(clean, "network", "rm", r.name)
 
@@ -197,10 +221,17 @@ func (r *runner) inContainer(ctx context.Context) failure {
 
 	defer r.remove(clean, "rm", "-f", "-v", r.name)
 
+	stopped := r.startContainer(ctx)
+	if stopped.reason != "" {
+		return stopped
+	}
+
+	unwatch = r.watch(ctx)
+
 	for _, stage := range []func(context.Context) failure{
-		r.startContainer, r.copyPackage, r.setUp, r.cutNetwork, r.copyTests, r.runTests,
+		r.copyPackage, r.setUp, r.cutNetwork, r.copyTests, r.runTests,
 	} {
-		stopped := stage(ctx)
+		stopped = stage(ctx)
 		if stopped.reason != "" {
 			return stopped
 		}
@@ -230,6 +261,10 @@ func (r *runner) runArgs() []string {
 		}
 	}
 
+	if !r.podman {
+		args = append(args, r.emptyProxies()...)
+	}
+
 	for _, name := range sortedKeys(r.cfg.File.Env) {
 		args = append(args, "--env", name+"="+r.cfg.File.Env[name])
 	}
@@ -239,6 +274,21 @@ func (r *runner) runArgs() []string {
 	}
 
 	return append(args, "--entrypoint", "/bin/sh", r.image, "-c", idle)
+}
+
+// emptyProxies overrides what Docker's client adds from its config, passwords included.
+func (r *runner) emptyProxies() []string {
+	var args []string
+
+	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "NO_PROXY", "ALL_PROXY"} {
+		for _, spelled := range []string{name, strings.ToLower(name)} {
+			if _, own := r.cfg.File.Env[spelled]; !own {
+				args = append(args, "--env", spelled+"=")
+			}
+		}
+	}
+
+	return args
 }
 
 func (r *runner) startContainer(ctx context.Context) failure {
@@ -263,7 +313,7 @@ func (r *runner) setUp(ctx context.Context) failure {
 
 		err := r.engine.run(ctx, args...)
 		if err != nil {
-			return why(ctx, ReasonSetupFailed, strings.TrimSpace(step.Key+" "+step.Name), err)
+			return inside(ctx, ReasonSetupFailed, strings.TrimSpace(step.Key+" "+step.Name), err)
 		}
 	}
 
@@ -278,7 +328,7 @@ func (r *runner) setUp(ctx context.Context) failure {
 
 	err = r.engine.run(ctx, "exec", r.name, "/bin/sh", "-c", shellCheck)
 	if err != nil {
-		return why(ctx, ReasonNoShell, "the image lacks bash or a basic tool", err)
+		return inside(ctx, ReasonNoShell, "the image lacks bash or a basic tool", err)
 	}
 
 	return passed()
@@ -291,11 +341,26 @@ func (r *runner) cutNetwork(ctx context.Context) failure {
 		return why(ctx, ReasonOurFault, "cut the network", err)
 	}
 
+	left, err := r.engine.output(ctx, "inspect", "--format",
+		"{{len .NetworkSettings.Networks}}", r.name)
+	if err != nil {
+		return why(ctx, ReasonOurFault, "check that the network is cut", err)
+	}
+
+	if strings.TrimSpace(left) != "0" {
+		return failed(ReasonOurFault, "the network is still connected, so no test ran")
+	}
+
+	err = r.engine.run(ctx, "exec", r.name, "bash", "-c", routeCheck)
+	if err != nil {
+		return inside(ctx, ReasonOurFault, "the container still has a route, so no test ran", err)
+	}
+
 	return passed()
 }
 
 func (r *runner) runTests(ctx context.Context) failure {
-	full, broken := false, 0
+	broken := 0
 
 	for place, test := range r.cfg.Tests {
 		err := r.engine.run(ctx, "exec", r.name, "bash", "-c", testScript, "bash",
@@ -308,13 +373,10 @@ func (r *runner) runTests(ctx context.Context) failure {
 
 		if err != nil {
 			broken++
-			full = full || diskFull(err.Error())
 		}
 	}
 
 	switch {
-	case full:
-		return failed(ReasonDiskFull, "the disk filled while the tests ran")
 	case broken > 0:
 		return failed(ReasonTestsFailed, fmt.Sprintf("%d of %d tests", broken, len(r.cfg.Tests)))
 	default:

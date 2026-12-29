@@ -29,6 +29,8 @@ var errOutside = errors.New("a link leaves the package and Bazel's output")
 type copier struct {
 	out   *tar.Writer
 	roots []string
+	// sent is where each resolved path already stands in this folder.
+	sent map[string]string
 }
 
 func within(roots []string, name string) bool {
@@ -79,7 +81,7 @@ func (c *copier) add(ctx context.Context, host, name string, above []string) err
 
 	resolved, err := filepath.EvalSymlinks(host)
 	if err != nil {
-		return fmt.Errorf("copy %s: %w", name, err)
+		return unresolved(host, name, err)
 	}
 
 	if !within(c.roots, resolved) {
@@ -91,14 +93,56 @@ func (c *copier) add(ctx context.Context, host, name string, above []string) err
 		return fmt.Errorf("copy %s: %w", name, err)
 	}
 
+	first, again := c.sent[resolved]
+
 	switch {
-	case info.IsDir() && !slices.Contains(above, resolved):
-		return c.folder(ctx, resolved, name, append(above, resolved))
-	case info.Mode().IsRegular():
-		return c.file(resolved, name, info)
-	default:
+	case info.IsDir() && slices.Contains(above, resolved),
+		!info.IsDir() && !info.Mode().IsRegular():
 		return fmt.Errorf("%w: %s is a loop or no plain file", errOutside, name)
+	case again:
+		// Links that fan out would otherwise send the same content without end.
+		return c.link(first, name)
 	}
+
+	c.sent[resolved] = name
+
+	if info.IsDir() {
+		return c.folder(ctx, resolved, name, append(above, resolved))
+	}
+
+	return c.file(resolved, name, info)
+}
+
+// unresolved skips what leads nowhere: there is nothing to copy.
+func unresolved(host, name string, err error) error {
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+
+	info, statErr := os.Lstat(host)
+	if statErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
+		return fmt.Errorf("%w: %s is a link that cannot be followed", errOutside, name)
+	}
+
+	return fmt.Errorf("copy %s: %w", name, err)
+}
+
+func (c *copier) link(first, name string) error {
+	to, err := filepath.Rel(filepath.FromSlash(path.Dir(name)), filepath.FromSlash(first))
+	if err != nil {
+		return fmt.Errorf("copy %s: %w", name, err)
+	}
+
+	var head tar.Header
+
+	head.Typeflag, head.Name, head.Linkname = tar.TypeSymlink, name, filepath.ToSlash(to)
+
+	err = c.out.WriteHeader(&head)
+	if err != nil {
+		return fmt.Errorf("copy %s: %w", name, err)
+	}
+
+	return nil
 }
 
 func (c *copier) folder(ctx context.Context, host, name string, above []string) error {
@@ -205,7 +249,7 @@ func pack(ctx context.Context, to io.Writer, sources []source) error {
 			return fmt.Errorf("copy %s: %w", from.name, err)
 		}
 
-		one := &copier{out: out, roots: from.roots}
+		one := &copier{out: out, roots: from.roots, sent: map[string]string{}}
 
 		err = one.add(ctx, host, from.name, nil)
 		if err != nil {

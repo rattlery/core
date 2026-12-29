@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,6 +45,11 @@ const (
 	netVerb      = "network create"
 	pullVerb     = "pull"
 	execVerb     = "exec"
+	watching     = "--interactive"
+	watchFile    = "watch.log"
+	watchEnded   = "watch ended"
+	networksLeft = "{{len .NetworkSettings.Networks}}"
+	routes       = "/proc/net/route"
 )
 
 func TestMain(m *testing.M) {
@@ -60,6 +66,10 @@ func fake(dir string, args []string) int {
 	raw, err := os.ReadFile(filepath.Join(dir, planFile)) //nolint:gosec // the test's folder
 	if err != nil || json.Unmarshal(raw, &plan) != nil {
 		return 99
+	}
+
+	if slices.Contains(args, watching) {
+		return watched(dir, args)
 	}
 
 	made := call{Files: nil, Args: args}
@@ -84,6 +94,21 @@ func fake(dir string, args []string) int {
 
 			return one.Code
 		}
+	}
+
+	return 0
+}
+
+// watched notes the watcher, and notes again when its pipe closes.
+func watched(dir string, args []string) int {
+	name := filepath.Join(dir, watchFile)
+	if note(name, call{Files: nil, Args: args}) != nil {
+		return 99
+	}
+
+	_, err := io.Copy(io.Discard, os.Stdin)
+	if err != nil || note(name, call{Files: nil, Args: []string{watchEnded}}) != nil {
+		return 99
 	}
 
 	return 0
@@ -150,6 +175,7 @@ func newBench(t *testing.T, plan ...answer) *bench {
 			Say:   "amd64\n100\ndocker.io/library/alpine@sha256:abc ", Code: 0, Wait: 0,
 		},
 		answer{Match: "{{.State.Running}}", Say: "true\n", Code: 0, Wait: 0},
+		answer{Match: networksLeft, Say: "0\n", Code: 0, Wait: 0},
 	)
 
 	raw, err := json.Marshal(plan)
@@ -205,7 +231,13 @@ func put(t *testing.T, name, content string) {
 func (b *bench) calls() []call {
 	b.t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join(b.dir, logFile))
+	return b.noted(logFile)
+}
+
+func (b *bench) noted(name string) []call {
+	b.t.Helper()
+
+	raw, err := os.ReadFile(filepath.Join(b.dir, name))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		b.t.Fatal(err)
 	}
@@ -248,6 +280,8 @@ func verb(made call) string {
 		return "setup"
 	case first == execVerb && strings.Contains(joined, "command -v"):
 		return "shell"
+	case first == execVerb && strings.Contains(joined, routes):
+		return "routes"
 	case first == execVerb:
 		return "test"
 	case first != "cp":

@@ -7,6 +7,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -95,12 +96,22 @@ func ignoredKeys(members map[string]json.RawMessage) ([]string, bool) {
 		case keyImage, keyEnv, keyOverride:
 		default:
 			if !slices.Contains(stepKeys(), key) {
-				ignored = append(ignored, key)
+				ignored = append(ignored, printable(key))
 			}
 		}
 	}
 
 	return ignored, true
+}
+
+// printable quotes a name of the file that would not show as it is, since names are printed.
+func printable(name string) string {
+	if strings.ContainsFunc(name, func(char rune) bool { return !strconv.IsPrint(char) }) {
+		name = strconv.Quote(name)
+	}
+
+	// GitHub reads this command anywhere in a line.
+	return strings.ReplaceAll(name, "##[", "## [")
 }
 
 func object(data []byte) (map[string]json.RawMessage, bool) {
@@ -125,12 +136,21 @@ func read(members map[string]json.RawMessage) (File, Reason) {
 	file := File{Image: "", Env: nil, KeepCommand: false, Steps: nil}
 	override := true
 
-	if !value(members, keyImage, &file.Image) || !value(members, keyEnv, &file.Env) ||
+	var env map[string]*string
+
+	if !value(members, keyImage, &file.Image) || !value(members, keyEnv, &env) ||
 		!value(members, keyOverride, &override) || file.Image == "" {
 		return file, ReasonUnreadable
 	}
 
 	file.KeepCommand = !override
+
+	var whole bool
+
+	file.Env, whole = stringsOf(env)
+	if !whole {
+		return file, ReasonUnreadable
+	}
 
 	reason := checkEnv(file.Env)
 	if reason != "" {
@@ -158,6 +178,25 @@ func read(members map[string]json.RawMessage) (File, Reason) {
 	file.Image = full
 
 	return file, ""
+}
+
+// stringsOf refuses a null among the values.
+func stringsOf(members map[string]*string) (map[string]string, bool) {
+	if members == nil {
+		return nil, true
+	}
+
+	out := make(map[string]string, len(members))
+
+	for name, val := range members {
+		if val == nil {
+			return nil, false
+		}
+
+		out[name] = *val
+	}
+
+	return out, true
 }
 
 func checkEnv(env map[string]string) Reason {
@@ -206,7 +245,7 @@ func stepsOf(key string, raw json.RawMessage) ([]Step, bool) {
 			return nil, false
 		}
 
-		steps = append(steps, Step{Key: key, Name: name, Argv: argv})
+		steps = append(steps, Step{Key: key, Name: printable(name), Argv: argv})
 	}
 
 	return steps, true

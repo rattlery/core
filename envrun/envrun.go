@@ -96,7 +96,7 @@ func Run(ctx context.Context, cfg Config) Result {
 	}
 
 	return Result{
-		Status: status, Reason: stopped.reason, Detail: stopped.detail, Image: cfg.File.Image,
+		Status: status, Reason: stopped.reason, Detail: tidy(stopped.detail), Image: cfg.File.Image,
 		Digest: run.digest, Tests: run.outcomes, Took: time.Since(start),
 	}
 }

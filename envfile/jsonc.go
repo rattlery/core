@@ -68,7 +68,8 @@ func (p *plainer) token(char byte) {
 func comment(data []byte) (int, bool) {
 	switch {
 	case bytes.HasPrefix(data, []byte("//")):
-		end := bytes.IndexByte(data, '\n')
+		// The devcontainer readers end such a comment at a CR too.
+		end := bytes.IndexAny(data, "\r\n")
 		if end < 0 {
 			end = len(data)
 		}
