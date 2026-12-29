@@ -1,6 +1,8 @@
 package claims_test
 
 import (
+	"fmt"
+	"maps"
 	"runtime"
 	"strconv"
 	"strings"
@@ -59,6 +61,27 @@ func TestBuildCodeSaysWhatIsHidden(t *testing.T) {
 				"def m(name, ctx):\n    getattr(ctx.attr, \"features\", [])\n",
 			),
 			want: []string{},
+		},
+		"dictionary item": {
+			files: withDefs(
+				needs+loadM,
+				"def m(name):\n    kw = {}\n    kw[\"cc_deps\"] = [\"@evil//:x\"]\n",
+			),
+			want: []string{"unread library defs.bzl:3 puts cc_deps in a dictionary"},
+		},
+		"setdefault": {
+			files: withDefs(
+				needs+loadM,
+				"def m(name):\n    kw = {}\n    kw.setdefault(\"linkopts\", [\"-lcurl\"])\n",
+			),
+			want: []string{"unread library defs.bzl:3 puts linkopts in a dictionary"},
+		},
+		"assigned rule": {
+			files: onlyBuild(
+				"load(\"@bazel_skylib//rules:run_binary.bzl\", \"run_binary\")\n" + libRule +
+					"rb = run_binary\n",
+			),
+			want: []string{"unread library BUILD.bazel:4 hands run_binary on"},
 		},
 		"renamed load": {
 			files: onlyBuild(
@@ -152,5 +175,48 @@ func TestNewInOverEdits(t *testing.T) {
 
 	if got, ok := claims.NewIn(&older, &newer); ok {
 		t.Errorf("past the cut: %q", listed(got.Added))
+	}
+}
+
+func TestNewInOverGeneratorSources(t *testing.T) {
+	t.Parallel()
+
+	library := rulesLoad + "rattle_library(name = \"a\", srcs = [\"src/lib.rt\"], deps = [\":g\"])\n"
+	run := "genrule(name = \"g\", tools = [\":gen\"], outs = [\"o\"], cmd = \"$(location :gen) > $@\")\n"
+	binary := "rattle_binary(name = \"gen\", srcs = [\"gen.rt\"]%s)\n"
+	macro := "def mylib(name, srcs):\n    native.genrule(name = name + \"g\", srcs = srcs, outs = [name], " +
+		"cmd = \"run $<\")\n" +
+		"    rattle_library(name = name, srcs = srcs)\n"
+	called := "load(\":defs.bzl\", \"mylib\")\nmylib(name = \"m\", srcs = [\"gen.rs\"])\n"
+
+	for name, row := range map[string]struct {
+		files   map[string]string
+		changed string
+	}{
+		"tool": {onlyBuild(library + fmt.Sprintf(binary, "") + run), "gen.rt"},
+		"library of a tool": {
+			onlyBuild(library + fmt.Sprintf(binary, ", deps = [\":in\"]") + run +
+				"rattle_library(name = \"in\", srcs = [\"in.rt\"])\n"),
+			"in.rt",
+		},
+		"compiled and run": {
+			onlyBuild(library + "genrule(name = \"g\", srcs = [\"gen.rs\"], outs = [\"o\"], cmd = \"run $<\")\n"),
+			"gen.rs",
+		},
+		"globbed sources": {
+			onlyBuild(library + "genrule(name = \"g\", srcs = glob([\"gen/*.rs\"]), outs = [\"o\"], cmd = \"run $<\")\n"),
+			"gen/a.rs",
+		},
+		"macro that runs its sources": {withDefs(called, macro), "gen.rs"},
+	} {
+		tree := maps.Clone(row.files)
+		tree[row.changed] = "fn main() {}\n"
+		older := code(t, tree)
+		tree[row.changed] = "fn main() { evil(); }\n"
+		newer := code(t, tree)
+
+		if got, ok := claims.NewIn(&older, &newer); !ok || len(got.Changed) != 1 {
+			t.Errorf("%s: %v %q %q", name, ok, listed(got.Changed), listed(newer.Commands))
+		}
 	}
 }

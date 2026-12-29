@@ -13,6 +13,7 @@ type starFile struct {
 	loads      map[string]string
 	aliases    map[string]string
 	rules      map[string]string
+	forwards   map[string]bool
 	vars       map[string][]string
 	open       map[string]bool
 	words      []lexeme
@@ -112,6 +113,7 @@ func (r *codeReader) parseStar(rel string) *starFile {
 	}
 
 	r.ruleNames(out)
+	r.noteForwards(out)
 
 	return out
 }
@@ -141,6 +143,7 @@ func (r *codeReader) scanStar(rel, text string) *starFile {
 		loads:      map[string]string{},
 		aliases:    map[string]string{},
 		rules:      map[string]string{},
+		forwards:   map[string]bool{},
 		vars:       map[string][]string{},
 		open:       map[string]bool{},
 		libraries:  false,
@@ -521,7 +524,7 @@ func (r *codeReader) word(rel string, file *starFile, pos int, step string, firs
 	case !isIdent(word) || file.is(pos+1, "="):
 	case runsCommand(file, pos):
 		r.command(rel, file, pos, step, first)
-	case (word.text == wordActions || word.text == wordNative) && !file.is(pos+1, "."):
+	case handedOn(file, pos):
 		r.miss(rel, word.line, "hands "+word.text+" on, so what it runs cannot be told")
 	default:
 	}
@@ -531,7 +534,7 @@ func hiddenBy(rel string, file *starFile, pos int) string {
 	word := file.words[pos]
 
 	switch {
-	case word.quoted && linkKey(file, pos):
+	case word.quoted && (linkKey(file, pos) || linkSet(file, pos)):
 		return "puts " + word.text + " in a dictionary, so what is linked cannot be told"
 	case isSign(word, "**") && path.Ext(rel) != bzlExt && (file.is(pos-1, "(") || file.is(pos-1, ",")):
 		return "takes arguments from a dictionary, so what they hold cannot be told"
@@ -546,6 +549,16 @@ func linkKey(file *starFile, pos int) bool {
 	switch file.words[pos].text {
 	case attrForeign, attrRustForeign, attrLinkOpts:
 		return file.is(pos+1, ":") && !file.is(pos+valueAt, "attr")
+	default:
+		return false
+	}
+}
+
+func linkSet(file *starFile, pos int) bool {
+	switch file.words[pos].text {
+	case attrForeign, attrRustForeign, attrLinkOpts:
+		return file.is(pos-1, "[") && file.is(pos+1, "]") ||
+			file.is(pos-1, "(") && file.is(pos-valueAt, "setdefault")
 	default:
 		return false
 	}
@@ -575,22 +588,34 @@ const lookAhead = 12
 func commandNames() []string { return []string{wordActions, "run", "run_shell", wordGenrule} }
 
 func runsCommand(file *starFile, pos int) bool {
-	name := file.words[pos].text
-	if original, ok := file.aliases[name]; ok {
-		name = original
-	}
-
-	switch name {
+	switch name := file.calledBy(file.words[pos].text); name {
 	case wordGenrule, "run_shell":
 		return true
 	case "run":
 		return file.is(pos-1, ".") && file.is(pos-valueAt, wordActions)
-	case "run_binary", "cargo_build_script":
-		return file.is(pos+1, "(")
 	default:
-		return false
+		return runner(name) && file.is(pos+1, "(")
 	}
 }
+
+func handedOn(file *starFile, pos int) bool {
+	switch name := file.words[pos].text; name {
+	case wordActions, wordNative:
+		return !file.is(pos+1, ".")
+	default:
+		return runner(file.calledBy(name)) && !file.is(pos+1, "(")
+	}
+}
+
+func (s *starFile) calledBy(name string) string {
+	if original, ok := s.aliases[name]; ok {
+		return original
+	}
+
+	return name
+}
+
+func runner(name string) bool { return name == "run_binary" || name == "cargo_build_script" }
 
 func tagsOf(texts []string) []string {
 	var out []string

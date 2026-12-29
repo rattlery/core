@@ -11,12 +11,17 @@ import (
 )
 
 type buildTarget struct {
-	pkg, name, rule, bzl string
-	refs                 []string
-	from, to             int
-	digest               [sha256.Size]byte
-	test                 bool
-	open                 bool
+	own    map[string]bool
+	pkg    string
+	name   string
+	rule   string
+	bzl    string
+	refs   []string
+	from   int
+	to     int
+	digest [sha256.Size]byte
+	test   bool
+	open   bool
 }
 
 type buildGraph struct {
@@ -50,6 +55,7 @@ func (r *codeReader) target(rel string, file *starFile, pos int, digest [sha256.
 	out := buildTarget{
 		pkg: folderPath(rel), name: "", rule: rule, refs: nil, from: pos, to: file.match[pos+1],
 		digest: digest, bzl: file.loads[rule], test: strings.HasSuffix(rule, "_test"), open: false,
+		own: r.ownSources(file, rule, args),
 	}
 
 	r.readTarget(rel, file, &out, args)
@@ -275,29 +281,14 @@ func (r *codeReader) use(file string, library bool) {
 
 func (r *codeReader) matching(walk *walkGraph, pkg, pattern string) {
 	key := pkg + "\x00" + pattern
-	if walk.patterns[key] || !r.spend(len(r.names)*(1+len(pattern)/shortPattern)) {
+	if walk.patterns[key] || !r.spend(1) {
 		return
 	}
 
 	walk.patterns[key] = true
-	wanted := globs([]string{pattern})
-	prefix := ""
 
-	if pkg != "" {
-		prefix = pkg + "/"
-	}
-
-	from, _ := slices.BinarySearch(r.names, prefix)
-
-	for _, file := range r.names[from:] {
-		rel, under := strings.CutPrefix(file, prefix)
-		if !under {
-			break
-		}
-
-		if wanted.MatchString(rel) {
-			r.use(file, walk.library)
-		}
+	for _, file := range r.globbed(pkg, pattern) {
+		r.use(file, walk.library)
 	}
 }
 
@@ -388,21 +379,26 @@ func (s *starFile) loaded() []string {
 }
 
 type stepFiles struct {
-	seen   map[string]bool
-	queued map[int]bool
-	todo   []int
-	parts  [][sha256.Size]byte
+	seen  map[string]bool
+	all   map[int]bool
+	todo  []stepItem
+	parts [][sha256.Size]byte
 }
 
-func (s *stepFiles) add(idx int) {
-	if !s.queued[idx] {
-		s.queued[idx] = true
-		s.todo = append(s.todo, idx)
+type stepItem struct {
+	idx int
+	all bool
+}
+
+func (s *stepFiles) add(item stepItem) {
+	if had, queued := s.all[item.idx]; !queued || item.all && !had {
+		s.all[item.idx] = item.all
+		s.todo = append(s.todo, item)
 	}
 }
 
 func (r *codeReader) hash(one *found) string {
-	step := &stepFiles{seen: map[string]bool{}, queued: map[int]bool{}, todo: nil, parts: nil}
+	step := &stepFiles{seen: map[string]bool{}, all: map[int]bool{}, todo: nil, parts: nil}
 
 	if one.bzl != "" {
 		for _, user := range r.usersOf(one.bzl) {
@@ -413,21 +409,23 @@ func (r *codeReader) hash(one *found) string {
 					break
 				}
 
-				step.add(idx)
+				step.add(stepItem{idx: idx, all: false})
 			}
 		}
 	} else if one.target >= 0 {
-		step.add(one.target)
+		step.add(stepItem{idx: one.target, all: false})
 	}
 
 	for next := 0; next < len(step.todo) && r.spend(1); next++ {
-		r.stepTarget(step, &r.graph.targets[step.todo[next]])
+		r.stepTarget(step, step.todo[next])
 	}
 
 	return hashOf(step.parts...)
 }
 
-func (r *codeReader) stepTarget(step *stepFiles, target *buildTarget) {
+func (r *codeReader) stepTarget(step *stepFiles, item stepItem) {
+	target := &r.graph.targets[item.idx]
+	all := item.all || target.own == nil
 	step.parts = append(step.parts, target.digest)
 
 	if target.bzl != "" {
@@ -444,15 +442,31 @@ func (r *codeReader) stepTarget(step *stepFiles, target *buildTarget) {
 				return
 			}
 
-			r.covered(step, target.pkg, word)
+			r.covered(step, target.pkg, word, stepRef{all: all, own: !item.all && target.own[ref]})
 		}
 	}
 }
 
-func (r *codeReader) covered(step *stepFiles, pkg, word string) {
+type stepRef struct{ all, own bool }
+
+func (r *codeReader) covered(step *stepFiles, pkg, word string, ref stepRef) {
 	word = ownLabel(word)
-	if idx, ok := r.graph.byLabel[r.split(pkg, word).label()]; ok {
-		step.add(idx)
+	named := r.split(pkg, word)
+
+	if idx, ok := r.graph.byLabel[named.label()]; ok {
+		step.add(stepItem{idx: idx, all: ref.all})
+
+		return
+	}
+
+	if strings.Contains(named.name, "*") {
+		for _, file := range r.globbed(named.folder, named.name) {
+			if !r.spend(1) {
+				return
+			}
+
+			r.stepFile(step, file, ref)
+		}
 
 		return
 	}
@@ -462,7 +476,11 @@ func (r *codeReader) covered(step *stepFiles, pkg, word string) {
 		file = labelPath(r.base(pkg), rest)
 	}
 
-	if ext := path.Ext(file); ext == extRt || ext == extRust {
+	r.stepFile(step, file, ref)
+}
+
+func (r *codeReader) stepFile(step *stepFiles, file string, ref stepRef) {
+	if ref.own && rustSource(file) {
 		return
 	}
 

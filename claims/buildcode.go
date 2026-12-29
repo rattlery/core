@@ -62,6 +62,7 @@ type Code struct {
 type codeReader struct {
 	deadline   time.Time
 	needs      map[string]bool
+	matched    map[string][]string
 	files      map[string]int64
 	stars      map[string]*starFile
 	digests    map[string][32]byte
@@ -103,6 +104,7 @@ func BuildCode(root string) Code {
 		gaveUp:     nil,
 		users:      nil,
 		needs:      map[string]bool{},
+		matched:    map[string][]string{},
 		root:       root,
 		names:      nil,
 		starBytes:  0,
