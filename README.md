@@ -8,8 +8,10 @@
 
 <p align="center">
   <a href="https://github.com/rattlery/core/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/rattlery/core/ci.yml?branch=main&style=flat&label=CI"></a>
+  <a href="https://github.com/rattlery/core/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/rattlery/core/codeql.yml?branch=main&style=flat&label=CodeQL"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/rattlery/core"><img alt="OpenSSF Scorecard" src="https://img.shields.io/ossf-scorecard/github.com/rattlery/core?style=flat&label=OpenSSF%20Scorecard"></a>
+  <a href="go.mod"><img alt="Go version" src="https://img.shields.io/github/go-mod/go-version/rattlery/core?style=flat&logo=go&logoColor=white"></a>
   <a href="LICENSE"><img alt="Licence" src="https://img.shields.io/badge/licence-Apache--2.0-blue?style=flat"></a>
-  <a href="https://rattlery.dev"><img alt="rattlery.dev" src="https://img.shields.io/badge/rattlery.dev-open-15231D?style=flat"></a>
 </p>
 
 [rtly](https://github.com/rattlery/rtly) is the package manager for [Rattle](https://github.com/anthropics/rattle), like pip, uv or cargo, and [Rattlery](https://rattlery.dev) is its registry. core holds every format and rule that rtly and the registry must agree on. Each one has a written contract in `spec/`, golden vectors in `testdata/` and a Go package that passes them. The contract wins over the code.
