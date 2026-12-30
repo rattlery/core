@@ -129,7 +129,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 1. `claims.Library` takes the library from the first claim named "memory safe, no undefined behaviour", alone or as `<library>::memory safe, no undefined behaviour`: its `covers`.
 2. `claims.Locate(pkg, library)` finds the one folder whose BUILD file has that `rattle_library`, and plans its build. `pkg` is the workspace root, so labels start there.
 3. At that root, write `BazelModule(rattle)` as `MODULE.bazel` and `BazelRC(cache)` as `.bazelrc`, where `rattle` is the folder of the pinned Rattle, `MODULE.bazel` also names `rules_cc` 0.2.18, `rules_python` 1.7.0 and `rules_shell` 0.8.0, and `cache` is a repository cache folder.
-4. In that root, run `BazelCommand(out, BazelVerb(&plan), BazelTargets(&plan)...)`, with a `HOME` outside the root and `out` as a private output folder. `BazelVerb` gives `build` for a plan without tests, where `bazel test` would fail, and `test` otherwise.
+4. In that root, run `BazelCommand(out, BazelVerb(&plan), BazelTargets(&plan)...)`, with a `HOME` outside the root and `out` as a private output folder. `BazelVerb` gives `build` for a plan without tests, where `bazel test` would fail, and `test` otherwise. A checker may give `build` for a plan with tests too, which builds them and runs none.
 5. When it exits with status 0, `BazelStatuses(&plan)` is the result. It gives the properties the plan has as `proved` the status `accepted`. The others keep theirs. They are never proved and can only put a claim in doubt. When `BazelRefused(status, stderr)` is true, Rattle refused a proof: the result is an empty status list, so no claim is proved. Any other end makes no verdict.
 
 `BazelRefused` needs all of: exit status 1, a Bazel line `ERROR: ...: Checking the contracts|theorem of //... failed: (Exit 1)`, and a Rattle line `error: \`name\` has goals that proofs/ doesn't answer` or `... that its tactic doesn't prove`. Every other failure, a hand proof that antt rejects included, could also be a limit or a fault of the machine, so it makes no verdict.
@@ -150,7 +150,7 @@ A package is proved by Bazel when `UsesBazel(pkg)` is true: the unpacked folder 
 - A BUILD file sits under one of their `src/`, `specs/`, `lemmas/` or `proofs/` folders, which would take files out of the proof.
 - The archive has a symlink, a `PROJECT.scl`, or a root `.bazelversion`, `.bazeliskrc`, `.bazelignore`, `tools/bazel` or `tools/build_rules/prelude_bazel`.
 
-The tests that run are the `rattle_test` targets of the library's folder whose `crate` is the library. A test whose `crate` names the library in so many words, such as `":csv"`, and that sets what could change the proofs, leaves the library unclaimed. When only an alias, brackets, an escape or `@//` lead to the library, such a test is left out of the tests with a warning.
+The tests of a library are the `rattle_test` targets of its folder whose `crate` is the library. A checker builds them and may skip running them. A test result is never part of a verdict. A test whose `crate` names the library in so many words, such as `":csv"`, and that sets what could change the proofs, leaves the library unclaimed. When only an alias, brackets, an escape or `@//` lead to the library, such a test is left out of the tests with a warning.
 
 ### BUILD files
 
