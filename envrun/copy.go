@@ -23,7 +23,7 @@ const (
 	buildNote = "DO_NOT_BUILD_HERE"
 )
 
-var errOutside = errors.New("a link leaves the package and Bazel's output")
+var errOutside = errors.New("a link leaves the package, Bazel's output and the pinned Rattle")
 
 // copier writes a folder of the host as a tar stream, following only links that stay in roots.
 type copier struct {
@@ -110,7 +110,7 @@ func (c *copier) add(ctx context.Context, host, name string, above []string) err
 		return c.folder(ctx, resolved, name, append(above, resolved))
 	}
 
-	return c.file(resolved, name, info)
+	return c.file(resolved, name)
 }
 
 // unresolved skips what leads nowhere: there is nothing to copy.
@@ -151,7 +151,7 @@ func (c *copier) folder(ctx context.Context, host, name string, above []string) 
 		return err
 	}
 
-	entries, err := os.ReadDir(host)
+	entries, err := c.list(host)
 	if err != nil {
 		return fmt.Errorf("copy %s: %w", name, err)
 	}
@@ -164,6 +164,35 @@ func (c *copier) folder(ctx context.Context, host, name string, above []string) 
 	}
 
 	return nil
+}
+
+// open refuses a path that was swapped for a link out of its root after the check.
+func (c *copier) open(resolved string) (*os.File, error) {
+	for _, root := range c.roots {
+		rel, err := filepath.Rel(root, resolved)
+		if err == nil && filepath.IsLocal(rel) {
+			return os.OpenInRoot(root, rel) //nolint:wrapcheck // the callers name the copy
+		}
+	}
+
+	return nil, errOutside
+}
+
+func (c *copier) list(host string) ([]fs.DirEntry, error) {
+	dir, err := c.open(host)
+	if err != nil {
+		return nil, err
+	}
+
+	defer dir.Close() //nolint:errcheck // only read
+
+	entries, err := dir.ReadDir(-1)
+
+	slices.SortFunc(entries, func(a, b fs.DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+
+	return entries, err //nolint:wrapcheck // the caller names the copy
 }
 
 func (c *copier) head(kind byte, name string, mode, size int64) error {
@@ -179,18 +208,27 @@ func (c *copier) head(kind byte, name string, mode, size int64) error {
 	return nil
 }
 
-func (c *copier) file(host, name string, info fs.FileInfo) error {
-	mode := int64(openFile)
-	if info.Mode()&execBits != 0 {
-		mode |= execBits
-	}
-
-	from, err := os.Open(host) //nolint:gosec // checked against the roots
+func (c *copier) file(host, name string) error {
+	from, err := c.open(host)
 	if err != nil {
 		return fmt.Errorf("copy %s: %w", name, err)
 	}
 
 	defer from.Close() //nolint:errcheck // only read
+
+	info, err := from.Stat()
+	if err != nil {
+		return fmt.Errorf("copy %s: %w", name, err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s is no plain file", errOutside, name)
+	}
+
+	mode := int64(openFile)
+	if info.Mode()&execBits != 0 {
+		mode |= execBits
+	}
 
 	err = c.head(tar.TypeReg, name, mode, info.Size())
 	if err != nil {
@@ -280,6 +318,17 @@ func (r *runner) copyTests(ctx context.Context) failure {
 		return failed(ReasonOurFault, err.Error())
 	}
 
+	extra := []string{dir}
+
+	if r.cfg.Toolchain != "" {
+		rattle, err := resolve(r.cfg.Toolchain)
+		if err != nil {
+			return failed(ReasonOurFault, err.Error())
+		}
+
+		extra = append(extra, rattle)
+	}
+
 	sources := make([]source, 0, len(r.cfg.Tests))
 
 	for place, test := range r.cfg.Tests {
@@ -297,7 +346,7 @@ func (r *runner) copyTests(ctx context.Context) failure {
 
 		sources = append(sources, source{
 			host: runfiles, name: testsDir[1:] + "/" + strconv.Itoa(place),
-			roots: append(outputRoots(runfiles), dir),
+			roots: append(outputRoots(runfiles), extra...),
 		})
 	}
 
