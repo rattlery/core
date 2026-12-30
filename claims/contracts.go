@@ -76,31 +76,20 @@ type origin struct {
 }
 
 func SourceProperties(dir, crate string, assumed, unproved []string) []Property {
-	found := sourced(dir, &target{
-		library:  crate,
-		tests:    nil,
-		unproved: unproved,
-		open:     unproved,
-		axioms:   assumed,
-		proved:   true,
-		foreign:  false,
-		root:     "",
-		features: nil,
-		unlisted: nil,
-	})
-
-	props, _ := qualify(found.props, found.modules, found.again)
-
-	return props
+	return SourcePropertiesFS(os.DirFS(dir), ".", crate, assumed, unproved)
 }
 
 func sourced(dir string, pkg *target) *collection {
+	return sourcedFS(os.DirFS(dir), ".", pkg)
+}
+
+func sourcedFS(fsys fs.FS, dir string, pkg *target) *collection {
 	into := &collection{
 		seen: newDistinct(), said: "", props: nil, modules: nil, from: nil, again: nil,
 		warnings: nil,
 	}
-	fromCode(dir, pkg, into)
-	fromLemmas(dir, pkg.library, into)
+	fromCode(fsys, dir, pkg, into)
+	fromLemmas(fsys, dir, pkg.library, into)
 
 	if len(pkg.axioms) > 0 {
 		into.assuming("assumes " + strings.Join(pkg.axioms, ", "))
@@ -176,9 +165,9 @@ func (c *collection) add(prop *Property, module string, from *function) {
 	c.from = append(c.from, from)
 }
 
-func fromCode(dir string, pkg *target, into *collection) {
-	sources, unread := reachable(dir, pkg.root, pkg.features)
-	held := listFiles(filepath.Join(dir, "src"), ".rt", ".rs")
+func fromCode(fsys fs.FS, dir string, pkg *target, into *collection) {
+	sources, unread := reachable(fsys, dir, pkg.root, pkg.features)
+	held := filesIn(fsys, path.Join(dir, "src"), ".rt", ".rs")
 	open := leftOut(sources, pkg.open, len(pkg.open), held)
 	// Rattle adds unproved_tests only to NAME.tests, so it reaches no more than the #[test] functions.
 	inTests := leftOut(sources, pkg.unproved, len(pkg.open), held)
@@ -255,11 +244,9 @@ func crateMarks(marks []string, from origin, left *spared, into *collection) {
 
 func claimedMark(mark string) bool { return mark == markTotal || mark == markPanics }
 
-func fromLemmas(dir, crate string, into *collection) {
-	for _, rel := range listFiles(filepath.Join(dir, "lemmas"), ".antt") {
-		raw, err := os.ReadFile( //nolint:gosec // the package folder
-			filepath.Join(dir, "lemmas", filepath.FromSlash(rel)),
-		)
+func fromLemmas(fsys fs.FS, dir, crate string, into *collection) {
+	for _, rel := range filesIn(fsys, path.Join(dir, "lemmas"), ".antt") {
+		raw, err := fs.ReadFile(fsys, path.Join(dir, "lemmas", rel))
 		if err != nil || into.full() {
 			continue
 		}
@@ -856,17 +843,28 @@ func modulePath(crate, rel string) string {
 }
 
 func listFiles(root string, exts ...string) []string {
+	return filesIn(os.DirFS(filepath.Dir(root)), filepath.Base(root), exts...)
+}
+
+// filesIn does not follow a link at root, as filepath.WalkDir does not.
+func filesIn(fsys fs.FS, root string, exts ...string) []string {
 	files := []string{}
 
-	walkErr := filepath.WalkDir(root, func(file string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || !slices.Contains(exts, filepath.Ext(file)) {
+	info, err := fs.Lstat(fsys, root)
+	if err != nil || !info.IsDir() {
+		return files
+	}
+
+	walkErr := fs.WalkDir(fsys, root, func(file string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !slices.Contains(exts, path.Ext(file)) {
 			return nil //nolint:nilerr // a missing folder has no files
 		}
 
-		rel, relErr := filepath.Rel(root, file)
-		if relErr == nil {
-			files = append(files, filepath.ToSlash(rel))
+		if root != "." {
+			file = strings.TrimPrefix(file, root+"/")
 		}
+
+		files = append(files, file)
 
 		return nil
 	})

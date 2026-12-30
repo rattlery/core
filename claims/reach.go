@@ -2,9 +2,9 @@ package claims
 
 import (
 	"bytes"
+	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -346,8 +346,8 @@ func kindOf(text []byte) itemKind {
 
 // reachable gives the files under src that mod declarations lead to from the library's root, and
 // whether they name a module that is not among them.
-func reachable(dir, root string, features []string) (map[string]*source, bool) {
-	src := filepath.Join(dir, "src")
+func reachable(fsys fs.FS, dir, root string, features []string) (map[string]*source, bool) {
+	src := path.Join(dir, "src")
 	found := map[string]*source{}
 	todo := []string{rootModule}
 	named := map[string]bool{}
@@ -363,15 +363,13 @@ func reachable(dir, root string, features []string) (map[string]*source, bool) {
 
 		named[stem] = true
 
-		rel := onlyFile(src, stem)
+		rel := onlyFile(fsys, src, stem)
 
 		if stem == rootModule && root != "" {
 			rel = root
 		}
 
-		raw, err := os.ReadFile( //nolint:gosec // the package folder
-			filepath.Join(src, filepath.FromSlash(rel)),
-		)
+		raw, err := fs.ReadFile(fsys, path.Join(src, rel))
 		if rel == "" || err != nil {
 			unread = true
 
@@ -390,7 +388,7 @@ func reachable(dir, root string, features []string) (map[string]*source, bool) {
 // plainModules refuses a lib file below the root that declares a module in a file of its own, since
 // nothing says whether that file sits beside it or in a lib folder.
 func plainModules(dir, root string) error {
-	sources, _ := reachable(dir, root, nil)
+	sources, _ := reachable(os.DirFS(dir), ".", root, nil)
 
 	for rel, one := range sources {
 		if strings.TrimSuffix(path.Base(rel), path.Ext(rel)) != rootModule || path.Dir(rel) == "." {
@@ -410,11 +408,11 @@ func plainModules(dir, root string) error {
 
 // onlyFile gives the file of a module, or nothing where there are two, of which srcs picks the one
 // that is built.
-func onlyFile(src, stem string) string {
+func onlyFile(fsys fs.FS, src, stem string) string {
 	found := ""
 
 	for _, end := range []string{extRt, extRust, "/mod.rt", "/mod.rs"} {
-		_, err := os.Stat(filepath.Join(src, filepath.FromSlash(stem+end)))
+		_, err := fs.Stat(fsys, path.Join(src, stem+end))
 		if err != nil {
 			continue
 		}
