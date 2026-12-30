@@ -92,10 +92,56 @@ func (r *codeReader) readTarget(
 		case attrSeen, attrTags, attrEnv:
 		default:
 			out.refs = append(out.refs, texts...)
-			out.open = out.open || open
+			out.open = out.open || unknownFiles(key, open)
 
 			r.builtBy(rel, file, key, got)
 		}
+	}
+}
+
+func unknownFiles(key string, open bool) bool {
+	return open && slices.Contains(fileAttributes(), key)
+}
+
+// The attributes of Rattle's, Rust's and C's rules that name files or targets, but for those of tests only.
+func fileAttributes() []string {
+	return []string{
+		attrSources,
+		attrDeps,
+		attrForeign,
+		attrRustForeign,
+		attrRoot,
+		attrSpecs,
+		attrProofs,
+		attrLinkOpts,
+		"actual",
+		"additional_compiler_inputs",
+		"additional_linker_inputs",
+		"aliases",
+		"compile_data",
+		"crate",
+		"crate_root",
+		"data",
+		"dynamic_deps",
+		"harness",
+		"hdrs",
+		"image",
+		"implementation_deps",
+		"interface_library",
+		"io_harness",
+		"link_deps",
+		"linker_script",
+		"logic",
+		"proc_macro_deps",
+		"profile",
+		"rustc_env_files",
+		"shared_library",
+		"shims",
+		"static_library",
+		"textual_hdrs",
+		"tools",
+		"win_def_file",
+		"with_tests",
 	}
 }
 
@@ -124,22 +170,17 @@ func (r *codeReader) register(file *starFile, out *buildTarget, args map[string]
 func outputKeys() []string { return []string{"outs", "out"} }
 
 func (r *codeReader) builtBy(rel string, file *starFile, key string, value span) {
-	lists := []string{
-		attrSources,
-		attrDeps,
-		attrForeign,
-		attrRustForeign,
-		"hdrs",
-		attrLinkOpts,
-		"tools",
-	}
-	if !slices.Contains(lists, key) {
+	if !slices.Contains(fileAttributes(), key) {
 		return
 	}
 
 	for pos := value.from; pos < value.end; pos++ {
 		if isIdent(file.words[pos]) && file.is(pos+1, "(") && !valueCall(file.words[pos].text) {
-			r.miss(rel, file.words[pos].line, "a list built by a function")
+			r.miss(
+				rel,
+				file.words[pos].line,
+				"the list is made by code, so we cannot tell what is in it",
+			)
 
 			return
 		}
@@ -256,7 +297,7 @@ func (r *codeReader) reference(walk *walkGraph, pkg, word string) {
 		return
 	}
 
-	if walk.library && mustExist(word, named.name) {
+	if walk.library && mustExist(word, named.name) && r.hasBuild(named.folder) {
 		r.allLibrary = true
 	}
 }
@@ -266,6 +307,20 @@ func (r *codeReader) follows(walk *walkGraph, idx int) {
 		r.graph.reached[idx] = true
 		walk.todo = append(walk.todo, idx)
 	}
+}
+
+// A label into a folder with no BUILD file names nothing that could be built.
+func (r *codeReader) hasBuild(folder string) bool {
+	return slices.ContainsFunc(
+		buildNames(),
+		func(name string) bool { return r.has(path.Join(folder, name)) },
+	)
+}
+
+func (r *codeReader) has(file string) bool {
+	_, there := r.files[file]
+
+	return there
 }
 
 func mustExist(word, name string) bool {

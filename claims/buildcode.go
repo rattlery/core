@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-const BuildRules = 1
+const BuildRules = 2
 
 const (
 	InLibrary = "library"
@@ -81,6 +81,7 @@ type codeReader struct {
 	probes     int
 	hashed     int64
 	resolved   bool
+	scripted   bool
 	late       bool
 	allLibrary bool
 }
@@ -117,6 +118,7 @@ func newCodeReader(root string) *codeReader {
 		probes:     0,
 		hashed:     0,
 		resolved:   false,
+		scripted:   false,
 		late:       false,
 		allLibrary: false,
 	}
@@ -127,6 +129,7 @@ func (r *codeReader) run() Code {
 	r.starlark()
 	r.resolve()
 	r.resolved = true
+	r.scripted = r.scripted || r.namesBuildScript()
 	r.sources()
 
 	return r.result()
@@ -278,7 +281,7 @@ func compiled(head []byte) string {
 	return ""
 }
 
-const cPlusPlus = "C++"
+const cPlusPlus = "C++ source"
 
 func otherLanguage(rel string) string {
 	ext := path.Ext(rel)
@@ -287,9 +290,9 @@ func otherLanguage(rel string) string {
 	}
 
 	return map[string]string{
-		".c": "C", ".h": "a C header", ".cc": cPlusPlus, ".cpp": cPlusPlus, ".cxx": cPlusPlus, ".c++": cPlusPlus,
-		".hpp": "a C++ header", ".hh": "a C++ header", ".s": "assembly", ".asm": "assembly",
-		".cu": "CUDA", ".cuh": "CUDA", ".m": "Objective-C", ".mm": "Objective-C++",
+		".c": "C source", ".h": "a C header", ".cc": cPlusPlus, ".cpp": cPlusPlus, ".cxx": cPlusPlus, ".c++": cPlusPlus,
+		".hpp": "a C++ header", ".hh": "a C++ header", ".s": "assembly source", ".asm": "assembly source",
+		".cu": "CUDA source", ".cuh": "CUDA source", ".m": "Objective-C source", ".mm": "Objective-C++ source",
 	}[ext]
 }
 
@@ -320,9 +323,21 @@ func (r *codeReader) other(rel string, line int, what string) {
 	r.keep(&r.foreign, &one)
 }
 
+const buildScript = "build.rs"
+
+func (r *codeReader) namesBuildScript() bool {
+	for file := range r.graph.used {
+		if path.Base(file) == buildScript {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (r *codeReader) rust(rel string) {
 	// Cargo's build script, which Bazel runs only when a target names it.
-	if path.Base(rel) == "build.rs" && !r.graph.named(rel) {
+	if path.Base(rel) == buildScript && !r.graph.named(rel) {
 		return
 	}
 
@@ -358,6 +373,10 @@ func (r *codeReader) rustText(rel, text string) {
 		blankModules(code, onlyTest)
 	}
 
+	if path.Ext(rel) == extRt {
+		blankOwnABI(code, text)
+	}
+
 	bare := string(code)
 	lines := newLineFinder(bare)
 
@@ -376,6 +395,24 @@ func eachMatch(pattern *regexp.Regexp, text string, visit func(start, end int) b
 	}
 }
 
+// An extern "Rattle" block is Rattle calling Rattle, unless the file says anywhere what to link.
+func blankOwnABI(code []byte, text string) {
+	if linkWord.Match(code) {
+		return
+	}
+
+	for _, loc := range externWord.FindAllIndex(code, -1) {
+		if ownABI.MatchString(text[loc[0]:]) {
+			copy(code[loc[0]:loc[1]], strings.Repeat(" ", loc[1]-loc[0]))
+		}
+	}
+}
+
+var (
+	ownABI   = regexp.MustCompile(`^extern\s*"Rattle"`)
+	linkWord = regexp.MustCompile(`\blink(?:_name|_ordinal)?\b`)
+)
+
 func (r *codeReader) externs(rel, code string, lines *lineFinder) {
 	if !strings.Contains(code, wordExtern) {
 		return
@@ -387,22 +424,30 @@ func (r *codeReader) externs(rel, code string, lines *lineFinder) {
 		if !noImport.MatchString(code[start:]) {
 			found = true
 
-			r.other(rel, lines.of(start), externWhat)
+			r.other(rel, lines.of(start), externWhat(rel))
 		}
 
 		return !r.outOfTime(rel)
 	})
 
 	if !found && declaresForeign(code) {
-		r.other(rel, lines.of(externWord.FindStringIndex(code)[0]), externWhat)
+		r.other(rel, lines.of(externWord.FindStringIndex(code)[0]), externWhat(rel))
 	}
 }
 
-const externWhat = "an extern block, which calls code from outside this source"
+func externWhat(rel string) string {
+	if path.Ext(rel) == extRust {
+		return "calls code written elsewhere (Rust extern block)"
+	}
+
+	return "calls code written elsewhere (extern block)"
+}
 
 func (r *codeReader) brought(rel, text, code string, lines *lineFinder) {
 	eachMatch(includeUse, code, func(start, _ int) bool {
-		r.follow(rel, lines.of(start), includeFile.FindStringSubmatch(text[start:]))
+		if r.scripted || !includeBuilt.MatchString(text[start:]) {
+			r.follow(rel, lines.of(start), includeFile.FindStringSubmatch(text[start:]))
+		}
 
 		return !r.outOfTime(rel)
 	})
@@ -431,6 +476,11 @@ func (r *codeReader) brought(rel, text, code string, lines *lineFinder) {
 
 const maxAttribute = 1 << 12
 
+// An include of what a build script made, which only exists where one runs.
+var includeBuilt = regexp.MustCompile(
+	`^include\s*!\s*[({\[]\s*concat\s*!\s*[({\[]\s*env\s*!\s*[({\[]\s*"OUT_DIR"`,
+)
+
 func (r *codeReader) follow(rel string, line int, match []string) {
 	name := strings.Join(match[min(1, len(match)):], "")
 	if name == "" {
@@ -442,8 +492,12 @@ func (r *codeReader) follow(rel string, line int, match []string) {
 	target := path.Join(path.Dir(rel), name)
 	_, there := r.files[target]
 
-	if ext := path.Ext(target); !there || ext != extRt && ext != extRust {
+	switch ext := path.Ext(target); {
+	case !there:
+		r.miss(rel, line, "brings in "+shown(name)+", which is not in this package")
+	case ext != extRt && ext != extRust:
 		r.miss(rel, line, "brings in "+shown(name)+", which is not read as source")
+	default:
 	}
 }
 
@@ -485,9 +539,9 @@ func printable(text string, limit int) string {
 	return string(out)
 }
 
-func shown(text string) string {
-	return "\"" + printable(strings.ReplaceAll(text, "\"", "'"), maxShown) + "\""
-}
+func cleaned(text string) string { return printable(strings.ReplaceAll(text, "\"", "'"), maxShown) }
+
+func shown(text string) string { return "\"" + cleaned(text) + "\"" }
 
 func (r *codeReader) result() Code {
 	out := Code{
