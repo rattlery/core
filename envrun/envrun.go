@@ -50,6 +50,9 @@ type Config struct {
 	Proxy map[string]string
 	// PackageDir holds the files of the package's archive and nothing else.
 	PackageDir string
+	// Toolchain is the pinned Rattle the tests were built with, which runfiles link into.
+	// Empty allows none.
+	Toolchain string
 	// Engine is the argv prefix of docker or podman.
 	Engine []string
 	Tests  []Test

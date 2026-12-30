@@ -246,6 +246,7 @@ func newBench(t *testing.T, plan ...answer) *bench {
 		},
 		File:       file,
 		PackageDir: filepath.Join(dir, "package"),
+		Toolchain:  "",
 		Tests: []envrun.Test{{
 			Label: "//pkg:one", Runfiles: filepath.Join(dir, "runfiles"), Exe: "pkg/one.sh",
 		}},
