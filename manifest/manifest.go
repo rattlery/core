@@ -6,6 +6,7 @@ import (
 	_ "embed" // the licence list is read at build time
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -97,9 +98,17 @@ var (
 //go:embed testdata/licences.txt
 var licenceList string
 
-//nolint:gochecknoglobals // built once from the embedded list
-var licenceIDs = sync.OnceValue(func() map[string]struct{} {
-	_, body, _ := strings.Cut(licenceList, "\n")
+//go:embed testdata/free-licences.txt
+var freeList string
+
+//nolint:gochecknoglobals // built once from the embedded lists
+var (
+	licenceIDs = sync.OnceValue(func() map[string]struct{} { return listed(licenceList) })
+	freeIDs    = sync.OnceValue(func() map[string]struct{} { return listed(freeList) })
+)
+
+func listed(list string) map[string]struct{} {
+	_, body, _ := strings.Cut(list, "\n")
 	ids := map[string]struct{}{}
 
 	for id := range strings.SplitSeq(strings.TrimSuffix(body, "\n"), "\n") {
@@ -107,7 +116,7 @@ var licenceIDs = sync.OnceValue(func() map[string]struct{} {
 	}
 
 	return ids
-})
+}
 
 func Codes() []Code {
 	return []Code{
@@ -131,6 +140,27 @@ func FormatHash(sum [32]byte) string {
 
 func LicencesDigest() string {
 	return Hash([]byte(licenceList))
+}
+
+// Unapproved reports a licence that cannot be met with OSI approved or FSF libre licences alone.
+func Unapproved(licence string) bool {
+	if !licenceOK(licence) {
+		return false
+	}
+
+	free := freeIDs()
+	isFree := func(id string) bool {
+		_, found := free[id]
+
+		return found
+	}
+	unfree := func(id string) bool { return !isFree(id) }
+
+	if all := strings.Split(licence, " AND "); len(all) > 1 {
+		return slices.ContainsFunc(all, unfree)
+	}
+
+	return !slices.ContainsFunc(strings.Split(licence, " OR "), isFree)
 }
 
 func ParseHash(text string) ([32]byte, error) {

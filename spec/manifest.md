@@ -62,6 +62,7 @@ func Encode(m Manifest) ([]byte, error)
 func CacheKey(m Manifest) (string, Code)
 func ValidVersion(text string) bool
 func LicencesDigest() string
+func Unapproved(licence string) bool
 func CompareVersions(a, b string) int
 func ParseName(text string) (owner, name string, err error)
 func HasHost(owner string) bool
@@ -82,6 +83,7 @@ func (c Code) Error() string
 - `Validate` and `CacheKey` give the first failing rule in the order of step 4, the same one `Parse` gives for the same field values. `CacheKey` gives the empty string and the code of the first such rule, never one for `cache_key` itself, so `Validate` and `CacheKey` may differ: a manifest with an empty `CacheKey` and unsorted `Deps` gives `CACHE_KEY` from `Validate` and `DEPS` from `CacheKey`.
 - `ValidVersion` reports whether a text obeys the rule of `version`. It is the one definition of that rule for every format, so no other package copies it.
 - `LicencesDigest` gives `Hash` of `licences.txt` as the package embeds it. Another checker compares it with the hash of its own list to prove both use the same one.
+- `Unapproved` reports whether a licence text that obeys the rule of `license` cannot be met with OSI approved or FSF libre licences alone: for `OR`, no identifier is in `free-licences.txt`, and for `AND`, one is missing from it. Any other text gives false. It never refuses a package. A page may show the fact beside the licence.
 - `CompareVersions` gives -1, 0 or 1 by the order below. It is defined for two texts that `ValidVersion` accepts. For any other text the result is not defined.
 - `ParseName` is the one definition of the name grammar. It returns the two parts of `owner/name`, or an error.
 - `Skeleton` is the one definition of the look-alike skeleton, which the hub calls. It gives the skeleton of any text. The passes are case-sensitive, so `RN` stays `RN` and `I1` is `Il`.
@@ -117,6 +119,8 @@ A hash is the form of `ParseHash`.
 ### Licences
 
 `licences.txt` has one identifier on each line after its first. Its first line is `SPDX License List`, a space and the version of the SPDX list it was taken from. It holds the identifiers of that list that are not deprecated, sorted bytewise. Every line, the last too, ends with one line feed, and no line is empty. A later list only adds lines, and an identifier that SPDX deprecates later stays in the file. Exceptions, `LicenseRef-` texts, `NONE` and `NOASSERTION` are not in it. The one copy is `manifest/testdata/licences.txt`, which the package embeds. Every other program and test reads that file.
+
+`free-licences.txt` has the same layout. It holds the identifiers of `licences.txt` whose entry in `licenses.json` of the SPDX list data, of the version its first line names, has `isOsiApproved` or `isFsfLibre` true. The SPDX License List is under CC-BY-3.0.
 
 ### Names
 
