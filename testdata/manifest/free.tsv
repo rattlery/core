@@ -1,0 +1,19 @@
+# source: the Unapproved rule of manifest.md over free-licences.txt (SPDX License List 3.29.0)
+# columns: license text, unapproved or quiet, note
+MIT	quiet	OSI and FSF
+0BSD	quiet	OSI only
+CC0-1.0	quiet	FSF only
+CC-BY-4.0	quiet	FSF only
+Unlicense	quiet	OSI and FSF
+GPL-2.0-or-later	quiet	an or-later id
+PolyForm-Small-Business-1.0.0	unapproved	neither
+BUSL-1.1	unapproved	neither
+CC-BY-NC-4.0	unapproved	neither
+PolyForm-Small-Business-1.0.0 OR MIT	quiet	one free choice
+BUSL-1.1 OR SSPL-1.0	unapproved	no free choice
+MIT AND BUSL-1.1	unapproved	one part is not free
+MIT AND Apache-2.0	quiet	all parts free
+LicenseRef-Acme	quiet	not a listed id
+Apache-2.0 WITH LLVM-exception	quiet	refused by the license rule
+Custom terms	quiet	not a listed id
+BUSL-1.1 OR Custom	quiet	not a listed id
