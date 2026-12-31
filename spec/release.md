@@ -14,7 +14,7 @@ A release key signs one short statement for each release of a product, under `ra
 | Product | Repository | Files `checksums.txt` must list |
 | --- | --- | --- |
 | `rtly` | `rattlery/rtly` | The four archives |
-| `editors` | `rattlery/editors` | The five VSIX files and `editors.spdx.json` |
+| `editors` | `rattlery/editors` | The six VSIX files and `editors.spdx.json` |
 
 There is no other product. `Product.Files` names every file of a release before it is signed. A hub log entry is only ever `rtly`, as `ValidEntry` says.
 

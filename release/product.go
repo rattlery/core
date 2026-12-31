@@ -39,8 +39,13 @@ func (p Product) Listed(version string) []string {
 		end := strings.TrimPrefix(version, "v") + ".vsix"
 
 		return []string{
-			"rattlery-" + end, "rattlery-linux-x64-" + end, "rattlery-linux-arm64-" + end,
-			"rattlery-darwin-arm64-" + end, "rattlery-win32-x64-" + end, "editors.spdx.json",
+			"rattlery-" + end,
+			"rattlery-linux-x64-" + end,
+			"rattlery-linux-arm64-" + end,
+			"rattlery-darwin-arm64-" + end,
+			"rattlery-win32-x64-" + end,
+			"rattlery-win32-arm64-" + end,
+			"editors.spdx.json",
 		}
 	default:
 		return nil

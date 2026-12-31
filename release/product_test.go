@@ -42,8 +42,13 @@ func TestEachProductHasItsOwnRepositoryAndFiles(t *testing.T) {
 	}
 
 	want := []string{
-		"rattlery-1.2.3.vsix", "rattlery-linux-x64-1.2.3.vsix", "rattlery-linux-arm64-1.2.3.vsix",
-		"rattlery-darwin-arm64-1.2.3.vsix", "rattlery-win32-x64-1.2.3.vsix", "editors.spdx.json",
+		"rattlery-1.2.3.vsix",
+		"rattlery-linux-x64-1.2.3.vsix",
+		"rattlery-linux-arm64-1.2.3.vsix",
+		"rattlery-darwin-arm64-1.2.3.vsix",
+		"rattlery-win32-x64-1.2.3.vsix",
+		"rattlery-win32-arm64-1.2.3.vsix",
+		"editors.spdx.json",
 	}
 	if got := release.Editors.Listed("v1.2.3"); !slices.Equal(got, want) {
 		t.Error(got)
