@@ -29,8 +29,10 @@ const (
 	ContextQueueAnswer
 	ContextRoot
 	ContextRelease
+	ContextKeyList
 )
 
+//nolint:cyclop // one case for each context
 func (c Context) String() string {
 	switch c {
 	case ContextStatement:
@@ -49,6 +51,8 @@ func (c Context) String() string {
 		return "rattlery.dev/root/v1"
 	case ContextRelease:
 		return "rattlery.dev/release/v1"
+	case ContextKeyList:
+		return "rattlery.dev/key-list/v1"
 	default:
 		return ""
 	}

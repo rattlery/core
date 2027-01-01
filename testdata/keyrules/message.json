@@ -1,0 +1,66 @@
+[
+  {
+    "action": "add",
+    "keyId": "847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e",
+    "message": "rattlery key change\nadd\ngithub.com/acme\n847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "remove",
+    "keyId": "847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e",
+    "message": "rattlery key change\nremove\ngithub.com/acme\n847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "reset",
+    "keyId": "847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e",
+    "message": "rattlery key change\nreset\ngithub.com/acme\n847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "off",
+    "keyId": "",
+    "message": "rattlery key change\noff\ngithub.com/acme\n\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "refuse-on",
+    "keyId": "",
+    "message": "rattlery key change\nrefuse-on\ngithub.com/acme\n\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "refuse-off",
+    "keyId": "",
+    "message": "rattlery key change\nrefuse-off\ngithub.com/acme\n\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "reset-cancel",
+    "keyId": "",
+    "message": "rattlery key change\nreset-cancel\ngithub.com/acme\n\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 0
+  },
+  {
+    "action": "compromised",
+    "keyId": "847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e",
+    "message": "rattlery key change\ncompromised\ngithub.com/acme\n847f4c8bd24815b1b620921deb9cc7cefd1359bea0112e45144358b8bc9dee5e\n700\n1798795200\n",
+    "owner": "github.com/acme",
+    "signed": 1798795200,
+    "since": 700
+  }
+]
