@@ -35,7 +35,7 @@ context-on-classical	CONTEXT	-	a classical signature with a context
 context-unknown	CONTEXT	-	a context outside hybrid.md
 duplicate-field	NOT_CANONICAL	-	format twice
 final-newline	NOT_CANONICAL	-	a newline after the object
-format-2	FORMAT	-	a later format
+format-3	FORMAT	-	a later format
 format-and-unknown	FORMAT	UNKNOWN_FIELD	format is judged before unknown fields
 format-missing	MISSING_FIELD	-	no format
 format-string	FORMAT	-	a string
@@ -43,7 +43,7 @@ from-unknown	VALUE	-	a near end outside the list
 held-by-far-end	CHECK	-	the file address is held by cloud, not the edge
 held-by-far-end-ca	CHECK	-	a certificate authority is held by ca, not github
 held-by-host	CHECK	-	github.com is held by github, not the edge
-held-by-time	VALUE	-	the time providers are not a holder of format 1
+held-by-time	VALUE	-	the time providers are not a holder in this format
 held-by-unknown	VALUE	-	a holder outside the list
 held-missing	MISSING_FIELD	-	a key with no held
 hop-exchange	ALGORITHM	-	an exchange outside the list, and nothing that reads it after

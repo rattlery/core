@@ -1,4 +1,4 @@
-# Inventory, format 1
+# Inventory, format 2
 
 | Item | Value |
 | --- | --- |
@@ -139,7 +139,7 @@ Each is an exported value tested with `errors.Is`. `probe` checks the address fi
 
 | Field | Value |
 | --- | --- |
-| `format` | The number 1 |
+| `format` | The number 2 |
 | `hops` | An array of hops, in order of `from`, then `to` |
 | `keys` | An array of keys, in order of `name` |
 | `signatures` | An array of signatures, in order of `by`, then `what` |
@@ -162,7 +162,7 @@ A signature:
 | `by` | The `name` of a key in `keys` |
 | `what` | What it signs |
 | `algorithm` | The algorithm of the key named by `by` |
-| `context` | Only on a hybrid signature, and there required: the `String()` of one of the eight named exported `Context` constants of hybrid.md, never a loop over their numbers. Format 1 accepts exactly those eight, and a ninth needs a new format number. The key must be one that hybrid.md lists for that context |
+| `context` | Only on a hybrid signature, and there required: the `String()` of one of the nine named exported `Context` constants of hybrid.md, never a loop over their numbers. Format 2 accepts exactly those nine, and a tenth needs a new format number. The key must be one that hybrid.md lists for that context |
 | `check` | Who verifies the signature over what it signs before using it, by role or command, in the order they do. Free text: `Parse` applies only the text rule |
 | `reason` | Only on a classical signature, and there required |
 
@@ -219,7 +219,7 @@ A hop:
 
 A far end is measured when it is a host of the hosts table or a far end marked `yes`.
 
-The lists of `held_by`, near ends, far ends and hosts grow only by a change to this contract, with its vectors. Format 1 stays, since rtly reads only the copy built into it.
+The lists of `held_by`, near ends, far ends and hosts grow only by a change to this contract, with its vectors. The format stays, since rtly reads only the copy built into it.
 
 | config | Used when |
 | --- | --- |
@@ -270,13 +270,13 @@ Every public host name that the file measures, and who holds it. The vectors tes
 `Parse` checks in this order and returns the first failure:
 
 1. `canon.Parse` with the cap `canon.MaxInput`. Any refusal gives `NOT_CANONICAL`.
-2. The top level is an object (`NOT_OBJECT`). Then `format`: absent gives `MISSING_FIELD`, and anything but the number 1 gives `FORMAT`.
+2. The top level is an object (`NOT_OBJECT`). Then `format`: absent gives `MISSING_FIELD`, and anything but the number 2 gives `FORMAT`.
 3. Unknown fields of the top level, in bytewise key order (`UNKNOWN_FIELD`).
 4. `hops`, `keys` and `signatures`, in that order, each array whole before the next. Each: absent gives `MISSING_FIELD`, and a value that is not an array of 1 to `MAX_INVENTORY_ITEMS` items gives `VALUE`. Then each item in order:
    1. An item that is not an object gives `VALUE`.
    2. Unknown fields of the item, in bytewise key order (`UNKNOWN_FIELD`).
    3. Each field of the item but `context` and `reason`, in bytewise key order: absent gives `MISSING_FIELD`, a value that breaks the text rule gives `VALUE`, and then the field's own rule. `algorithm` and `exchange` outside their list give `ALGORITHM`. `by` that names no key gives `BY`. A key's `name` outside its grammar, or a hop's `check`, `config`, `from`, `held_by` or `to` outside its list, gives `VALUE`.
-   4. For a signature, `context` (`CONTEXT`): present and one of the eight contexts when the algorithm is hybrid, absent when it is classical.
+   4. For a signature, `context` (`CONTEXT`): present and one of the nine contexts when the algorithm is hybrid, absent when it is classical.
    5. `reason` (`REASON`): present and a valid text on a classical entry, absent on a hybrid one.
    6. For a signature, its algorithm equals the algorithm of its key (`ALGORITHM`). For a hop (`CHECK`): its `check` allows its `exchange`, `to` is measured exactly when the check is `rtly audit --hops`, `pqtls.Config` is on a hop whose `config` is `Config`, `edge link` is on its one hop, `held_by` is the one that the hosts table or the far ends table gives `to`, `config` follows from the ends as above, and a measured hop lists the same `exchange` as an earlier measured hop with the same `to`. An earlier hop counts only when it passed this check.
    7. The item comes after the one before it in its order, with no repeat (`ORDER`). An item that is not an object, or that has a field of its order absent or refused, is not placed, and the item after it is compared with nothing.
@@ -291,9 +291,9 @@ The later codes of an input are the codes these checks give if they go on past e
 | --- | --- |
 | `NOT_CANONICAL` | Any refusal by `canon.Parse` |
 | `NOT_OBJECT` | A top level that is not an object |
-| `FORMAT` | A `format` that is not the number 1 |
-| `UNKNOWN_FIELD` | A field, at the top or in an item, that format 1 does not have |
-| `MISSING_FIELD` | A field, at the top or in an item, that format 1 always needs |
+| `FORMAT` | A `format` that is not the number 2 |
+| `UNKNOWN_FIELD` | A field, at the top or in an item, that format 2 does not have |
+| `MISSING_FIELD` | A field, at the top or in an item, that format 2 always needs |
 | `VALUE` | An array that is empty, too long or not an array, an item that is not an object, a text that breaks the text rule, a key's `name` outside its grammar, or a hop's `check`, `config`, `from`, `held_by` or `to` outside its list |
 | `ALGORITHM` | An `algorithm` or `exchange` outside its list, or a signature whose algorithm is not its key's |
 | `BY` | A signature whose `by` names no key |
@@ -365,7 +365,7 @@ The module's own test runs `Parse` on every file of `valid/` and `refuse/` and o
 
 The vectors test runs without the module. It reads this format by its own code and the lists from the tables of this spec, and checks every column of every golden file: each refuse file gives exactly the codes of columns 2 and 3, and each valid file gives none. It checks that `inventory.json` is canonical and complete against core's specs:
 
-- Every context in hybrid.md's table is used by a hybrid signature, and the key of each hybrid signature is one that hybrid.md lists for its context. The table holds exactly eight contexts.
+- Every context in hybrid.md's table is used by a hybrid signature, and the key of each hybrid signature is one that hybrid.md lists for its context. The table holds exactly nine contexts.
 - Every key that hybrid.md names is a hybrid key of the file, and every hybrid key of the file is one that hybrid.md names. Every key signs at least one signature.
 - The hosts among the `to` fields are exactly the hosts table above, and every host name in backticks in a spec in `core/spec/` is in that table. A name in backticks counts as a host name when it ends in `.com`, `.dev`, `.net`, `.org` or `.io`.
 

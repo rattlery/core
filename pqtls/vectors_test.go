@@ -54,7 +54,7 @@ const (
 	maxItems     = 200
 	maxHost      = 253
 	maxLabel     = 63
-	contextCount = 8
+	contextCount = 9
 	linkNear     = "the hub's link to the edge"
 	linkFar      = "the edge"
 	checkLink    = "edge link"
@@ -445,7 +445,7 @@ func (f *finder) top(top map[string]any) {
 	switch {
 	case !present:
 		f.add(codeMissing)
-	case format != float64(1):
+	case format != float64(2):
 		f.add("FORMAT")
 	default:
 	}
@@ -1200,7 +1200,7 @@ func TestInventoryContexts(t *testing.T) {
 	used := map[string]bool{}
 
 	if len(byContext) != contextCount {
-		t.Errorf("hybrid.md lists %d contexts, format 1 knows %d", len(byContext), contextCount)
+		t.Errorf("hybrid.md lists %d contexts, format 2 knows %d", len(byContext), contextCount)
 	}
 
 	for _, sig := range doc.Signatures {

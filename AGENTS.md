@@ -15,6 +15,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/recheck.md, recheck/ | The re-check verdict: its wire format, safe unpacking, antt report parsing and the match or differ rule. Vectors in testdata/recheck. |
 | spec/v0.md, logcheck/, witness/, rootfile/, release/, tier/ | What runs today: log checkpoints, proofs and entries, the witness policy, the root file, release checksums and the tier rule. |
 | spec/release.md, release/ | The bytes a release key signs, which bind the product and version to checksums.txt. Vectors in testdata/release. |
+| spec/keyrules.md, keyrules/ | What the log says about an owner's publisher keys, what follows for a version, and the signed key list. Vectors in testdata/keyrules. |
 | spec/publish.md, publish/ | The bytes an owner key signs on a publish, in two forms, and the claims hash. Vectors in testdata/publish. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
 | defs/ | Reads the definitions in a package's AnTT files, the names in contracts that point to them and what changed between two versions. |
