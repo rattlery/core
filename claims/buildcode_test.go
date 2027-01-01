@@ -937,6 +937,25 @@ func TestBuildCodeReadsBothValuesOfACondition(t *testing.T) {
 	})
 }
 
+func TestBuildCodeKeepsTheDefaultBesideNone(t *testing.T) {
+	t.Parallel()
+
+	const extern = "foreign library src/b.rs:1 calls code written elsewhere"
+
+	library := func(srcs string) map[string]string {
+		return map[string]string{
+			rootBuild:  rulesLoad + "rattle_library(name = \"a\", srcs = " + srcs + ")\n",
+			"src/a.rs": oneFunc,
+			"src/b.rs": externC,
+		}
+	}
+
+	check(t, map[string]expected{
+		"None last":  {files: library(`["src/a.rs"] if c else None`), want: []string{extern}},
+		"None first": {files: library(`None if c else ["src/a.rs"]`), want: []string{extern}},
+	})
+}
+
 func TestBuildCodeSeesEveryListOfFiles(t *testing.T) {
 	t.Parallel()
 

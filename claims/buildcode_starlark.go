@@ -640,16 +640,17 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	return out, open
 }
 
-// The condition of "a if c else b" puts nothing in a list, and both values are written.
+// The condition of "a if c else b" puts nothing in a list, and both values are written. Beside None,
+// Bazel takes the default, so neither value may stand for all there is.
 func (r *codeReader) otherwise(file *starFile, pos, end int) (int, bool) {
 	if !file.is(pos, "if") {
 		return 0, false
 	}
 
-	steps := 0
-
 	for next := pos + 1; next < end; next++ {
-		steps++
+		if !r.spend(1) {
+			return end, true
+		}
 
 		word := file.words[next]
 		if isOpening(word) {
@@ -658,16 +659,18 @@ func (r *codeReader) otherwise(file *starFile, pos, end int) (int, bool) {
 			continue
 		}
 
-		if isSign(word, "else") || isSign(word, ",") || closes(word.text) && !word.quoted {
-			r.spend(steps)
-
-			return next, isSign(word, "else")
+		if endsCondition(word) {
+			return next, isSign(word, "else") && !file.is(pos-1, pyNone) && !file.is(next+1, pyNone)
 		}
 	}
 
-	r.spend(steps)
-
 	return 0, false
+}
+
+// No condition holds a bare "if" or "for", so one scan never passes the next one's start.
+func endsCondition(word lexeme) bool {
+	return isSign(word, "else") || isSign(word, "if") || isSign(word, "for") ||
+		isSign(word, ",") || closes(word.text) && !word.quoted
 }
 
 func isOpening(word lexeme) bool {
