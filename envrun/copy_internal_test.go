@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -97,12 +98,19 @@ func TestCopyListsNothingSwappedOut(t *testing.T) {
 
 	made := tree(t)
 	root, outside := made.root, made.outside
+
+	err := os.WriteFile(filepath.Join(outside, "0unlisted"), nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	move := func() { swap(t, filepath.Join(root, "dir"), outside) }
 	to := &swapper{Buffer: &bytes.Buffer{}, then: move}
 	one := &copier{out: tar.NewWriter(to), roots: []string{root}, sent: map[string]string{}}
 
-	err := one.add(context.Background(), filepath.Join(root, "dir"), "dir", nil)
-	if err == nil || bytes.Contains(to.Bytes(), []byte("secret")) {
+	err = one.add(context.Background(), filepath.Join(root, "dir"), "dir", nil)
+	if err == nil || strings.Contains(err.Error(), "0unlisted") ||
+		bytes.Contains(to.Bytes(), []byte("secret")) {
 		t.Errorf("got %v", err)
 	}
 }
