@@ -18,6 +18,7 @@ type starFile struct {
 	open       map[string]bool
 	loads      map[string]string
 	loops      map[string]bool
+	none       map[string]bool
 	partial    map[string]bool
 	words      []lexeme
 	statements []int
@@ -154,6 +155,7 @@ func (r *codeReader) scanStar(rel, text string) *starFile {
 		forwards:   map[string]bool{},
 		lists:      map[string]bool{},
 		loops:      map[string]bool{},
+		none:       map[string]bool{},
 		partial:    map[string]bool{},
 		vars:       map[string][]string{},
 		open:       map[string]bool{},
@@ -443,6 +445,7 @@ func (r *codeReader) assignment(file *starFile, from, until int) {
 	bound := file.bound(name)
 	got, open := r.strings(file, span{from: from + valueAt, end: until})
 	file.vars[name], file.open[name] = got, open
+	file.none[name] = file.none[name] || file.mayBeNone(span{from: from + valueAt, end: until})
 	file.lists[name] = from+valueAt < until && file.startsList(from+valueAt)
 	file.partial[name] = bound || from+valueAt < until &&
 		r.partly(file, span{from: from + valueAt, end: until})
@@ -640,8 +643,8 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	return out, open
 }
 
-// The condition of "a if c else b" puts nothing in a list, and both values are written. Beside None,
-// Bazel takes the default, so neither value may stand for all there is.
+// The condition of "a if c else b" puts nothing in a list. It is passed over only where both values are
+// written, so that no value stands for all there is when the other may be anything.
 func (r *codeReader) otherwise(file *starFile, pos, end int) (int, bool) {
 	if !file.is(pos, "if") {
 		return 0, false
@@ -660,11 +663,33 @@ func (r *codeReader) otherwise(file *starFile, pos, end int) (int, bool) {
 		}
 
 		if endsCondition(word) {
-			return next, isSign(word, "else") && !file.is(pos-1, pyNone) && !file.is(next+1, pyNone)
+			return next, isSign(word, "else") && file.writtenValue(pos-1, "]") &&
+				file.writtenValue(next+1, "[")
 		}
 	}
 
 	return 0, false
+}
+
+func (s *starFile) writtenValue(at int, bracket string) bool {
+	return at >= 0 && at < len(s.words) && (s.words[at].quoted || s.words[at].text == bracket)
+}
+
+// Bazel takes an attribute's default for None, wherever in the value it comes from.
+func (s *starFile) mayBeNone(value span) bool {
+	for pos := value.from; pos < value.end; pos++ {
+		if word := s.words[pos]; !word.quoted && (word.text == pyNone || s.none[word.text]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *starFile) takesDefaultSources(args map[string]span) bool {
+	got, set := args[attrSources]
+
+	return !set || s.mayBeNone(got)
 }
 
 // No condition holds a bare "if" or "for", so one scan never passes the next one's start.

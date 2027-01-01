@@ -940,19 +940,49 @@ func TestBuildCodeReadsBothValuesOfACondition(t *testing.T) {
 func TestBuildCodeKeepsTheDefaultBesideNone(t *testing.T) {
 	t.Parallel()
 
-	const extern = "foreign library src/b.rs:1 calls code written elsewhere"
+	const (
+		used   = "foreign library src/b.rs:1 calls code written elsewhere"
+		unused = "foreign elsewhere src/b.rs:1 calls code written elsewhere"
+		unset  = "D = None\n"
+	)
 
-	library := func(srcs string) map[string]string {
-		return map[string]string{
-			rootBuild:  rulesLoad + "rattle_library(name = \"a\", srcs = " + srcs + ")\n",
-			"src/a.rs": oneFunc,
-			"src/b.rs": externC,
+	library := func(before, srcs, want string) expected {
+		return expected{
+			files: map[string]string{
+				rootBuild:  rulesLoad + before + "rattle_library(name = \"a\", srcs = " + srcs + ")\n",
+				"src/a.rs": oneFunc,
+				"src/b.rs": externC,
+			},
+			want: []string{want},
 		}
 	}
 
+	bracketed := library("", `["src/a.rs"] if c else (None)`, used)
+	bracketed.want = append(
+		bracketed.want,
+		"unread library BUILD.bazel:2 this line makes a file list with code",
+	)
+
 	check(t, map[string]expected{
-		"None last":  {files: library(`["src/a.rs"] if c else None`), want: []string{extern}},
-		"None first": {files: library(`None if c else ["src/a.rs"]`), want: []string{extern}},
+		"written":             library("", `["src/a.rs"]`, unused),
+		"both written":        library("", `["src/a.rs"] if c else ["src/a.rs"]`, unused),
+		"None":                library("", "None", used),
+		"None last":           library("", `["src/a.rs"] if c else None`, used),
+		"None first":          library("", `None if c else ["src/a.rs"]`, used),
+		"None in brackets":    bracketed,
+		"brackets first":      library("", `(None) if c else ["src/a.rs"]`, used),
+		"a known condition":   library("C = \"1\"\n", `["src/a.rs"] if C else None`, used),
+		"a name":              library(unset, "D", used),
+		"a name of a name":    library(unset+"E = D\n", "E", used),
+		"a name last":         library(unset, `["src/a.rs"] if c else D`, used),
+		"a name first":        library(unset, `D if c else ["src/a.rs"]`, used),
+		"a bare select":       library("", `select({"//conditions:default": None})`, used),
+		"a select after else": library("", `["src/a.rs"] if c else select({"x": None})`, used),
+		"a select with a list": library(
+			"",
+			`select({"x": ["src/a.rs"], "//conditions:default": None})`,
+			used,
+		),
 	})
 }
 

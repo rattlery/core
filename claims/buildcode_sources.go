@@ -35,7 +35,7 @@ func (r *codeReader) ownSources(file *starFile, rule string, args map[string]spa
 		}
 	}
 
-	if _, set := args[attrSources]; !set && rule == libraryRule {
+	if rule == libraryRule && file.takesDefaultSources(args) {
 		own["src/**"] = true
 	}
 

@@ -60,7 +60,7 @@ func (r *codeReader) target(rel string, file *starFile, pos int, digest [sha256.
 
 	r.readTarget(rel, file, &out, args)
 
-	if _, set := args[attrSources]; !set && rattleRule(rule) {
+	if rattleRule(rule) && file.takesDefaultSources(args) {
 		out.refs = append(out.refs, "src/**")
 	}
 
