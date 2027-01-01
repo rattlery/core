@@ -72,6 +72,8 @@ func Block(path, leaf string, size int64) [block]byte {
 	return header(path, kinds[leaf], size)
 }
 
+func FlushAll(names []string, work func(string) error) error { return atOnce(names, work) }
+
 func MoveNew(oldPath, newPath string) error { return renameNew(oldPath, newPath) }
 
 func MoveChecked(oldPath, newPath string) error { return renameChecked(oldPath, newPath) }
