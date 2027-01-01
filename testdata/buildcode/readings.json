@@ -1,0 +1,173 @@
+{
+  "readings": [
+    {
+      "name": "a genrule the library needs",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nrattle_library(name = \"a\", deps = [\":x\"])\ngenrule(name = \"x\", outs = [\"x.txt\"], cmd = \"touch $@\")\n",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [
+          {
+            "file": "BUILD.bazel",
+            "what": "build step \"x\" runs: touch $@",
+            "where": "library",
+            "step": "x",
+            "hash": "7207d06a2098683c64328318bbeb32f64d73224fae651cc5d0bd2948b5e09275",
+            "line": 3
+          }
+        ],
+        "foreign": [],
+        "unread": [],
+        "rules": 3
+      }
+    },
+    {
+      "name": "a genrule nothing needs",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nrattle_library(name = \"a\")\ngenrule(name = \"x\", outs = [\"x.txt\"], cmd = \"touch $@\")\n",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [
+          {
+            "file": "BUILD.bazel",
+            "what": "build step \"x\" runs: touch $@",
+            "where": "elsewhere",
+            "step": "x",
+            "hash": "7207d06a2098683c64328318bbeb32f64d73224fae651cc5d0bd2948b5e09275",
+            "line": 3
+          }
+        ],
+        "foreign": [],
+        "unread": [],
+        "rules": 3
+      }
+    },
+    {
+      "name": "a custom rule that runs a command",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nload(\":defs.bzl\", \"strip\")\nrattle_library(name = \"a\", deps = [\":x\"])\nstrip(name = \"x\")\n",
+        "defs.bzl": "def _impl(ctx):\n    ctx.actions.run_shell(command = \"true\")\n\nstrip = rule(implementation = _impl)\n",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [
+          {
+            "file": "defs.bzl",
+            "what": "custom build rule \"strip\" runs a command",
+            "where": "library",
+            "step": "strip",
+            "hash": "08c6545062d92ecf5473adec3c26302965d758e1def42b246c486d8b92fa70aa",
+            "line": 2
+          }
+        ],
+        "foreign": [],
+        "unread": [],
+        "rules": 3
+      }
+    },
+    {
+      "name": "srcs is None beside an extern block",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nrattle_library(name = \"a\", srcs = None)\n",
+        "src/b.rs": "extern \"C\" {\n    fn getpid() -> i32;\n}\n",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [],
+        "foreign": [
+          {
+            "file": "src/b.rs",
+            "what": "calls code written elsewhere (Rust extern block)",
+            "where": "library",
+            "line": 1
+          }
+        ],
+        "unread": [],
+        "rules": 3
+      }
+    },
+    {
+      "name": "srcs names its files beside an extern block",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nrattle_library(name = \"a\", srcs = [\"src/lib.rs\"])\n",
+        "src/b.rs": "extern \"C\" {\n    fn getpid() -> i32;\n}\n",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [],
+        "foreign": [
+          {
+            "file": "src/b.rs",
+            "what": "calls code written elsewhere (Rust extern block)",
+            "where": "elsewhere",
+            "line": 1
+          }
+        ],
+        "unread": [],
+        "rules": 3
+      }
+    },
+    {
+      "name": "both values of a condition",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nrattle_library(name = \"a\", deps = [\"//gen:a\" if package_name() else \"//gen:b\"])\n",
+        "gen/BUILD": "genrule(name = \"a\", cmd = \"one\")\ngenrule(name = \"b\", cmd = \"two\")\n",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [
+          {
+            "file": "gen/BUILD",
+            "what": "build step \"a\" runs: one",
+            "where": "library",
+            "step": "a",
+            "hash": "fd0fc028536f4e9a2ffcb0a971552305707ece5cc115081866691a3faf4de5fa",
+            "line": 1
+          },
+          {
+            "file": "gen/BUILD",
+            "what": "build step \"b\" runs: two",
+            "where": "library",
+            "step": "b",
+            "hash": "59232111496296ae81ef733cdde0860e275c2ea6e2e1520f6bc8d6b5621151b4",
+            "line": 2
+          }
+        ],
+        "foreign": [],
+        "unread": [],
+        "rules": 3
+      }
+    },
+    {
+      "name": "a file list made by code",
+      "files": {
+        "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\", \"rattle_test\")\nrattle_library(name = \"a\", proc_macro_deps = [make()])\n",
+        "extra/a.c": "",
+        "src/lib.rt": "pub fn one() -> u8 ensures { result ≡ 1 } { 1 }\n"
+      },
+      "code": {
+        "commands": [],
+        "foreign": [
+          {
+            "file": "extra/a.c",
+            "what": "C source",
+            "where": "library",
+            "line": 0
+          }
+        ],
+        "unread": [
+          {
+            "file": "BUILD.bazel",
+            "what": "this line makes a file list with code, so we could not read which files are in it",
+            "where": "library",
+            "line": 2
+          }
+        ],
+        "rules": 3
+      }
+    }
+  ],
+  "rules": 3
+}

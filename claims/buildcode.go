@@ -15,7 +15,7 @@ import (
 	"unicode/utf8"
 )
 
-const BuildRules = 2
+const BuildRules = 3
 
 const (
 	InLibrary = "library"
