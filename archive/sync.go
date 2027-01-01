@@ -25,7 +25,6 @@ func syncAll(root *os.Root, files, dirs []string) error {
 	return syncDirs(root, dirs)
 }
 
-// atOnce does the work for many names at a time and returns the error of the earliest that failed.
 func atOnce(names []string, work func(string) error) error {
 	var (
 		group  sync.WaitGroup
