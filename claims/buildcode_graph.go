@@ -60,7 +60,7 @@ func (r *codeReader) target(rel string, file *starFile, pos int, digest [sha256.
 
 	r.readTarget(rel, file, &out, args)
 
-	if _, set := args[attrSources]; !set && rattleRule(rule) {
+	if rattleRule(rule) && file.takesDefaultSources(args) {
 		out.refs = append(out.refs, "src/**")
 	}
 
@@ -175,11 +175,17 @@ func (r *codeReader) builtBy(rel string, file *starFile, key string, value span)
 	}
 
 	for pos := value.from; pos < value.end; pos++ {
+		if other, ok := r.otherwise(file, pos, value.end); ok {
+			pos = other
+
+			continue
+		}
+
 		if isIdent(file.words[pos]) && file.is(pos+1, "(") && !valueCall(file.words[pos].text) {
 			r.miss(
 				rel,
 				file.words[pos].line,
-				"the list is made by code, so we cannot tell what is in it",
+				"this line makes a file list with code, so we could not read which files are in it",
 			)
 
 			return

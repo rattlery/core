@@ -144,6 +144,21 @@ func TestBuildCodeSearchesItsSteps(t *testing.T) {
 	}
 }
 
+func TestBuildCodeReadsEachConditionOnce(t *testing.T) {
+	t.Parallel()
+
+	for name, list := range map[string]string{
+		"filters":    "[a for a in [] " + strings.Repeat("if a ", steps) + "]",
+		"only words": "[" + strings.Repeat("if ", steps) + "]",
+		"choices":    "[" + strings.Repeat("a if a else ", steps) + "a]",
+	} {
+		got, spent := counted(t, onlyBuild("x = "+list+"\n"), 1<<20)
+		if got.Partial || spent.Work == 0 || spent.Work > 20*steps {
+			t.Errorf("%s: partial %v, %d steps of work", name, got.Partial, spent.Work)
+		}
+	}
+}
+
 func TestBuildCodeKeepsLittle(t *testing.T) {
 	t.Parallel()
 
