@@ -589,7 +589,7 @@ func (r *codeReader) spendText(size int) bool {
 }
 
 func (r *codeReader) tangled() bool {
-	r.ranOut(".", "the build files are too tangled to follow, so not all of them was read")
+	r.ranOut(".", "the build files are too tangled to follow, so we did not read all of them")
 
 	return false
 }
@@ -608,6 +608,12 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	for pos := value.from; pos < value.end; pos++ {
 		if pos == skip.from {
 			pos = skip.end - 1
+
+			continue
+		}
+
+		if other, ok := r.otherwise(file, pos, value.end); ok {
+			pos = other
 
 			continue
 		}
@@ -632,6 +638,40 @@ func (r *codeReader) strings(file *starFile, value span) ([]string, bool) {
 	}
 
 	return out, open
+}
+
+// The condition of "a if c else b" puts nothing in a list, and both values are written.
+func (r *codeReader) otherwise(file *starFile, pos, end int) (int, bool) {
+	if !file.is(pos, "if") {
+		return 0, false
+	}
+
+	steps := 0
+
+	for next := pos + 1; next < end; next++ {
+		steps++
+
+		word := file.words[next]
+		if isOpening(word) {
+			next = max(next, file.match[next])
+
+			continue
+		}
+
+		if isSign(word, "else") || isSign(word, ",") || closes(word.text) && !word.quoted {
+			r.spend(steps)
+
+			return next, isSign(word, "else")
+		}
+	}
+
+	r.spend(steps)
+
+	return 0, false
+}
+
+func isOpening(word lexeme) bool {
+	return isSign(word, "(") || isSign(word, "[") || isSign(word, "{")
 }
 
 // What a glob leaves out names nothing that is built.

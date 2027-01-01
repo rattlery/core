@@ -307,7 +307,7 @@ func TestBuildCodeSaysWhatItCannotRead(t *testing.T) {
 	check(t, map[string]expected{
 		"14 srcs from a call": {
 			files: onlyBuild(rulesLoad + "rattle_library(name = \"a\", srcs = make())\n"),
-			want:  []string{"unread library BUILD.bazel:2 the list is made by code"},
+			want:  []string{"unread library BUILD.bazel:2 this line makes a file list with code"},
 		},
 		"14 string without end": {
 			files: map[string]string{"gen/BUILD": "x = \"\n"},
@@ -899,6 +899,44 @@ func TestBuildCodeReadsOnlyPlainLoopNames(t *testing.T) {
 	})
 }
 
+func TestBuildCodeReadsBothValuesOfACondition(t *testing.T) {
+	t.Parallel()
+
+	const (
+		made  = "unread library BUILD.bazel:2 this line makes a file list with code"
+		steps = `command library gen/BUILD:1 build step "a" runs: one`
+		other = `command library gen/BUILD:2 build step "b" runs: two`
+		built = "gen/BUILD"
+	)
+
+	rules := "genrule(name = \"a\", cmd = \"one\")\ngenrule(name = \"b\", cmd = \"two\")\n"
+	deps := func(list string) map[string]string {
+		return map[string]string{
+			rootBuild: rulesLoad + "rattle_library(name = \"a\", deps = " + list + ")\n",
+			built:     rules,
+		}
+	}
+
+	check(t, map[string]expected{
+		"in a list": {
+			files: deps(`["//gen:a" if package_name() else "//gen:b"]`),
+			want:  []string{steps, other},
+		},
+		"around lists": {
+			files: deps(`["//gen:a"] if package_name() == "x" else ["//gen:b"]`),
+			want:  []string{steps, other},
+		},
+		"a value that code makes": {
+			files: deps(`["//gen:a" if package_name() else make()]`),
+			want:  []string{steps, other, made},
+		},
+		"a filter": {
+			files: deps(`[d for d in ["//gen:a"] if make()]`),
+			want:  []string{steps, other, made},
+		},
+	})
+}
+
 func TestBuildCodeSeesEveryListOfFiles(t *testing.T) {
 	t.Parallel()
 
@@ -915,7 +953,8 @@ func TestBuildCodeSeesEveryListOfFiles(t *testing.T) {
 			},
 			want: []string{
 				beside,
-				"unread library BUILD.bazel:2 the list is made by code, so we cannot tell what is in it",
+				"unread library BUILD.bazel:2 this line makes a file list with code, " +
+					"so we could not read which files are in it",
 			},
 		},
 		"an alias of what code makes": {
