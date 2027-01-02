@@ -122,10 +122,9 @@ func report(outcomes []cargolist.Outcome, out io.Writer) error {
 			sayf(out, "held %s: %s", one.Name, one.Hold)
 		}
 
-		if one.Err != nil {
-			failed = errFailed
-
-			sayf(out, "failed %s: %v", one.Name, one.Err)
+		problem := sayFailure(one.Name, one.Err, out)
+		if problem != nil {
+			failed = problem
 		}
 	}
 
@@ -138,6 +137,20 @@ func report(outcomes []cargolist.Outcome, out io.Writer) error {
 	sayf(out, "%d packages", len(outcomes))
 
 	return failed
+}
+
+func sayFailure(name string, err error, out io.Writer) error {
+	switch {
+	case errors.Is(err, errOurs):
+		sayf(out, "held %s: %v", name, errOurs)
+	case err != nil:
+		sayf(out, "failed %s: %v", name, err)
+
+		return errFailed
+	default:
+	}
+
+	return nil
 }
 
 func sayf(out io.Writer, format string, args ...any) {

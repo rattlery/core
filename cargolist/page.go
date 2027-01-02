@@ -57,7 +57,8 @@ td:last-child { padding-right: 0; }
 <body>
 <main>
 <h1>Rattlery for cargo rattle</h1>
-<p>Packages from rattlery.dev that the foundation's <code>cargo rattle</code> can build. Each line names its owner.</p>
+<p>Packages from rattlery.dev, written for the foundation's <code>cargo rattle</code>
+from each package's own build files. Each line names its owner.</p>
 <h2>First try</h2>
 <p>On x86-64 Linux with AVX2, with cargo and Python 3.11 or newer installed.</p>
 <p class="cmd"><code>curl -fsSL https://rattlefoundation.org/install.sh | sh &amp;&amp; . ~/.rattle/env</code></p>
