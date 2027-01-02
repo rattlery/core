@@ -6,7 +6,10 @@ import (
 	"strings"
 )
 
-const ownPrefix = "github.com/rattlery/"
+const (
+	ownPrefix = "github.com/rattlery/"
+	ownShort  = "rattlery__"
+)
 
 var shortNames = regexp.MustCompile(`^[a-z][a-z0-9_-]{2,63}$`)
 
@@ -22,6 +25,10 @@ func ShortName(full string) (string, error) {
 	short := parts[1] + "__" + parts[len(parts)-1]
 	if !shortNames.MatchString(short) || slices.Contains(strings.Fields(reserved), short) {
 		return "", hold(RowName, short+" is not a legal name")
+	}
+
+	if strings.HasPrefix(fold(short), fold(ownShort)) && !own(full) {
+		return "", hold(RowTakenName, short+" is a name of "+ownPrefix)
 	}
 
 	return short, nil

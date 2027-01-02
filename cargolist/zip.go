@@ -31,6 +31,8 @@ const (
 	pageAddress = "https://rattlery.dev/packages/"
 
 	maxMembers = 10000
+	// The build files and Rattle.json are read into memory as trees of their own, many times their size.
+	maxParsed = 256 << 10
 	// The limits of the list's archive check on a name.
 	maxEntryName = 200
 	maxPart      = 64
@@ -106,11 +108,32 @@ func unpack(data []byte, checksum string) (map[string][]byte, error) {
 		return nil, hold(RowSize, "the archive is too large")
 	}
 
-	return members(tar.NewReader(bytes.NewReader(data)))
+	return members(data)
 }
 
-func members(reader *tar.Reader) (map[string][]byte, error) {
+func parsedFile(name string) bool {
+	base := path.Base(name)
+
+	return base == buildFile || base == buildShort ||
+		name == moduleFile || name == rattleFile || name == ignoreFile || name == repoFile
+}
+
+// The archive is a plain tar, so a file is a slice of it and needs no copy.
+func fileOf(data []byte, rest *bytes.Reader, size int64) ([]byte, bool) {
+	start := int64(len(data) - rest.Len())
+	if size < 0 || size > int64(rest.Len()) {
+		return nil, false
+	}
+
+	return data[start : start+size : start+size], true
+}
+
+func members(data []byte) (map[string][]byte, error) {
 	files := map[string][]byte{}
+	rest := bytes.NewReader(data)
+	reader := tar.NewReader(rest)
+
+	var parsed int64
 
 	for {
 		header, err := reader.Next()
@@ -135,12 +158,20 @@ func members(reader *tar.Reader) (map[string][]byte, error) {
 			return nil, err
 		}
 
-		data, err := io.ReadAll(io.LimitReader(reader, maxZip))
-		if err != nil {
-			return nil, fmt.Errorf("%w: %w", errArchive, err)
+		if parsedFile(header.Name) {
+			parsed += header.Size
 		}
 
-		files[header.Name] = data
+		if parsed > maxParsed {
+			return nil, hold(RowSize, "its build files and Rattle.json are over 256 KiB together")
+		}
+
+		one, there := fileOf(data, rest, header.Size)
+		if !there {
+			return nil, fmt.Errorf("%w: %s ends early", errArchive, header.Name)
+		}
+
+		files[header.Name] = one
 	}
 }
 
@@ -251,7 +282,7 @@ func checkZipNames(folder string, files map[string][]byte) error {
 		return hold(RowFileName, "the folder "+folder+" of the zip is over 64 bytes")
 	}
 
-	for name := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if len(folder)+1+len(name) > maxEntryName || proofFlag(name) {
 			return hold(RowFileName, "the name "+name)
 		}
@@ -308,6 +339,16 @@ func translate(src *source) (translation, error) {
 // Files are stored, not compressed, so that no later Go release can change the bytes.
 func zipped(folder string, files map[string][]byte) ([]byte, error) {
 	var buf bytes.Buffer
+
+	// Both headers of an entry name it, and grown in steps the buffer would be held twice.
+	const headers = 128
+
+	size := headers
+	for name, data := range files {
+		size += len(data) + 2*(len(folder)+1+len(name)) + headers
+	}
+
+	buf.Grow(size)
 
 	writer := zip.NewWriter(&buf)
 

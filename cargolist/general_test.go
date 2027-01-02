@@ -170,8 +170,8 @@ func TestFits(t *testing.T) {
 		"include of a source": source("fn f<'a>(c: char) { let _ = '\"'; }\ninclude!(\"more.rt\");\n"),
 		"path of a source":    source("#[path = \"more.rt\"]\nmod more;\n"),
 		"no module file":      {moduleName: "-"},
-		"a build file of 1 MiB": build("rattle_library(name = \"a\")\n#" +
-			strings.Repeat("x", 1<<20-200)),
+		"build files of 256 KiB": build("rattle_library(name = \"a\")\n#" +
+			strings.Repeat("x", 256<<10-1000)),
 	} {
 		out, _ := outcome(t, general(changes))
 		if out.Added == "" || out.Hold != nil || out.Err != nil {
@@ -336,7 +336,7 @@ func TestHeldHostile(t *testing.T) {
 			lib("tags = " + strings.Repeat("[", 100) + strings.Repeat("]", 100)),
 			cargolist.RowBuildFile,
 		},
-		"over 1 MiB":   {build("#" + strings.Repeat("x", 1<<20)), cargolist.RowBuildFile},
+		"over 256 KiB": {build("#" + strings.Repeat("x", 256<<10)), cargolist.RowSize},
 		"many folders": {folders, cargolist.RowSize},
 	})
 }

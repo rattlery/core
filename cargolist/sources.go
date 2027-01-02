@@ -1,6 +1,7 @@
 package cargolist
 
 import (
+	"iter"
 	"maps"
 	"path"
 	"slices"
@@ -66,22 +67,48 @@ func checkSource(files map[string][]byte, folder, name string) error {
 	}
 }
 
+// The tokens that readsFile may look at: the one before, the word itself and the five after it.
+const window = 7
+
 func checkIncludes(files map[string][]byte, folder, name string) error {
-	words := codeTokens(string(files[name]))
+	words := append(make([]token, 0, window), noToken())
 
-	for pos := range words {
-		read := readsFile(words, pos)
-		if !read.named {
-			continue
+	var err error
+
+	each := func() {
+		if err == nil {
+			err = checkRead(files, folder, name, words)
 		}
 
-		if !read.plain {
-			return hold(RowDataFile, name+" reads a file that it does not name as a text")
-		}
+		words = append(words[:0], words[1:]...)
+	}
 
-		if !includable(files, folder, path.Join(path.Dir(name), read.target), read.target) {
-			return hold(RowDataFile, name+" includes "+read.target)
+	for one := range codeTokens(string(files[name])) {
+		words = append(words, one)
+		if len(words) == window {
+			each()
 		}
+	}
+
+	for len(words) > 1 {
+		each()
+	}
+
+	return err
+}
+
+func checkRead(files map[string][]byte, folder, name string, words []token) error {
+	read := readsFile(words, 1)
+	if !read.named {
+		return nil
+	}
+
+	if !read.plain {
+		return hold(RowDataFile, name+" reads a file that it does not name as a text")
+	}
+
+	if !includable(files, folder, path.Join(path.Dir(name), read.target), read.target) {
+		return hold(RowDataFile, name+" includes "+read.target)
 	}
 
 	return nil
@@ -112,7 +139,7 @@ func readsFile(words []token, pos int) fileRead {
 	}
 
 	switch words[pos].text {
-	case "include", "include_str", "include_bytes":
+	case wordInclude, "include_str", "include_bytes":
 		return macroFile(words[pos+1:])
 	case "path":
 		return attributeFile(words, pos)
@@ -121,12 +148,16 @@ func readsFile(words []token, pos int) fileRead {
 	}
 }
 
+func noToken() token {
+	return token{kind: kindEnd, text: ""}
+}
+
 func tokenAt(words []token, pos int) token {
 	if pos < len(words) {
 		return words[pos]
 	}
 
-	return token{kind: kindEnd, text: ""}
+	return noToken()
 }
 
 func markAt(words []token, pos int, marks ...string) bool {
@@ -158,7 +189,7 @@ func macroFile(rest []token) fileRead {
 }
 
 func attributeFile(words []token, pos int) fileRead {
-	attribute := pos > 1 &&
+	attribute := pos > 0 &&
 		(words[pos-1].text == "[" || words[pos-1].text == "(" || words[pos-1].text == ",")
 	text := tokenAt(words, pos+1+1)
 
@@ -169,43 +200,48 @@ func attributeFile(words []token, pos int) fileRead {
 	return fileRead{target: text.text, named: true, plain: true}
 }
 
-// Words, texts and marks of Rust and Rattle code, without comments.
-func codeTokens(code string) []token {
-	var out []token
-
-	for pos := 0; pos < len(code); {
-		rest := code[pos:]
-
-		switch {
-		case strings.HasPrefix(rest, "//"):
-			end := strings.IndexByte(rest, '\n')
-			if end < 0 {
-				end = len(rest)
+// Words, texts and marks of Rust and Rattle code, without comments, one at a time: a file of marks alone has as
+// many tokens as bytes.
+func codeTokens(code string) iter.Seq[token] {
+	return func(yield func(token) bool) {
+		for pos := 0; pos < len(code); {
+			read := codeToken(code[pos:])
+			if read.one.kind != kindEnd && !yield(read.one) {
+				return
 			}
 
-			pos += end
-		case strings.HasPrefix(rest, "/*"):
-			pos += blockComment(rest)
-		case rest[0] == '"':
-			read := quotedCode(rest)
-			out = append(out, read.one)
 			pos += read.length
-		case rest[0] == '\'':
-			pos += charLength(rest)
-		case wordByte(rest[0]):
-			read := codeWord(rest)
-			out = append(out, read.one)
-			pos += read.length
-		default:
-			if !strings.ContainsRune(" \t\r\n", rune(rest[0])) {
-				out = append(out, token{kind: kindMark, text: rest[:1]})
-			}
-
-			pos++
 		}
 	}
+}
 
-	return out
+func noLexeme(length int) lexeme {
+	return lexeme{one: noToken(), length: length}
+}
+
+// The token at the start of the text, or none for what is skipped.
+func codeToken(rest string) lexeme {
+	switch {
+	case strings.HasPrefix(rest, "//"):
+		end := strings.IndexByte(rest, '\n')
+		if end < 0 {
+			end = len(rest)
+		}
+
+		return noLexeme(end)
+	case strings.HasPrefix(rest, "/*"):
+		return noLexeme(blockComment(rest))
+	case rest[0] == '"':
+		return quotedCode(rest)
+	case rest[0] == '\'':
+		return noLexeme(charLength(rest))
+	case wordByte(rest[0]):
+		return codeWord(rest)
+	case strings.ContainsRune(" \t\r\n", rune(rest[0])):
+		return noLexeme(1)
+	default:
+		return lexeme{one: token{kind: kindMark, text: rest[:1]}, length: 1}
+	}
 }
 
 func blockComment(rest string) int {
@@ -257,10 +293,11 @@ func charLength(rest string) int {
 	const (
 		afterEscape = len(`'\n`) - 1
 		longest     = len(`'𝄞'`)
+		escaped     = len(`'\u{10FFFF}'`)
 	)
 
 	if len(rest) > len("'\\") && rest[1] == '\\' {
-		end := strings.IndexByte(rest[afterEscape:], '\'')
+		end := strings.IndexByte(rest[afterEscape:min(len(rest), escaped)], '\'')
 		if end >= 0 {
 			return afterEscape + end + 1
 		}

@@ -27,6 +27,8 @@ type translation struct {
 const (
 	rulesModule   = "@rattle//bazel:rules.bzl"
 	libraryRule   = "rattle_library"
+	wordInclude   = "include"
+	wordDep       = "bazel_dep"
 	libraryLabel  = "@rattle//library/"
 	programSuffix = "_main"
 	maxCrateName  = 64
@@ -42,6 +44,8 @@ const (
 	keyRustDeps   = "rust_deps"
 	buildShort    = "BUILD"
 	moduleFile    = "MODULE.bazel"
+	repoFile      = "REPO.bazel"
+	ignoreFile    = ".bazelignore"
 	rattleName    = "rattle"
 	stdName       = "std"
 	dirSources    = "src"
@@ -144,13 +148,43 @@ func (b *build) translation(src *source) (translation, error) {
 	return translation{files: files, crates: slices.Sorted(maps.Keys(b.crates))}, nil
 }
 
-func (b *build) buildCrates(full string) error {
-	for _, name := range slices.Sorted(maps.Keys(b.files)) {
-		base := path.Base(name)
-		if base != buildFile && base != buildShort {
-			continue
-		}
+// The folders that Bazel does not look into.
+func ignored(files map[string][]byte) []string {
+	var out []string
 
+	for line := range strings.Lines(string(files[ignoreFile])) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			out = append(out, path.Clean(line))
+		}
+	}
+
+	return out
+}
+
+func under(folders []string, folder string) bool {
+	return slices.ContainsFunc(folders, func(one string) bool {
+		return folder == one || strings.HasPrefix(folder, one+"/")
+	})
+}
+
+// The build files that Bazel reads.
+func (b *build) buildFiles() []string {
+	skipped := ignored(b.files)
+
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(b.files)), func(name string) bool {
+		base := path.Base(name)
+
+		return base != buildFile && base != buildShort || under(skipped, path.Dir(name))
+	})
+}
+
+func (b *build) buildCrates(full string) error {
+	if bytes.Contains(b.files[repoFile], []byte("ignore_directories")) {
+		return hold(RowBuildFile, "REPO.bazel ignores folders")
+	}
+
+	for _, name := range b.buildFiles() {
 		folder := path.Dir(name)
 		if b.packages[folder] != nil {
 			return hold(RowBuildFile, "two build files for "+folder)
@@ -358,12 +392,12 @@ func (m *moduleScan) token(pos int) error {
 
 // A word that could bind @rattle to something else in a way the scan does not follow.
 func refusedUse(word string, called bool) bool {
-	if word == "include" {
+	if word == wordInclude {
 		return true
 	}
 
 	return !called &&
-		(word == "use_repo_rule" || word == "bazel_dep" || strings.HasSuffix(word, "_override"))
+		(word == "use_repo_rule" || word == wordDep || strings.HasSuffix(word, "_override"))
 }
 
 func (m *moduleScan) arguments(open int) map[string]token {
@@ -444,7 +478,7 @@ func (m *moduleScan) changesRattle(name string, args map[string]token) bool {
 	switch {
 	case strings.HasSuffix(name, "_override"):
 		return isRattle("module_name") || args["module_name"].kind != kindString
-	case name == "bazel_dep":
+	case name == wordDep:
 		return m.dependency(args)
 	case name == "use_repo":
 		_, mentions := args[rattleName]
@@ -792,7 +826,8 @@ func (b *build) notShadowed(name string) error {
 
 // cargo rattle makes the crate NAME_main of a folder with a library and a program.
 func (b *build) programs() error {
-	for name, folder := range b.folders {
+	for _, name := range slices.Sorted(maps.Keys(b.folders)) {
+		folder := b.folders[name]
 		program := b.files[inFolder(folder, "src/main.rt")] != nil ||
 			b.files[inFolder(folder, "src/main.rs")] != nil
 
@@ -858,7 +893,7 @@ func (b *build) ownCrates(src *source) error {
 }
 
 func ownKeys(top map[string]any) error {
-	for key := range top {
+	for _, key := range slices.Sorted(maps.Keys(top)) {
 		switch key {
 		case keyName, kindVersion, keyCrates:
 		case "requires", "packages":

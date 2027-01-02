@@ -9,7 +9,7 @@ import (
 func generalProposal(t *testing.T, build, code string, extra map[string]string) (*proposal, error) {
 	t.Helper()
 
-	files := map[string]string{buildFile: build, libRattle: code, "LICENSE": "text\n"}
+	files := map[string]string{buildFile: build, libRattle: code, licenceFile: "text\n"}
 	maps.Copy(files, extra)
 
 	return proposalOf(t, SignedArchive(t, thing, "1.0.0", "A sample.", nil, files))
@@ -69,9 +69,9 @@ func TestCheckSeesDroppedSetting(t *testing.T) {
 	}
 
 	more := SignedArchive(t, thing, "1.0.0", "A sample.", nil, map[string]string{
-		buildFile: twoSettings + "rattle_library(name = \"other\")\n",
-		libRattle: "pub fn f() {}\n",
-		"LICENSE": "text\n",
+		buildFile:   twoSettings + "rattle_library(name = \"other\")\n",
+		libRattle:   "pub fn f() {}\n",
+		licenceFile: "text\n",
 	})
 
 	signed, err := signedFiles(more)
@@ -110,7 +110,7 @@ func FuzzBuildFile(f *testing.F) {
 	)
 
 	f.Fuzz(func(t *testing.T, build, code, module string) {
-		prop, err := generalProposal(t, build, code, map[string]string{"MODULE.bazel": module})
+		prop, err := generalProposal(t, build, code, map[string]string{moduleFile: module})
 		if err != nil {
 			if _, held := errors.AsType[*HoldError](err); !held {
 				t.Fatal(err)

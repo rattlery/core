@@ -30,9 +30,10 @@ type Release struct {
 }
 
 type Package struct {
-	Name        string
-	Repository  string
-	Releases    []Release
+	Name       string
+	Repository string
+	Releases   []Release
+	// The caller has to set this from the hub: the log does not say it, so cargolist build never does.
 	Quarantined bool
 }
 

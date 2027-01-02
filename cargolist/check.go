@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"regexp"
 	"slices"
@@ -127,6 +128,11 @@ func check(prop *proposal) error {
 	}
 
 	short := parts[1] + "__" + parts[len(parts)-1]
+
+	if strings.HasPrefix(alike(short), alike("rattlery__")) &&
+		!strings.HasPrefix(prop.full, "github.com/rattlery/") {
+		return fault("%s is a name of Rattlery's own packages", short)
+	}
 
 	if len(prop.updated) > 1<<20 || !bytes.HasPrefix(prop.updated, prop.old) ||
 		len(prop.updated) > 0 && prop.updated[len(prop.updated)-1] != '\n' {
@@ -427,7 +433,8 @@ func checkEntry(prop *proposal, version string) error {
 
 func signedFiles(archive []byte) (map[string][]byte, error) {
 	files := map[string][]byte{}
-	reader := tar.NewReader(bytes.NewReader(archive))
+	rest := bytes.NewReader(archive)
+	reader := tar.NewReader(rest)
 
 	for {
 		header, err := reader.Next()
@@ -443,12 +450,12 @@ func signedFiles(archive []byte) (map[string][]byte, error) {
 			continue
 		}
 
-		data, err := io.ReadAll(io.LimitReader(reader, 32<<20+1))
-		if err != nil {
-			return nil, fault("the archive: %v", err)
+		start := len(archive) - rest.Len()
+		if header.Size < 0 || header.Size > int64(rest.Len()) {
+			return nil, fault("the archive ends early")
 		}
 
-		files[header.Name] = data
+		files[header.Name] = archive[start : start+int(header.Size)]
 	}
 }
 
@@ -489,7 +496,7 @@ func zipMembers(data []byte, folder string) (map[string][]byte, error) {
 			return nil, fault("the zip entry %q", member.Name)
 		}
 
-		files[name], err = readMember(member)
+		files[name], err = storedMember(data, member)
 		if err != nil {
 			return nil, err
 		}
@@ -524,20 +531,21 @@ func checkPlain(prop *proposal, zipped, signed map[string][]byte, rattleText str
 	return nil
 }
 
-func readMember(member *zip.File) ([]byte, error) {
-	file, err := member.Open()
-	if err != nil {
-		return nil, fault("the zip entry %q: %v", member.Name, err)
+// A stored entry is its bytes in the zip, so it needs no copy.
+func storedMember(data []byte, member *zip.File) ([]byte, error) {
+	start, err := member.DataOffset()
+	size := int64(member.UncompressedSize64) //nolint:gosec // at most 32 MiB
+
+	if err != nil || start < 0 || size > int64(len(data))-start {
+		return nil, fault("the zip entry %q", member.Name)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(file, 32<<20+1))
-
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return nil, fault("the zip entry %q: %v", member.Name, err)
+	out := data[start : start+size]
+	if crc32.ChecksumIEEE(out) != member.CRC32 {
+		return nil, fault("the zip entry %q has another checksum", member.Name)
 	}
 
-	return data, nil
+	return out, nil
 }
 
 func expected(

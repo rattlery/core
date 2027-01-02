@@ -19,7 +19,7 @@ The list that `cargo rattle` reads, made from the signed archives of the log.
 | `index.html` | The page of the list. |
 | `config.json`, `hosts.txt`, `reserved.txt` | Fixed words of the list. |
 
-A short name is `<account>__<last part of the address>`, of 3 to 64 characters of `[a-z0-9_-]`, starting with a letter, and not reserved. It belongs to the address that the log names first. Names that differ only in `-` and `_`, `0` and `o`, `1` and `l`, or `rn` and `m` look alike and count as the same.
+A short name is `<account>__<last part of the address>`, of 3 to 64 characters of `[a-z0-9_-]`, starting with a letter, and not reserved. A name starting with `rattlery__` is only for an address under `github.com/rattlery/`: any other address with such a name is held. A short name belongs to the address that the log names first. Names that differ only in `-` and `_`, `0` and `o`, `1` and `l`, or `rn` and `m` look alike and count as the same.
 
 A version line has these keys in this order: `t`, `vers`, `url`, `sha256`, `size`, `crates`, `requires`, `description`, `license`, `repository` (left out when not known), `imported` (`true`, and only for a package outside `github.com/rattlery/`). The description is at most 280 characters and ends with `(<full address>)`.
 
@@ -43,7 +43,7 @@ Without one, each `rattle_library` of the build files is a crate: its name is th
 
 ### Build files
 
-Every `BUILD` and `BUILD.bazel` of the archive is read, up to 1 MiB each. A file is read only when every statement is a `load`, `package`, `exports_files`, `licenses` or a rule call whose values are literals: texts, whole numbers, `True`, `False`, `None`, lists and dictionaries. A variable, `select`, a loop, a call or a sum in a value, a text that stands alone, or two build files for one folder hold the package. A build file that never names `rattle_library` has no library: when it cannot be read in this way, it is left out and holds nothing itself. `package` may set `default_visibility`, `default_applicable_licenses` and `licenses`.
+Every `BUILD` and `BUILD.bazel` of the archive is read. A file is read only when every statement is a `load`, `package`, `exports_files`, `licenses` or a rule call whose values are literals: texts, whole numbers, `True`, `False`, `None`, lists and dictionaries. A variable, `select`, a loop, a call or a sum in a value, a text that stands alone, or two build files for one folder hold the package. A folder named in `.bazelignore`, or below one, has no library and no build file of it is read. A `REPO.bazel` with `ignore_directories` holds. A build file that never names `rattle_library` has no library: when it cannot be read in this way, it is left out and holds nothing itself. `package` may set `default_visibility`, `default_applicable_licenses` and `licenses`.
 
 `rattle_library` must be loaded from `@rattle//bazel:rules.bzl` under that name. In `MODULE.bazel`, `@rattle` must be the module `rattle`, with no override, no other repository of that name and no `include`. A `MODULE.bazel` without `bazel_dep(name = "rattle")` holds. No `MODULE.bazel` is accepted.
 
@@ -80,11 +80,11 @@ A version line needs an SPDX licence. The manifest of a signed archive always ha
 
 `Rules()` is the table: each row, its text for the page, and whether it holds. `TableVersion` goes up when a row changes.
 
-Limits: a line 4 KiB, a package file 1 MiB, a zip 32 MiB, a build file 1 MiB, 10,000 files.
+Limits: a line 4 KiB, a package file 1 MiB, a zip 32 MiB, 10,000 files, and 256 KiB for `BUILD`, `BUILD.bazel`, `MODULE.bazel`, `Rattle.json`, `.bazelignore` and `REPO.bazel` together, counted before any of them is read. A test holds what listing one hostile version allocates, the archive included, under 200 MiB.
 
 ## Before every write
 
-A check that shares no code with the builder reads what is about to be written. For rule 2 it reads the build files by itself: every `rattle_library` is a crate with its settings and no other crate is there, an author's crates are unchanged, and the only files left out are the ones Bazel reads. It refuses a zip that is not the signed archive but for the named files, a line whose hash, size, address or version does not match the zip and the log entry, another set or order of keys, a lost line or name, a name that looks like another, and a file taken as not there while `search.json` holds its name.
+A check that shares no code with the builder reads what is about to be written. For rule 2 it reads the build files by itself: every `rattle_library` is loaded from `@rattle//bazel:rules.bzl` and is a crate with its settings, its `root`, `srcs`, `specs` and `proofs` are what the signed files give, `MODULE.bazel` leaves `@rattle` as it is, no other crate is there, an author's crates are unchanged, and the only files left out are the ones Bazel reads. It refuses a zip that is not the signed archive but for the named files, a line whose hash, size, address or version does not match the zip and the log entry, another set or order of keys, a lost line or name, a name that looks like another, and a file taken as not there while `search.json` holds its name.
 
 Only a clear "not found" counts as absent. The order of writes is zip, package file, `search.json`, `index.html`.
 

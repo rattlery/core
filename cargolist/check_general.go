@@ -149,27 +149,26 @@ func checkGeneral(
 
 // Every rattle_library of the build files is a crate with its settings, and no other crate is there.
 func checkLibraries(signed map[string][]byte, crates map[string]settings) error {
-	found := 0
+	err := checkRattleRepo(signed["MODULE.bazel"])
+	if err != nil {
+		return err
+	}
 
-	for name, data := range signed {
-		base := path.Base(name)
-		if base != buildShort && base != buildFile {
+	found := 0
+	skipped := checkIgnored(signed[".bazelignore"])
+
+	for _, name := range slices.Sorted(maps.Keys(signed)) {
+		base, folder := path.Base(name), path.Dir(name)
+		if base != buildShort && base != buildFile || skipped(folder) {
 			continue
 		}
 
-		bodies, err := libraryBodies(string(data))
+		count, err := checkPackage(folder, string(signed[name]), signed, crates)
 		if err != nil {
 			return err
 		}
 
-		for _, body := range bodies {
-			err = checkCrate(path.Dir(name), body, crates)
-			if err != nil {
-				return err
-			}
-
-			found++
-		}
+		found += count
 	}
 
 	if found != len(crates) || found == 0 {
@@ -181,6 +180,35 @@ func checkLibraries(signed map[string][]byte, crates map[string]settings) error 
 	}
 
 	return nil
+}
+
+func checkPackage(
+	folder, text string,
+	signed map[string][]byte,
+	crates map[string]settings,
+) (int, error) {
+	bodies, err := libraryBodies(text)
+	if err != nil || len(bodies) == 0 {
+		return 0, err
+	}
+
+	err = checkLoad(text)
+	if err != nil {
+		return 0, err
+	}
+
+	for _, body := range bodies {
+		err = checkCrate(folder, body, crates)
+		if err == nil {
+			err = checkLayout(folder, body, signed)
+		}
+
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	return len(bodies), nil
 }
 
 func checkCrate(folder string, body []string, crates map[string]settings) error {
