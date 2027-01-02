@@ -51,7 +51,12 @@ func FromRemote(remote string) (string, bool) {
 		return "", false
 	}
 
-	address, err := Clean(scheme + webHost(from.host) + "/" + strings.TrimPrefix(from.path, "/"))
+	host, known := webHost(from)
+	if !known {
+		return "", false
+	}
+
+	address, err := Clean(scheme + host + "/" + strings.TrimPrefix(from.path, "/"))
 
 	return address, err == nil
 }
@@ -68,17 +73,41 @@ func ValidFolder(folder string) bool {
 		})
 }
 
-type place struct{ host, path string }
+type place struct {
+	host, path string
+	ssh        bool
+}
 
-func webHost(host string) string {
-	switch host = strings.ToLower(host); host {
-	case "ssh.github.com":
-		return "github.com"
-	case "altssh.gitlab.com":
-		return "gitlab.com"
-	default:
-		return host
+// webHost gives the host of the web address, and false for an ssh alias that could name another one.
+func webHost(from place) (string, bool) {
+	host := strings.ToLower(from.host)
+	if !from.ssh {
+		return host, true
 	}
+
+	switch host {
+	case "ssh.github.com":
+		return "github.com", true
+	case "altssh.gitlab.com":
+		return "gitlab.com", true
+	default:
+		return aliased(host)
+	}
+}
+
+func aliased(host string) (string, bool) {
+	for _, forge := range []string{"github.com", "gitlab.com", "bitbucket.org", "codeberg.org"} {
+		rest, starts := strings.CutPrefix(host, forge)
+		if starts && (rest == "" || rest[0] == '-' || rest[0] == '_') {
+			return forge, true
+		}
+
+		if strings.Contains(host, forge) {
+			return "", false
+		}
+	}
+
+	return host, true
 }
 
 func split(remote string) (place, bool) {
@@ -88,14 +117,14 @@ func split(remote string) (place, bool) {
 
 	before, path, colon := strings.Cut(remote, ":")
 	if !colon || strings.ContainsAny(before, `/\`) {
-		return place{host: "", path: ""}, false
+		return place{host: "", path: "", ssh: false}, false
 	}
 
-	return place{host: before[strings.LastIndex(before, "@")+1:], path: path}, true
+	return place{host: before[strings.LastIndex(before, "@")+1:], path: path, ssh: true}, true
 }
 
 func splitAddress(remote string) (place, bool) {
-	none := place{host: "", path: ""}
+	none := place{host: "", path: "", ssh: false}
 
 	parsed, err := url.Parse(remote)
 	if err != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
@@ -107,13 +136,20 @@ func splitAddress(remote string) (place, bool) {
 		return none, false
 	}
 
-	return place{host: parsed.Hostname(), path: parsed.EscapedPath()}, true
+	return place{
+		host: parsed.Hostname(),
+		path: parsed.EscapedPath(),
+		ssh:  parsed.Scheme == "ssh",
+	}, true
 }
 
 func validHost(host string) bool {
 	labels := strings.Split(host, ".")
 	if len(labels) < minLabels || strings.Trim(host, hostRunes) != "" ||
-		strings.Trim(labels[len(labels)-1], digits) == "" {
+		strings.Trim(
+			labels[len(labels)-1],
+			digits,
+		) == "" || strings.Contains(labels[len(labels)-1], "-") {
 		return false
 	}
 
