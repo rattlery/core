@@ -105,6 +105,10 @@ func (s *source) kept(ctx context.Context, name string, most int) ([]byte, error
 }
 
 func (s *source) archive(ctx context.Context, sha256 string) ([]byte, error) {
+	if strings.HasPrefix(sha256, ourMark) {
+		return nil, errOurs
+	}
+
 	data, err := s.kept(ctx, path.Join("a", url.PathEscape(sha256)), cargolist.MaxArchive)
 	if errors.Is(err, errLarge) {
 		return nil, cargolist.ErrTooLarge

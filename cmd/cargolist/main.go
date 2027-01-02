@@ -1,9 +1,10 @@
 // Cargolist builds the cargo rattle list from the public log, or compares it with what is served.
 //
-//	cargolist build -out DIR [-cache DIR] [-files URL] [-api URL] [-first]
+//	cargolist build -out DIR [-cache DIR] [-files URL] [-api URL] [-first] [-hold NAMES]
 //	cargolist compare [-cache DIR] [-files URL] [-api URL]
 //
 // build is a dry run: it reads the served list and writes what differs into DIR. It changes nothing else.
+// -hold takes full package names, comma separated, that are never added.
 package main
 
 import (
@@ -52,6 +53,7 @@ func start(ctx context.Context, args []string, out io.Writer) error {
 	files := flags.String("files", "https://files.rattlery.com/", "the files host")
 	api := flags.String("api", "https://api.rattlery.dev/", "the hub")
 	first := flags.Bool("first", false, "the list has no search.json yet")
+	hold := flags.String("hold", "", "full package names, comma separated, that build never adds")
 
 	err := flags.Parse(args[1:])
 	if err != nil {
@@ -72,6 +74,8 @@ func start(ctx context.Context, args []string, out io.Writer) error {
 	if args[0] == "compare" {
 		return compare(ctx, from, packages, out)
 	}
+
+	withhold(packages, *hold, out)
 
 	return build(ctx, from, packages, *folder, *first, out)
 }

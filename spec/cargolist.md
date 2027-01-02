@@ -90,4 +90,4 @@ Only a clear "not found" counts as absent. The order of writes is zip, package f
 
 ## Command
 
-`cargolist build -out DIR` reads the public log and the served list, and writes what differs into `DIR`. `cargolist compare` builds every served version again and compares lines, zips, `search.json` and `index.html` byte for byte. Neither checks the log's signatures.
+`cargolist build -out DIR` reads the public log and the served list, and writes what differs into `DIR`. `cargolist compare` builds every served version again and compares lines, zips, `search.json` and `index.html` byte for byte. `build -hold NAMES` takes full package names, comma separated, and never adds them. Neither command checks the log's signatures.
