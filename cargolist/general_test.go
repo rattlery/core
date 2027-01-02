@@ -27,7 +27,7 @@ const (
 	plainBuild = "b/BUILD"
 )
 
-// A package of one library in the folder a, changed by the given files; an empty text removes a file.
+// A package of one library in the folder a, changed by the given files. The text "-" removes a file.
 func general(changes map[string]string) *vector {
 	item := sample(address)
 	item.Files = map[string]string{buildPath: library, libPath: noText}

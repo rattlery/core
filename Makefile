@@ -53,3 +53,4 @@ licences:
 
 test:
 	go test -race $(COUNT) ./...
+	go test $(COUNT) -run '^TestMemory$$' ./cargolist/

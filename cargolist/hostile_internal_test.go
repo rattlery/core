@@ -166,7 +166,7 @@ func TestMemory(t *testing.T) { //nolint:paralleltest // another test would be c
 		total := after.TotalAlloc - before.TotalAlloc + uint64(len(data))
 		t.Logf("%s: %d MiB, added %q, %v", name, total>>20, out.Added, out.Hold)
 
-		if total > mostMemory || out.Err != nil {
+		if (memoryBounded && total > mostMemory) || out.Err != nil {
 			t.Errorf("%s: %d MiB, %v", name, total>>20, out.Err)
 		}
 	}
