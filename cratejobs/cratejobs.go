@@ -122,7 +122,7 @@ h2: =h2
 tonic: grpc
 tungstenite tokio-tungstenite: =websocket
 rustls native-tls: danieljohnmorris/rattle-tls
-hickory-resolver trust-dns-resolver: =dnsclient, =dns
+hickory-resolver trust-dns-resolver: segments-rs/dnsclient, =dns, -safdafang/rattle-dns
 hickory-proto trust-dns-proto: =dns, =dnswire
 hickory-server: =authd
 tokio-postgres: =postgres, =fang postgresql, postgresql database-client
@@ -137,8 +137,67 @@ image: =image
 similar diff dissimilar imara-diff: =diff, diff
 `
 
-// A package that says this about itself is no answer.
-var notForUse = regexp.MustCompile(`(?i)\bresearch\b|\bnot for (real|production)\b`)
+// A package whose description says this of itself is offered after the others.
+var ownWarning = regexp.MustCompile(
+	`(?i)\b(research|experimental|unaudited|not audited|not for (real|production))\b`,
+)
+
+// Crates whose names people also type to mean the word, the format or the algorithm.
+const words = `adler32 aes age argon2 aria base32 base64 blake2 blake3 brotli bzip2 camellia combine crc crc32c csv
+data-encoding deflate der des diff dsa ecdsa ed25519 evtx fnv glob h2 hex hkdf hmac image ini json leb128 luhn lz4 md5
+ml-dsa ml-kem murmur3 nom p256 p384 p521 pathfinding pbkdf2 pem percent-encoding pkcs8 postgres priority-queue protobuf
+qrcode reed-solomon ring ringbuffer roaring rocket rsa scrypt semver sha1 sha256 sha3 similar slug sm2 sm3 sm4 smol snap
+tar thrift time toml union-find url uuid warp x448 zstd`
+
+// What a package says of itself that its one-line description may leave out, in its README's words.
+func warningOf(address string) string {
+	switch address {
+	case "backendcat/evtx",
+		"backendcat/passhash":
+		return "Nobody has audited it."
+	case "backendcat/vintage":
+		return "Unaudited. Keep another copy."
+	case "by77er/rattle-args",
+		"by77er/rattle-async",
+		"by77er/rattle-grpc",
+		"by77er/rattle-h2":
+		return researchProject
+	case "chtouroudev-ui/ironwire":
+		return "Research project. Not for production."
+	case "dalangdalang934/rattle-base32":
+		return "Experimental formal-methods reference only."
+	case "danieljohnmorris/rattle-tls":
+		return "No independent cryptographic audit."
+	case "jtrefry/rattle-framework-axum",
+		"jtrefry/rattle-framework-crypto",
+		"jtrefry/rattle-framework-email",
+		"jtrefry/rattle-framework-gzip",
+		"jtrefry/rattle-framework-http",
+		"jtrefry/rattle-framework-json",
+		"jtrefry/rattle-framework-postgres",
+		"jtrefry/rattle-framework-websocket":
+		return notForProduction
+	case "papaonlegs/rattle-crypto":
+		return "Experimental, not audited."
+	case "papaonlegs/rattle-gzip":
+		return "Experimental."
+	case "papaonlegs/rattle-tar":
+		return "Reads only. Experimental, no outside review."
+	case "papaonlegs/rattle-toml":
+		return "Unaudited research preview."
+	case "silent-wolf-labs/rattle-pcap":
+		return "Experimental, not for production."
+	case "zulut30/rattle-image":
+		return "Experimental source preview."
+	default:
+		return ""
+	}
+}
+
+const (
+	researchProject  = "A research project, not meant for production."
+	notForProduction = "Not audited. Its README says not to use it in production."
+)
 
 // shown is how many packages one crate is offered at most.
 const shown = 3
@@ -171,6 +230,11 @@ func Known(crate string) bool {
 	return known
 }
 
+// Word says whether the crate's name is also an everyday search.
+func Word(crate string) bool {
+	return slices.Contains(strings.Fields(words), Name(crate))
+}
+
 // Offers picks the packages of list that do the job of crate, the best first.
 func Offers(crate string, list []Package) []Offer {
 	wanted, _ := jobsOf(Name(crate))
@@ -178,13 +242,18 @@ func Offers(crate string, list []Package) []Offer {
 		return nil
 	}
 
-	type found struct{ index, fit int }
+	type found struct {
+		note       string
+		index, fit int
+		warned     int
+	}
 
 	var all []found
 
 	for i := range list {
 		if fit := fitOf(wanted, &list[i]); fit > 0 && !list[i].Deprecated {
-			all = append(all, found{index: i, fit: fit})
+			note, warned := caveat(&list[i])
+			all = append(all, found{index: i, fit: fit, note: note, warned: warned})
 		}
 	}
 
@@ -192,6 +261,7 @@ func Offers(crate string, list []Package) []Offer {
 		one, other := &list[left.index], &list[right.index]
 
 		return cmp.Or(
+			cmp.Compare(left.warned, right.warned),
 			cmp.Compare(right.fit, left.fit),
 			cmp.Compare(other.Downloads, one.Downloads),
 			one.Created.Compare(other.Created),
@@ -202,7 +272,7 @@ func Offers(crate string, list []Package) []Offer {
 	var offers []Offer
 
 	for _, best := range all[:min(len(all), shown)] {
-		offers = append(offers, Offer{Index: best.index, Note: caveat(list[best.index].Address)})
+		offers = append(offers, Offer{Index: best.index, Note: best.note})
 	}
 
 	return offers
@@ -221,17 +291,38 @@ func jobsOf(name string) (string, bool) {
 
 const onGitHub = "github.com/"
 
-func caveat(address string) string {
+// The note is what the package lacks for its job and then its own warning. warned is 1 for the latter.
+func caveat(pkg *Package) (string, int) {
+	address := strings.TrimPrefix(pkg.Address, onGitHub)
+	warning := warningOf(address)
+	warned := 0
+
+	if warning == "" {
+		if said := ownWarning.FindString(pkg.Description); said != "" {
+			warning = "Its description says: " + strings.ToLower(said) + "."
+		}
+	}
+
+	if warning != "" {
+		warned = 1
+	}
+
+	return strings.TrimSpace(lacks(address) + " " + warning), warned
+}
+
+func lacks(address string) string {
 	switch address {
-	case onGitHub + "jtrefry/rattle-framework-http":
+	case "jtrefry/rattle-framework-http":
 		return "No HTTPS: its client calls http:// addresses only."
-	case onGitHub + "jtrefry/rattle-framework-postgres", onGitHub + "dmattp/rattle-mqtt":
+	case "jtrefry/rattle-framework-postgres", "dmattp/rattle-mqtt":
 		return "No TLS."
-	case onGitHub + "segments-rs/des":
+	case "jtrefry/rattle-framework-email":
+		return "Needs a mail program such as Postfix, no SMTP."
+	case "segments-rs/des":
 		return "It only decrypts Triple DES, for reading old files."
-	case onGitHub + "jtrefry/rattle-framework-websocket":
+	case "jtrefry/rattle-framework-websocket":
 		return "Server side only: it answers a WebSocket and cannot open one."
-	case onGitHub + "venius24/rattle-telegram":
+	case "venius24/rattle-telegram":
 		return "No HTTPS of its own: it needs a TLS tunnel."
 	default:
 		return ""
@@ -240,10 +331,6 @@ func caveat(address string) string {
 
 // 0 is not at all, and a package that the table names comes before one that fits by its words.
 func fitOf(wanted string, pkg *Package) int {
-	if notForUse.MatchString(pkg.Description) {
-		return 0
-	}
-
 	name := strings.ToLower(pkg.Address[strings.LastIndexByte(pkg.Address, '/')+1:])
 	short := strings.TrimPrefix(strings.TrimPrefix(name, "rattle-framework-"), "rattle-")
 	best := 0

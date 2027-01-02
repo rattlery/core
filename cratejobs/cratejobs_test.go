@@ -16,6 +16,8 @@ const (
 	serdeJSON    = "serde_json"
 	jsonName     = "json"
 	sha2         = "sha2"
+	crateURL     = "url"
+	crateTokio   = "tokio"
 	serde        = "serde"
 )
 
@@ -40,8 +42,8 @@ func TestFitsAJobAndNotAChanceName(t *testing.T) {
 		{serdeJSON, jsonName, nil, true},
 		{serdeJSON, "rjq", []string{jsonName, "cli"}, false},
 		{serde, jsonName, []string{serde}, false},
-		{"url", "slug", []string{"url"}, false},
-		{"tokio", "tokio-notes", nil, false},
+		{crateURL, "slug", []string{crateURL}, false},
+		{crateTokio, "tokio-notes", nil, false},
 		// A neighbour of the job is not the job.
 		{"crc32c", "segments-rs/crc32", []string{"crc32"}, false},
 		{"crc32c", "rattlery/crc32", nil, true},
@@ -84,18 +86,71 @@ func TestFitsAJobAndNotAChanceName(t *testing.T) {
 	}
 }
 
-func TestOffersNothingThatSaysItIsNotForUse(t *testing.T) {
+func TestPutsAPackageThatWarnsAfterTheOthers(t *testing.T) {
 	t.Parallel()
 
-	for _, description := range []string{
-		"TLS 1.3 for Rattle programs. Research code; not for real traffic.",
-		"An encoder. Not for production.",
-	} {
-		pkg := row("github.com/danieljohnmorris/rattle-tls")
-		pkg.Description = description
+	said := row("github.com/a/sha256")
+	said.Description = "An encoder. Not for production."
+	said.Downloads = 9
 
-		if offers := cratejobs.Offers(crateTLS, []cratejobs.Package{pkg}); len(offers) != 0 {
-			t.Errorf("%q: %v", description, offers)
+	offers := cratejobs.Offers(
+		sha2,
+		[]cratejobs.Package{said, row("github.com/b/hashes", "sha256")},
+	)
+	if len(offers) != 2 || offers[0].Index != 1 ||
+		offers[1].Note != "Its description says: not for production." {
+		t.Errorf("%v", offers)
+	}
+
+	offers = cratejobs.Offers("hyper", []cratejobs.Package{
+		row("github.com/chtouroudev-ui/ironwire", "http-server"),
+		row("github.com/jtrefry/rattle-framework-http"),
+	})
+	if len(offers) != 2 || !strings.HasPrefix(offers[0].Note, "Research project.") ||
+		!strings.Contains(offers[1].Note, "Not audited.") {
+		t.Errorf("%v", offers)
+	}
+}
+
+func TestJoinsWhatAPackageLacksAndItsWarning(t *testing.T) {
+	t.Parallel()
+
+	offers := cratejobs.Offers(
+		"lettre",
+		[]cratejobs.Package{row("github.com/jtrefry/rattle-framework-email", "email")},
+	)
+	if len(offers) != 1 || !strings.Contains(offers[0].Note, "no SMTP. Not audited.") {
+		t.Errorf("%v", offers)
+	}
+}
+
+func TestOffersNoParserAsAResolver(t *testing.T) {
+	t.Parallel()
+
+	offers := cratejobs.Offers("hickory-resolver", []cratejobs.Package{
+		row(
+			"github.com/safdafang/rattle-dns",
+		),
+		row("github.com/segments-rs/dns"),
+		row("github.com/segments-rs/dnsclient"),
+	})
+	if len(offers) != 2 || offers[0].Index != 2 {
+		t.Errorf("%v", offers)
+	}
+}
+
+func TestMarksNamesThatAreEverydayWords(t *testing.T) {
+	t.Parallel()
+
+	for _, word := range []string{"time", crateURL, "image", "age", "postgres", "ring", "snap", "combine", "Serde_YAML"} {
+		if cratejobs.Word(word) != (word != "Serde_YAML") {
+			t.Errorf("%s", word)
+		}
+	}
+
+	for _, crate := range []string{serde, serdeJSON, crateTokio, "regex", sha2, "clap", "hyper"} {
+		if cratejobs.Word(crate) {
+			t.Errorf("%s is no everyday word", crate)
 		}
 	}
 }
@@ -135,7 +190,7 @@ func TestNotesWhatAPackageLacks(t *testing.T) {
 func TestKnowsCratesUnderEitherSpelling(t *testing.T) {
 	t.Parallel()
 
-	for _, crate := range []string{serde, "Serde_JSON", "serde-json", "tokio", "clap", "regex", sha2} {
+	for _, crate := range []string{serde, "Serde_JSON", "serde-json", crateTokio, "clap", "regex", sha2} {
 		if !cratejobs.Known(crate) {
 			t.Errorf("%s is not known", crate)
 		}
