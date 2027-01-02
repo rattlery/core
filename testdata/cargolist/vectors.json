@@ -1,0 +1,53 @@
+{
+ "live": [
+  {
+   "name": "github.com/rattlery/hex",
+   "version": "0.3.4",
+   "sha256": "13037f64f061a1b3246327fbc9eea1371fd97e93822e391f7789ba140c98c3ef",
+   "archive": "hex-0.3.4.tar",
+   "repository": "https://github.com/rattlery/seeds/tree/main/hex",
+   "lineSha256": "8902228a68e39566c546e5f0e983242aefc2303c91767ff35ca63b59d993191a"
+  },
+  {
+   "name": "github.com/rattlery/sorted-map",
+   "version": "0.3.4",
+   "sha256": "cbcec93d09f4a29ec9d885c04e0c899a483380be72a88f96085cea71c983e94e",
+   "archive": "sorted-map-0.3.4.tar",
+   "repository": "https://github.com/rattlery/seeds/tree/main/sorted-map",
+   "lineSha256": "d3c0556fc7e182c1e25777ffdcc944aa9d5dc94345542b1bbbc68dea6cf41b8a"
+  },
+  {
+   "name": "github.com/rattlery/ring-buffer",
+   "version": "0.3.4",
+   "sha256": "c20efcaa40b74b502fb5305b9ab5a77362ea4620cf76a76fe04d39111754e6d5",
+   "archive": "ring-buffer-0.3.4.tar",
+   "repository": "https://github.com/rattlery/seeds/tree/main/ring-buffer",
+   "lineSha256": "8e752f246fe79da74344e6124b74876f1c233a28cf57f98091d13fa2520c9cee"
+  }
+ ],
+ "made": [
+  {
+   "name": "github.com/someone/my-lib",
+   "version": "1.2.3",
+   "repository": "https://github.com/someone/my-lib",
+   "description": "An import.",
+   "files": {
+    "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(\n    name = \"my_lib\",\n    deps = [\"@rattle//library/std\"],\n)\n",
+    "src/lib.rt": "pub fn f() {}\n"
+   },
+   "line": "{\"t\":\"version\",\"vers\":\"1.2.3\",\"url\":\"https://files.rattlery.com/rattle-index/archives/someone/someone__my-lib-1.2.3.zip\",\"sha256\":\"aabbc32219ba77ccb5b1df3a70f67fddd9a7c2d9d82d7d20d0ad831c4e712566\",\"size\":1971,\"crates\":[\"my_lib\"],\"requires\":{},\"description\":\"An import. (github.com/someone/my-lib)\",\"license\":\"Apache-2.0\",\"repository\":\"https://github.com/someone/my-lib\",\"imported\":true}\n"
+  },
+  {
+   "name": "github.com/segments-rs/has256",
+   "version": "0.1.0",
+   "repository": "",
+   "description": "A segments-rs package.",
+   "files": {
+    "BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n\nrattle_library(\n    name = \"has256\",\n    deps = [\"@rattle//library/std\"],\n)\n",
+    "src/lib.rs": "pub fn f() {}\n",
+    "LICENSE": "Apache-2.0\n"
+   },
+   "line": "{\"t\":\"version\",\"vers\":\"0.1.0\",\"url\":\"https://files.rattlery.com/rattle-index/archives/segments-rs/segments-rs__has256-0.1.0.zip\",\"sha256\":\"40165f4a8330e89a912f7f7a2b641b1e81326e7a9ff4285dc480ca46a987a1b4\",\"size\":2184,\"crates\":[\"has256\"],\"requires\":{},\"description\":\"A segments-rs package. (github.com/segments-rs/has256)\",\"license\":\"Apache-2.0\",\"imported\":true}\n"
+  }
+ ]
+}
