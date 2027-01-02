@@ -220,7 +220,7 @@ func sample(name string) vector {
 
 	return vector{
 		Name:        name,
-		Version:     "1.0.0",
+		Version:     firstVersion,
 		Description: "A sample.",
 		Sha256:      "",
 		Archive:     "",
@@ -228,7 +228,7 @@ func sample(name string) vector {
 		Line:        "",
 		LineSha256:  "",
 		Files: map[string]string{
-			"BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+			rootBuild: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 				"rattle_library(\n    name = \"" + short + "\",\n    deps = [\"@rattle//library/std\"],\n)\n",
 			"src/lib.rt": "pub fn f() {}\n",
 		},
@@ -348,7 +348,7 @@ func TestHeld(t *testing.T) {
 			Manifest: "sha256:" + strings.Repeat("0", 64), Name: "github.com/a/b", Version: "1.0.0",
 		}}, cargolist.RowNeedsPackage},
 		{func(v *vector) { v.Files["BUILD.bazel"] = "rattle_binary(name = \"x\")\n" }, nil, cargolist.RowLibrary},
-		{func(v *vector) { v.Files["BUILD.bazel"] += "genrule()\n" }, nil, cargolist.RowBuildFile},
+		{func(v *vector) { v.Files["BUILD.bazel"] += "genrule(cmd = CMD)\n" }, nil, cargolist.RowBuildFile},
 		{func(v *vector) { v.Files["src/lib.rt"] = "include_str!(\"words.txt\")\n" }, nil, cargolist.RowDataFile},
 		{func(v *vector) { v.Files[strings.Repeat("a", 65)] = "" }, nil, cargolist.RowFileName},
 		{func(v *vector) { v.Version = "1.0.0-rc.1" }, nil, cargolist.RowName},

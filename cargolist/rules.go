@@ -2,7 +2,7 @@
 package cargolist
 
 // TableVersion goes up when a row changes, so that held packages are judged again.
-const TableVersion = 1
+const TableVersion = 2
 
 type Row string
 
@@ -55,7 +55,7 @@ func Rules() []Rule {
 		{
 			Row:  RowSize,
 			Held: true,
-			Text: "It is too large: a zip over 32 MiB, a line over 4 KiB or a file over 1 MiB.",
+			Text: "It is too large: a zip over 32 MiB, a line over 4 KiB, a file over 1 MiB or build files over 256 KiB.",
 		},
 		{
 			Row:  RowFileName,

@@ -19,19 +19,29 @@ func sumHex(data []byte) string {
 func smallArchive(t *testing.T) []byte {
 	t.Helper()
 
-	return SignedArchive(t, thing, "1.0.0", "A sample.", nil, map[string]string{
-		"BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+	return SignedArchive(t, thing, version, "A sample.", nil, map[string]string{
+		buildFile: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 			"rattle_library(\n    name = \"thing\",\n    deps = [\"@rattle//library/std\"],\n)\n",
-		"src/lib.rt": "pub fn f() {}\n",
+		libRattle: "pub fn f() {}\n",
 	})
 }
 
 func proposed(t *testing.T) *proposal {
 	t.Helper()
 
-	data := smallArchive(t)
+	prop, err := proposalOf(t, smallArchive(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return prop
+}
+
+func proposalOf(t *testing.T, data []byte) (*proposal, error) {
+	t.Helper()
+
 	release := &Release{
-		Version: "1.0.0",
+		Version: version,
 		SHA256:  sumHex(data),
 		Reason:  "",
 		Entry:   nil,
@@ -45,15 +55,21 @@ func proposed(t *testing.T) *proposal {
 
 	made, err := translate(src)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
+
+	return proposalWith(t, data, src, made), nil
+}
+
+func proposalWith(t *testing.T, data []byte, src *source, made translation) *proposal {
+	t.Helper()
 
 	lister := &Lister{Store: nil, Archive: nil, Base: "https://files.example/", First: false}
 
 	built, err := lister.pack(
 		&Package{Name: thing, Repository: "", Releases: nil, Quarantined: false},
 		"someone__thing",
-		release,
+		&Release{Version: version, SHA256: src.checksum, Reason: "", Entry: nil, Yanked: false},
 		src,
 		made,
 	)
@@ -65,7 +81,7 @@ func proposed(t *testing.T) *proposal {
 	description := describe(src.meta.Description, thing)
 
 	search, _, err := searchText(map[string]found{"someone__thing": {
-		Name: "someone__thing", Version: "1.0.0", Description: description, From: "", Yanked: false,
+		Name: "someone__thing", Version: version, Description: description, From: "", Yanked: false,
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +98,7 @@ func proposed(t *testing.T) *proposal {
 		archive:     data,
 		quarantined: false,
 		entry: []byte(
-			`{"kind":"publish","name":"` + thing + `","version":"1.0.0","sha256":"` + release.SHA256 + `"}`,
+			`{"kind":"publish","name":"` + thing + `","version":"` + version + `","sha256":"` + src.checksum + `"}`,
 		),
 	}
 }
@@ -119,7 +135,7 @@ func TestCheck(t *testing.T) {
 		},
 		"no imported mark":   func(bad *proposal) { bad.updated = replaced(bad.updated, `,"imported":true`, "") },
 		"quarantined":        func(bad *proposal) { bad.quarantined = true },
-		"another log entry":  func(bad *proposal) { bad.entry = replaced(bad.entry, "1.0.0", "1.0.1") },
+		"another log entry":  func(bad *proposal) { bad.entry = replaced(bad.entry, version, "1.0.1") },
 		"file not found":     func(bad *proposal) { bad.oldSearch = bad.newSearch },
 		"line without a zip": func(bad *proposal) { bad.zip = nil },
 	} {

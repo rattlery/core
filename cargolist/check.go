@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"regexp"
 	"slices"
@@ -127,6 +128,11 @@ func check(prop *proposal) error {
 	}
 
 	short := parts[1] + "__" + parts[len(parts)-1]
+
+	if strings.HasPrefix(alike(short), alike("rattlery__")) &&
+		!strings.HasPrefix(prop.full, "github.com/rattlery/") {
+		return fault("%s is a name of Rattlery's own packages", short)
+	}
 
 	if len(prop.updated) > 1<<20 || !bytes.HasPrefix(prop.updated, prop.old) ||
 		len(prop.updated) > 0 && prop.updated[len(prop.updated)-1] != '\n' {
@@ -279,7 +285,7 @@ func checkLine(prop *proposal, short string, text []byte) (bool, error) {
 		return false, err
 	}
 
-	if kind["t"] == "version" {
+	if kind["t"] == kindVersion {
 		return true, checkVersion(prop, short, line)
 	}
 
@@ -369,13 +375,34 @@ func checkVersion(prop *proposal, short string, line fields) error {
 	var crates []string
 
 	err = json.Unmarshal(line.values["crates"], &crates)
-	own := strings.ReplaceAll(prop.full[strings.LastIndex(prop.full, "/")+1:], "-", "_")
-
-	if err != nil || !slices.Equal(crates, []string{own}) {
+	if err != nil {
 		return fault("the crates of %s", prop.full)
 	}
 
-	return checkZip(prop, short+"-"+vers, fmt.Sprintf(
+	return checkContent(prop, short, vers, crates)
+}
+
+func checkContent(prop *proposal, short, vers string, crates []string) error {
+	signed, err := signedFiles(prop.archive)
+	if err != nil {
+		return err
+	}
+
+	zipped, err := zipMembers(prop.zip, short+"-"+vers)
+	if err != nil {
+		return err
+	}
+
+	if zipped[checkNotice] != nil && signed[checkNotice] == nil {
+		return checkGeneral(prop, short, vers, crates, zipped, signed)
+	}
+
+	own := strings.ReplaceAll(prop.full[strings.LastIndex(prop.full, "/")+1:], "-", "_")
+	if !slices.Equal(crates, []string{own}) {
+		return fault("the crates of %s", prop.full)
+	}
+
+	return checkPlain(prop, zipped, signed, fmt.Sprintf(
 		"{\"name\":%q,\"version\":%q,\"crates\":{%q:{\"path\":\".\",\"deps\":[\"std\"]}}}\n",
 		short,
 		vers,
@@ -406,7 +433,8 @@ func checkEntry(prop *proposal, version string) error {
 
 func signedFiles(archive []byte) (map[string][]byte, error) {
 	files := map[string][]byte{}
-	reader := tar.NewReader(bytes.NewReader(archive))
+	rest := bytes.NewReader(archive)
+	reader := tar.NewReader(rest)
 
 	for {
 		header, err := reader.Next()
@@ -422,12 +450,12 @@ func signedFiles(archive []byte) (map[string][]byte, error) {
 			continue
 		}
 
-		data, err := io.ReadAll(io.LimitReader(reader, 32<<20+1))
-		if err != nil {
-			return nil, fault("the archive: %v", err)
+		start := len(archive) - rest.Len()
+		if header.Size < 0 || header.Size > int64(rest.Len()) {
+			return nil, fault("the archive ends early")
 		}
 
-		files[header.Name] = data
+		files[header.Name] = archive[start : start+int(header.Size)]
 	}
 }
 
@@ -438,13 +466,13 @@ func checkBuild(build []byte) error {
 		}
 
 		for _, match := range checkSettings.FindAllStringSubmatch(line, -1) {
-			if !slices.Contains([]string{"name", "deps", "size", "crate"}, match[1]) {
+			if !slices.Contains([]string{keyName, keyDeps, "size", "crate"}, match[1]) {
 				return fault("BUILD.bazel sets %s", match[1])
 			}
 		}
 
 		for _, match := range checkLibrary.FindAllStringSubmatch(line, -1) {
-			if match[1] != "std" {
+			if match[1] != stdName {
 				return fault("BUILD.bazel needs %s", match[1])
 			}
 		}
@@ -453,58 +481,49 @@ func checkBuild(build []byte) error {
 	return nil
 }
 
-func checkMembers(
-	prop *proposal,
-	folder, rattleText string,
-	signed map[string][]byte,
-) (map[string]bool, error) {
-	reader, err := zip.NewReader(bytes.NewReader(prop.zip), int64(len(prop.zip)))
+func zipMembers(data []byte, folder string) (map[string][]byte, error) {
+	reader, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fault("the zip does not open: %v", err)
 	}
 
-	seen := map[string]bool{}
+	files := map[string][]byte{}
 
 	for _, member := range reader.File {
 		name, inside := strings.CutPrefix(member.Name, folder+"/")
-		if !inside || seen[name] || member.Method != zip.Store ||
+		if !inside || files[name] != nil || member.Method != zip.Store ||
 			member.UncompressedSize64 > 32<<20 {
 			return nil, fault("the zip entry %q", member.Name)
 		}
 
-		seen[name] = true
-
-		err := checkMember(prop, member, name, signed, rattleText)
+		files[name], err = storedMember(data, member)
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	return seen, nil
+	return files, nil
 }
 
-func checkZip(prop *proposal, folder, rattleText string) error {
-	signed, err := signedFiles(prop.archive)
+// Rule 1: the signed files but for BUILD.bazel, with Rattle.json and NOTICE.
+func checkPlain(prop *proposal, zipped, signed map[string][]byte, rattleText string) error {
+	err := checkBuild(signed["BUILD.bazel"])
 	if err != nil {
 		return err
 	}
 
-	err = checkBuild(signed["BUILD.bazel"])
-	if err != nil {
-		return err
+	for name, data := range zipped {
+		if !expected(prop, name, data, signed, rattleText) {
+			return fault("the zip entry %q is not the signed file", name)
+		}
 	}
 
-	seen, err := checkMembers(prop, folder, rattleText, signed)
-	if err != nil {
-		return err
-	}
-
-	if !seen["Rattle.json"] || !seen["NOTICE"] {
+	if zipped["Rattle.json"] == nil || zipped["NOTICE"] == nil {
 		return fault("the zip lacks Rattle.json or NOTICE")
 	}
 
 	for name := range signed {
-		if !seen[name] && name != "BUILD.bazel" {
+		if zipped[name] == nil && name != buildFile {
 			return fault("the zip lacks %q", name)
 		}
 	}
@@ -512,20 +531,21 @@ func checkZip(prop *proposal, folder, rattleText string) error {
 	return nil
 }
 
-func readMember(member *zip.File) ([]byte, error) {
-	file, err := member.Open()
-	if err != nil {
-		return nil, fault("the zip entry %q: %v", member.Name, err)
+// A stored entry is its bytes in the zip, so it needs no copy.
+func storedMember(data []byte, member *zip.File) ([]byte, error) {
+	start, err := member.DataOffset()
+	size := int64(member.UncompressedSize64) //nolint:gosec // at most 32 MiB
+
+	if err != nil || start < 0 || size > int64(len(data))-start {
+		return nil, fault("the zip entry %q", member.Name)
 	}
 
-	data, err := io.ReadAll(io.LimitReader(file, 32<<20+1))
-
-	err = errors.Join(err, file.Close())
-	if err != nil {
-		return nil, fault("the zip entry %q: %v", member.Name, err)
+	out := data[start : start+size]
+	if crc32.ChecksumIEEE(out) != member.CRC32 {
+		return nil, fault("the zip entry %q has another checksum", member.Name)
 	}
 
-	return data, nil
+	return out, nil
 }
 
 func expected(
@@ -539,29 +559,10 @@ func expected(
 
 	switch {
 	case was:
-		return name != "BUILD.bazel" && bytes.Equal(original, data)
+		return name != buildFile && bytes.Equal(original, data)
 	case name == "Rattle.json":
 		return string(data) == rattleText
 	default:
 		return name == "NOTICE" && bytes.Contains(data, []byte(prop.full))
 	}
-}
-
-func checkMember(
-	prop *proposal,
-	member *zip.File,
-	name string,
-	signed map[string][]byte,
-	rattleText string,
-) error {
-	data, err := readMember(member)
-	if err != nil {
-		return err
-	}
-
-	if !expected(prop, name, data, signed, rattleText) {
-		return fault("the zip entry %q is not the signed file", name)
-	}
-
-	return nil
 }
