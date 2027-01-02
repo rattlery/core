@@ -43,7 +43,7 @@ Without one, each `rattle_library` of the build files is a crate: its name is th
 
 ### Build files
 
-Every `BUILD` and `BUILD.bazel` of the archive is read, up to 1 MiB each. A file is read only when every statement is a `load`, `package`, `exports_files`, `licenses` or a rule call whose values are literals: texts, whole numbers, `True`, `False`, `None`, lists and dictionaries. A variable, `select`, a loop, a call or a sum in a value, a text that stands alone, or two build files for one folder hold the package. `package` may set `default_visibility`, `default_applicable_licenses` and `licenses`.
+Every `BUILD` and `BUILD.bazel` of the archive is read, up to 1 MiB each. A file is read only when every statement is a `load`, `package`, `exports_files`, `licenses` or a rule call whose values are literals: texts, whole numbers, `True`, `False`, `None`, lists and dictionaries. A variable, `select`, a loop, a call or a sum in a value, a text that stands alone, or two build files for one folder hold the package. A build file that never names `rattle_library` has no library: when it cannot be read in this way, it is left out and holds nothing itself. `package` may set `default_visibility`, `default_applicable_licenses` and `licenses`.
 
 `rattle_library` must be loaded from `@rattle//bazel:rules.bzl` under that name. In `MODULE.bazel`, `@rattle` must be the module `rattle`, with no override, no other repository of that name and no `include`. A `MODULE.bazel` without `bazel_dep(name = "rattle")` holds. No `MODULE.bazel` is accepted.
 

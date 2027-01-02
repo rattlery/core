@@ -151,8 +151,14 @@ func (b *build) buildCrates(full string) error {
 			continue
 		}
 
-		err := b.readPackage(path.Dir(name), b.files[name])
-		if err != nil {
+		folder := path.Dir(name)
+		if b.packages[folder] != nil {
+			return hold(RowBuildFile, "two build files for "+folder)
+		}
+
+		// A file that never names the rule has no library, so what else it says does not matter.
+		err := b.readPackage(folder, b.files[name])
+		if err != nil && bytes.Contains(b.files[name], []byte(libraryRule)) {
 			return err
 		}
 	}
@@ -173,9 +179,8 @@ func (b *build) buildCrates(full string) error {
 }
 
 func (b *build) readPackage(folder string, data []byte) error {
-	if b.packages[folder] != nil {
-		return hold(RowBuildFile, "two build files for "+folder)
-	}
+	targets := map[string]target{}
+	b.packages[folder] = targets
 
 	calls, err := parseBuild(data)
 	if err != nil {
@@ -185,8 +190,6 @@ func (b *build) readPackage(folder string, data []byte) error {
 		)
 	}
 
-	targets := map[string]target{}
-	b.packages[folder] = targets
 	loads := map[string][2]string{}
 
 	for _, one := range calls {

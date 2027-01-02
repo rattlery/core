@@ -24,6 +24,7 @@ const (
 	libPath    = "a/src/lib.rt"
 	moduleName = "MODULE.bazel"
 	ownFile    = "Rattle.json"
+	plainBuild = "b/BUILD"
 )
 
 // A package of one library in the folder a, changed by the given files; an empty text removes a file.
@@ -93,7 +94,7 @@ func TestTwoLibrariesAndProgram(t *testing.T) {
 	item := general(map[string]string{
 		buildPath:         first,
 		"a/src/main.rt":   noText,
-		"b/BUILD":         rules + "rattle_library(name = \"b\", srcs = [\"src/lib.rs\"], root = \"src/lib.rs\")\n",
+		plainBuild:        rules + "rattle_library(name = \"b\", srcs = [\"src/lib.rs\"], root = \"src/lib.rs\")\n",
 		"b/src/lib.rs":    noText,
 		rootBuild:         "exports_files([\"LICENSE\"])\npackage(default_visibility = [\"//visibility:public\"])\n",
 		moduleName:        module,
@@ -134,7 +135,7 @@ func TestTwoLibrariesAndProgram(t *testing.T) {
 func wantLeftOut(t *testing.T, files map[string]string) {
 	t.Helper()
 
-	for _, left := range []string{rootBuild, buildPath, "b/BUILD", moduleName, "tools/gen.bzl"} {
+	for _, left := range []string{rootBuild, buildPath, plainBuild, moduleName, "tools/gen.bzl"} {
 		_, there := files[left]
 		if there || !strings.Contains(files["RATTLERY-NOTICE"], "- "+left+" is left out.\n") {
 			t.Errorf("%s: %s", left, files["RATTLERY-NOTICE"])
@@ -237,7 +238,14 @@ func TestHeldRows(t *testing.T) {
 		},
 		"sum":             {lib("threads = 2 + 2"), cargolist.RowBuildFile},
 		"two build files": {map[string]string{"a/BUILD": library}, cargolist.RowBuildFile},
-		"no such label":   {lib(`deps = [":gone"]`), cargolist.RowBuildFile},
+		"label into a loop": {
+			map[string]string{
+				buildPath:  rules + "rattle_library(name = \"a\", deps = [\"//b:c\"])\n",
+				plainBuild: "[cc_library(name = n) for n in [\"c\"]]\n",
+			},
+			cargolist.RowBuildFile,
+		},
+		"no such label": {lib(`deps = [":gone"]`), cargolist.RowBuildFile},
 	})
 }
 
