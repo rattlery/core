@@ -136,7 +136,9 @@ jobs:
           # shellcheck disable=SC2086
           go test -race -count=1 "${select[@]}" $packages
           # The race build allocates more, so the memory bound is checked without it.
-          if [ "$SHARD" = 'other packages' ] && [ "$TESTED" != true ]; then go test -count=1 -run '^TestMemory$' ./cargolist/; fi
+          if [ "$SHARD" = 'other packages' ] && [ "$TESTED" != true ]; then
+            go test -count=1 -run '^TestMemory$' ./cargolist/
+          fi
   # "gate" is the required check, and a skipped required check counts as passed, so it always runs and fails here.
   gate:
     name: gate
