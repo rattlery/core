@@ -18,6 +18,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/keyrules.md, keyrules/ | What the log says about an owner's publisher keys, what follows for a version, and the signed key list. Vectors in testdata/keyrules. |
 | spec/publish.md, publish/ | The bytes an owner key signs on a publish, in two forms, and the claims hash. Vectors in testdata/publish. |
 | spec/inventory.md, pqtls/ | The inventory of every public key, signature and hop, the TLS configs and the hop probe. The file is spec/inventory.json. Vectors in testdata/pqtls. |
+| spec/sourcelink.md, sourcelink/ | The address a publisher states for the code of a package, and how one comes from a git remote. Nothing verifies it. |
 | defs/ | Reads the definitions in a package's AnTT files, the names in contracts that point to them and what changed between two versions. |
 | spec/cargolist.md, cargolist/, cmd/cargolist | The list that cargo rattle reads: its files, names, zips, yank lines and the check before each write. Vectors in testdata/cargolist. |
 | .config/ | Lint configs, copied from the org's shared set. |
