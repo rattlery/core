@@ -12,7 +12,20 @@ The address a publisher states for the code of a package. It is the publisher's 
 
 ## From a git remote
 
-`https://`, `ssh://`, `git://` and `user@host:path` remotes give an address made from the host and the path alone, so a user name or token never stays. The ssh port is dropped. `ssh.github.com` gives `github.com` and `altssh.gitlab.com` gives `gitlab.com`. An ssh host that starts with `github.com`, `gitlab.com`, `bitbucket.org` or `codeberg.org` and goes on with `-` or `_` is an alias for that host. Any other ssh host that contains one of those names, without being it, gives none. Any other remote gives none.
+`https://`, `ssh://`, `git://` and `user@host:path` remotes give an address made from the host and the path alone, so a user name or token never stays. The ssh port is dropped. Any other remote gives none.
+
+A forge may take ssh on a second name, and a person may give it an alias in their ssh settings. An ssh remote then gives the web address:
+
+| ssh remote | Web address |
+| --- | --- |
+| `git@ssh.github.com:o/r` | `https://github.com/o/r` |
+| `git@altssh.gitlab.com:o/r` | `https://gitlab.com/o/r` |
+| `git@github.com-work:o/r` | `https://github.com/o/r` |
+| `git@gitlab.com_work:o/r` | `https://gitlab.com/o/r` |
+| `git@bitbucket.org-work:o/r` | `https://bitbucket.org/o/r` |
+| `git@codeberg.org-work:o/r` | `https://codeberg.org/o/r` |
+
+The last four rows hold for any text after the `-` or `_`. Any other ssh host that contains the host of one of these four forges, without being it, gives none.
 
 ## Folder
 
