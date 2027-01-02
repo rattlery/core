@@ -1,3 +1,7 @@
 [files]
 # Test manifests hold deliberately malformed names.
 extend-exclude = ["go.sum", "testdata"]
+
+[default.extend-words]
+# flate2 is a crate name.
+flate = "flate"
