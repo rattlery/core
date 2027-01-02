@@ -21,6 +21,7 @@ Every format and rule that more than one Rattlery program must agree on: one con
 | spec/sourcelink.md, sourcelink/ | The address a publisher states for the code of a package, and how one comes from a git remote. Nothing verifies it. |
 | defs/ | Reads the definitions in a package's AnTT files, the names in contracts that point to them and what changed between two versions. |
 | spec/cargolist.md, cargolist/, cmd/cargolist | The list that cargo rattle reads: its files, names, zips, yank lines and the check before each write. Vectors in testdata/cargolist. |
+| spec/cratejobs.md, cratejobs/ | Which Rattle packages do a job that a Rust crate does. |
 | .config/ | Lint configs, copied from the org's shared set. |
 
 A package is built only from its merged contract. The contract wins over the code, and a vector file is never weakened to make code pass.
