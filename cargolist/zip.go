@@ -24,6 +24,9 @@ const (
 	noticeFile = "NOTICE"
 	zipVersion = 20
 	rule       = "1"
+	// The general rule adds this file, so that an author's NOTICE stays as it is.
+	addedNotice = "RATTLERY-NOTICE"
+	generalRule = "2"
 	// A package's page never moves, and a NOTICE can never change.
 	pageAddress = "https://rattlery.dev/packages/"
 
@@ -214,6 +217,62 @@ func notice(src *source) []byte {
 	)
 }
 
+func generalNotice(src *source, left []string) []byte {
+	changed := "- Rattle.json is added.\n"
+	if src.files[rattleFile] != nil {
+		changed = "- Rattle.json is written again, with the list's name and the version.\n"
+	}
+
+	text := []byte(
+		"This zip was made by Rattlery's rule " + generalRule + " from its signed archive of " +
+			src.full + " " + src.version + ",\n" +
+			"sha256 " + src.checksum + ".\n\n" +
+			"Rule " + generalRule + " writes Rattle.json, adds this file and leaves out the files that Bazel reads,\n" +
+			"so that cargo rattle can read the package.\n" +
+			"The package's page is " + pageAddress + src.full + "\n\n" +
+			"What differs from that archive:\n" + changed +
+			"- " + addedNotice + ", this file, is added.\n",
+	)
+
+	for _, name := range left {
+		text = append(text, "- "+name+" is left out.\n"...)
+	}
+
+	return append(text, "\nNo other file is changed. "+
+		"The zip itself is not signed by the author and is not in the Rattlery log.\n\n"+
+		"To make this zip again from that archive: every entry is its top folder and its path, stored and not\n"+
+		"compressed, in byte order of path. There are no folder entries, times, attributes, extra fields,\n"+
+		"comments or data descriptors, and the creator and reader versions are 20.\n"...)
+}
+
+// What the list's archive check refuses of a name and the signed archive's own rules allow.
+func checkZipNames(folder string, files map[string][]byte) error {
+	if len(folder) > maxPart {
+		return hold(RowFileName, "the folder "+folder+" of the zip is over 64 bytes")
+	}
+
+	for name := range files {
+		if len(folder)+1+len(name) > maxEntryName || proofFlag(name) {
+			return hold(RowFileName, "the name "+name)
+		}
+	}
+
+	return nil
+}
+
+// Bazel would read such a name of a proof as a flag or a label.
+func proofFlag(name string) bool {
+	parts := strings.Split(name, "/")
+	first := slices.IndexFunc(parts, func(part string) bool {
+		return part == dirSpecs || part == dirLemmas || part == dirProofs
+	})
+
+	return first >= 0 && path.Ext(name) == proofExt &&
+		slices.ContainsFunc(parts[first+1:], func(part string) bool {
+			return strings.HasPrefix(part, "-") || strings.HasPrefix(part, "@")
+		})
+}
+
 func translate(src *source) (translation, error) {
 	if len(src.meta.Deps) != 0 {
 		return translation{}, hold(RowNeedsPackage, "its manifest names dependencies")
@@ -225,10 +284,15 @@ func translate(src *source) (translation, error) {
 
 	library := crateName(src.full)
 
+	err := checkSources(src.files, map[string]string{library: "."})
+	if err != nil {
+		return translation{}, err
+	}
+
 	text, err := encode(rattle{
 		Name:    src.short,
 		Version: src.version,
-		Crates:  map[string]crate{library: {Path: ".", Deps: []string{"std"}}},
+		Crates:  map[string]crate{library: {Path: ".", Deps: []string{stdName}}},
 	})
 	if err != nil {
 		return translation{}, err

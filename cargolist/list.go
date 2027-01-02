@@ -69,7 +69,6 @@ type Built struct {
 var (
 	versions  = regexp.MustCompile(`^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$`)
 	addresses = regexp.MustCompile(`^https://[a-z0-9.-]+(/[A-Za-z0-9._~%-]*)*$`)
-	includes  = regexp.MustCompile(`include(?:_str|_bytes)?!\s*\(\s*"([^"\n]*)"`)
 )
 
 var (
@@ -92,27 +91,6 @@ func zipPath(full, short, version string) string {
 
 func own(full string) bool {
 	return strings.HasPrefix(full, ownPrefix)
-}
-
-func dataFiles(files map[string][]byte) error {
-	source := func(name string) bool { return path.Ext(name) == ".rs" || path.Ext(name) == ".rt" }
-
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		if !source(name) {
-			continue
-		}
-
-		for text := range strings.Lines(string(files[name])) {
-			code, _, _ := strings.Cut(text, "//")
-			for _, match := range includes.FindAllStringSubmatch(code, -1) {
-				if !source(match[1]) && path.Ext(match[1]) != ".antt" {
-					return hold(RowDataFile, name+" includes "+match[1])
-				}
-			}
-		}
-	}
-
-	return nil
 }
 
 func licenceText(files map[string][]byte) bool {
@@ -148,11 +126,6 @@ func (l *Lister) Build(ctx context.Context, pkg *Package, release *Release) (*Bu
 	}
 
 	src, err := readSource(data, pkg.Name, short, release)
-	if err != nil {
-		return nil, err
-	}
-
-	err = dataFiles(src.files)
 	if err != nil {
 		return nil, err
 	}
@@ -287,6 +260,11 @@ func (l *Lister) pack(
 	src *source,
 	made translation,
 ) (*Built, error) {
+	err := checkZipNames(short+"-"+release.Version, made.files)
+	if err != nil {
+		return nil, err
+	}
+
 	packed, err := zipped(short+"-"+release.Version, made.files)
 	if err != nil {
 		return nil, err

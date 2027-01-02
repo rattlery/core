@@ -2,7 +2,7 @@
 package cargolist
 
 // TableVersion goes up when a row changes, so that held packages are judged again.
-const TableVersion = 1
+const TableVersion = 2
 
 type Row string
 

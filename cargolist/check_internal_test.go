@@ -20,16 +20,26 @@ func smallArchive(t *testing.T) []byte {
 	t.Helper()
 
 	return SignedArchive(t, thing, "1.0.0", "A sample.", nil, map[string]string{
-		"BUILD.bazel": "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
+		buildFile: "load(\"@rattle//bazel:rules.bzl\", \"rattle_library\")\n" +
 			"rattle_library(\n    name = \"thing\",\n    deps = [\"@rattle//library/std\"],\n)\n",
-		"src/lib.rt": "pub fn f() {}\n",
+		libRattle: "pub fn f() {}\n",
 	})
 }
 
 func proposed(t *testing.T) *proposal {
 	t.Helper()
 
-	data := smallArchive(t)
+	prop, err := proposalOf(t, smallArchive(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return prop
+}
+
+func proposalOf(t *testing.T, data []byte) (*proposal, error) {
+	t.Helper()
+
 	release := &Release{
 		Version: "1.0.0",
 		SHA256:  sumHex(data),
@@ -45,7 +55,7 @@ func proposed(t *testing.T) *proposal {
 
 	made, err := translate(src)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 
 	lister := &Lister{Store: nil, Archive: nil, Base: "https://files.example/", First: false}
@@ -58,7 +68,7 @@ func proposed(t *testing.T) *proposal {
 		made,
 	)
 	if err != nil {
-		t.Fatal(err)
+		return nil, err
 	}
 
 	owners := []byte(`{"t":"owners","github":[{"id":371225965,"login":"rattlery"}]}` + "\n")
@@ -84,7 +94,7 @@ func proposed(t *testing.T) *proposal {
 		entry: []byte(
 			`{"kind":"publish","name":"` + thing + `","version":"1.0.0","sha256":"` + release.SHA256 + `"}`,
 		),
-	}
+	}, nil
 }
 
 func replaced(data []byte, from, to string) []byte {
