@@ -13,6 +13,7 @@ const (
 	checkRepo    = "rattle"
 	checkInclude = "include"
 	checkDep     = "bazel_dep"
+	checkDeepest = 128
 )
 
 func checkIgnored(data []byte) func(string) bool {
@@ -137,10 +138,40 @@ func nameEnd(code string, start int) int {
 	return end
 }
 
+// The arguments of a call are read up to its end, so the depth is bounded before any is.
+func tooDeep(code string) bool {
+	depth := 0
+
+	for pos := 0; pos < len(code); pos++ {
+		switch code[pos] {
+		case '"', '\'':
+			pos = quoteEnd(code, pos) - 1
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			depth = max(depth-1, 0)
+		default:
+		}
+
+		if depth > checkDeepest {
+			return true
+		}
+	}
+
+	return false
+}
+
 // Gives every name outside the texts, with the arguments when it is called.
 func eachName(text string, visit func(name string, called bool, arguments []string) error) error {
 	code := withoutComments(text)
+	if tooDeep(code) {
+		return fault("a file is nested too deeply")
+	}
 
+	return namesIn(code, visit)
+}
+
+func namesIn(code string, visit func(name string, called bool, arguments []string) error) error {
 	for pos := 0; pos < len(code); {
 		switch end := nameEnd(code, pos); {
 		case code[pos] == '"' || code[pos] == '\'':

@@ -220,7 +220,7 @@ func sample(name string) vector {
 
 	return vector{
 		Name:        name,
-		Version:     "1.0.0",
+		Version:     firstVersion,
 		Description: "A sample.",
 		Sha256:      "",
 		Archive:     "",

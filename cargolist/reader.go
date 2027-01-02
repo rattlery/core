@@ -349,6 +349,16 @@ func checkModule(data []byte) error {
 
 	scan := &moduleScan{tokens: tokens, depends: false}
 
+	// A call is read up to its end, so the time grows with the depth of the calls around it.
+	depth := 0
+
+	for i := range tokens {
+		depth = max(depth+nesting(tokens[i]), 0)
+		if depth > maxNesting {
+			return hold(RowBuildFile, "MODULE.bazel is nested too deeply")
+		}
+	}
+
 	for i := range tokens {
 		err = scan.token(i)
 		if err != nil {

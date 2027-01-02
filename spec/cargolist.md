@@ -25,7 +25,7 @@ A version line has these keys in this order: `t`, `vers`, `url`, `sha256`, `size
 
 A yank line is `t`, `vers`, `reason`. The reason is the owner's, cleaned, or `yanked on Rattlery`. A quarantine adds a yank line with `quarantined on Rattlery`, and no version of a quarantined package is listed. An unyank line is `t`, `vers`.
 
-The newest version that is not yanked is listed when it is newer than every listed good one, or when no listed one is good.
+The newest version that is not yanked is listed when it is newer than every listed good one, or when no listed one is good. A yanked version does not count: the newest version that is not yanked is the newest. When it is held, the package is held and no older version is listed in its place. A version already listed stays.
 
 ## Zip, rule 1
 
@@ -45,7 +45,7 @@ Without one, each `rattle_library` of the build files is a crate: its name is th
 
 Every `BUILD` and `BUILD.bazel` of the archive is read. A file is read only when every statement is a `load`, `package`, `exports_files`, `licenses` or a rule call whose values are literals: texts, whole numbers, `True`, `False`, `None`, lists and dictionaries. A variable, `select`, a loop, a call or a sum in a value, a text that stands alone, or two build files for one folder hold the package. A folder named in `.bazelignore`, or below one, has no library and no build file of it is read. A `REPO.bazel` with `ignore_directories` holds. A build file that never names `rattle_library` has no library: when it cannot be read in this way, it is left out and holds nothing itself. `package` may set `default_visibility`, `default_applicable_licenses` and `licenses`.
 
-`rattle_library` must be loaded from `@rattle//bazel:rules.bzl` under that name. In `MODULE.bazel`, `@rattle` must be the module `rattle`, with no override, no other repository of that name and no `include`. A `MODULE.bazel` without `bazel_dep(name = "rattle")` holds. No `MODULE.bazel` is accepted.
+`rattle_library` must be loaded from `@rattle//bazel:rules.bzl` under that name. In `MODULE.bazel`, `@rattle` must be the module `rattle`, with no override, no other repository of that name and no `include`. Brackets in it nest at most 32 deep. A `MODULE.bazel` without `bazel_dep(name = "rattle")` holds. No `MODULE.bazel` is accepted.
 
 Rules that no library depends on are left out.
 
