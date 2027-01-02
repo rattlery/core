@@ -150,54 +150,42 @@ qrcode reed-solomon ring ringbuffer roaring rocket rsa scrypt semver sha1 sha256
 tar thrift time toml union-find url uuid warp x448 zstd`
 
 // What a package says of itself that its one-line description may leave out, in its README's words.
-func warningOf(address string) string {
-	switch address {
-	case "backendcat/evtx",
-		"backendcat/passhash":
-		return "Nobody has audited it."
-	case "backendcat/vintage":
-		return "Unaudited. Keep another copy."
-	case "by77er/rattle-args",
-		"by77er/rattle-async",
-		"by77er/rattle-grpc",
-		"by77er/rattle-h2":
-		return researchProject
-	case "chtouroudev-ui/ironwire":
-		return "Research project. Not for production."
-	case "dalangdalang934/rattle-base32":
-		return "Experimental formal-methods reference only."
-	case "danieljohnmorris/rattle-tls":
-		return "No independent cryptographic audit."
-	case "jtrefry/rattle-framework-axum",
-		"jtrefry/rattle-framework-crypto",
-		"jtrefry/rattle-framework-email",
-		"jtrefry/rattle-framework-gzip",
-		"jtrefry/rattle-framework-http",
-		"jtrefry/rattle-framework-json",
-		"jtrefry/rattle-framework-postgres",
-		"jtrefry/rattle-framework-websocket":
-		return notForProduction
-	case "papaonlegs/rattle-crypto":
-		return "Experimental, not audited."
-	case "papaonlegs/rattle-gzip":
-		return "Experimental."
-	case "papaonlegs/rattle-tar":
-		return "Reads only. Experimental, no outside review."
-	case "papaonlegs/rattle-toml":
-		return "Unaudited research preview."
-	case "silent-wolf-labs/rattle-pcap":
-		return "Experimental, not for production."
-	case "zulut30/rattle-image":
-		return "Experimental source preview."
-	default:
-		return ""
-	}
-}
+const warnings = `
+backendcat/evtx: Nobody has audited it.
+backendcat/passhash: Nobody has audited it.
+backendcat/vintage: Unaudited. Keep another copy.
+by77er/rattle-args: A research project, not meant for production.
+by77er/rattle-async: A research project, not meant for production.
+by77er/rattle-grpc: A research project, not meant for production.
+by77er/rattle-h2: A research project, not meant for production.
+chtouroudev-ui/ironwire: Research project. Not for production.
+dalangdalang934/rattle-base32: Experimental formal-methods reference only.
+danieljohnmorris/rattle-tls: No independent cryptographic audit.
+jtrefry/rattle-framework-axum: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-crypto: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-email: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-gzip: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-http: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-json: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-postgres: Not audited. Its README says not to use it in production.
+jtrefry/rattle-framework-websocket: Not audited. Its README says not to use it in production.
+papaonlegs/rattle-crypto: Experimental, not audited.
+papaonlegs/rattle-gzip: Experimental.
+papaonlegs/rattle-tar: Reads only. Experimental, no outside review.
+papaonlegs/rattle-toml: Unaudited research preview.
+silent-wolf-labs/rattle-pcap: Experimental, not for production.
+zulut30/rattle-image: Experimental source preview.
+`
 
-const (
-	researchProject  = "A research project, not meant for production."
-	notForProduction = "Not audited. Its README says not to use it in production."
-)
+func warningOf(address string) string {
+	for line := range strings.SplitSeq(warnings, "\n") {
+		if of, warning, found := strings.Cut(line, ": "); found && of == address {
+			return warning
+		}
+	}
+
+	return ""
+}
 
 // shown is how many packages one crate is offered at most.
 const shown = 3
@@ -243,17 +231,16 @@ func Offers(crate string, list []Package) []Offer {
 	}
 
 	type found struct {
-		note       string
+		caveats
+
 		index, fit int
-		warned     int
 	}
 
 	var all []found
 
 	for i := range list {
 		if fit := fitOf(wanted, &list[i]); fit > 0 && !list[i].Deprecated {
-			note, warned := caveat(&list[i])
-			all = append(all, found{index: i, fit: fit, note: note, warned: warned})
+			all = append(all, found{index: i, fit: fit, caveats: caveat(&list[i])})
 		}
 	}
 
@@ -291,8 +278,13 @@ func jobsOf(name string) (string, bool) {
 
 const onGitHub = "github.com/"
 
+type caveats struct {
+	note   string
+	warned int
+}
+
 // The note is what the package lacks for its job and then its own warning. warned is 1 for the latter.
-func caveat(pkg *Package) (string, int) {
+func caveat(pkg *Package) caveats {
 	address := strings.TrimPrefix(pkg.Address, onGitHub)
 	warning := warningOf(address)
 	warned := 0
@@ -307,7 +299,7 @@ func caveat(pkg *Package) (string, int) {
 		warned = 1
 	}
 
-	return strings.TrimSpace(lacks(address) + " " + warning), warned
+	return caveats{note: strings.TrimSpace(lacks(address) + " " + warning), warned: warned}
 }
 
 func lacks(address string) string {
